@@ -1034,10 +1034,10 @@ def test_handle_item_has_no_span_of_its_own() -> None:
 @pytest.mark.parametrize(
     "steps, options, status, error_type",
     [
-        param(ENDED_TURN, {}, StatusCode.OK, None, id="idle"),
-        param([(5, "stop_from_outside")], {}, StatusCode.OK, None, id="stopping"),
-        param([(5, "stop_from_outside", True)], {}, StatusCode.OK, None, id="stopped"),
-        param([(0, "enqueue", SESSION, {"type": "a_future_type"})], {}, StatusCode.OK, None, id="not_for_a_session"),
+        param(ENDED_TURN, {}, StatusCode.UNSET, None, id="idle"),
+        param([(5, "stop_from_outside")], {}, StatusCode.UNSET, None, id="stopping"),
+        param([(5, "stop_from_outside", True)], {}, StatusCode.UNSET, None, id="stopped"),
+        param([(0, "enqueue", SESSION, {"type": "a_future_type"})], {}, StatusCode.UNSET, None, id="not_for_a_session"),
         param([(0, "fail", "a", "get", 404)], {}, StatusCode.ERROR, "error", id="api_error"),
         param([], {"tools": broken_tools}, StatusCode.ERROR, "client_error", id="other_error"),
         param(requeued_and_claimed(5), {}, StatusCode.UNSET, None, id="lost"),
