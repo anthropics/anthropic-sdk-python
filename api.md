@@ -3123,9 +3123,13 @@ from anthropic.types.beta import (
     BetaOrganization,
     BetaOrganizationNotEligibleErrorDetails,
     BetaOrganizationRole,
+    BetaReportPageTooLargeErrorDetails,
+    BetaTooManyReportGroupsErrorDetails,
     BetaApprovalRequiredError,
     BetaHumanReviewNotAvailableError,
     BetaOrganizationNotEligibleError,
+    BetaReportPageTooLargeError,
+    BetaTooManyReportGroupsError,
     BetaAuthorizationCheckUnavailableError,
 )
 ```
