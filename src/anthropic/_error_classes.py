@@ -62,6 +62,7 @@ from .types.shared.organization_on_hold_error import OrganizationOnHoldError
 from .types.thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError
 from .types.compaction_signature_invalid_error import CompactionSignatureInvalidError
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
+from .types.api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError
 from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError
 from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExceededError
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
@@ -291,6 +292,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "workspace_policy_violation"): WorkspacePolicyViolationError,
     (402, "linked_organization_billing_unavailable"): LinkedOrganizationBillingUnavailableError,
     (402, "linked_organization_spend_limit_reached"): LinkedOrganizationSpendLimitReachedError,
+    (403, "api_key_requester_unconfirmed"): APIKeyRequesterUnconfirmedError,
     (403, "api_key_scope_missing"): BetaAPIKeyScopeMissingError,
     (403, "cannot_sign_out_managed_member"): BetaCannotSignOutManagedMemberError,
     (403, "cannot_sign_out_membership_admin"): BetaCannotSignOutMembershipAdminError,

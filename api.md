@@ -720,6 +720,7 @@ Types:
 
 ```python
 from anthropic.types import (
+    APIKeyRequesterUnconfirmedErrorDetails,
     ChangeOutcomeUnknownErrorDetails,
     ConcurrentMembershipChangeErrorDetails,
     OrgMemberLimitExceededErrorDetails,
@@ -727,6 +728,7 @@ from anthropic.types import (
     OrganizationRole,
     RBACRoleNotFoundErrorDetails,
     OrgMemberLimitExceededError,
+    APIKeyRequesterUnconfirmedError,
     RBACRoleNotFoundError,
     ConcurrentMembershipChangeError,
     ChangeOutcomeUnknownError,

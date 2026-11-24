@@ -48,6 +48,7 @@ from .parent_organization_required_error_details import ParentOrganizationRequir
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
 from .request_body_encoding_invalid_error_details import RequestBodyEncodingInvalidErrorDetails
+from ..api_key_requester_unconfirmed_error_details import APIKeyRequesterUnconfirmedErrorDetails
 from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerifiedErrorDetails
 from ..available_tools_limit_exceeded_error_details import AvailableToolsLimitExceededErrorDetails
 from ..beta.beta_environment_archived_error_details import BetaEnvironmentArchivedErrorDetails
@@ -239,6 +240,7 @@ ErrorDetails: TypeAlias = Annotated[
         CMEKContextUnavailableErrorDetails,
         OrgAPIKeyLimitExceededErrorDetails,
         WorkspaceAPIKeyLimitExceededErrorDetails,
+        APIKeyRequesterUnconfirmedErrorDetails,
         SandboxEgressRestrictedErrorDetails,
         UserProfileNotFoundErrorDetails,
         ExternalKeyInWorkspacePolicyErrorDetails,
