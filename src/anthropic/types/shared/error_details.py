@@ -63,6 +63,7 @@ from ..skill_read_blocked_undecryptable_error_details import SkillReadBlockedUnd
 from .request_body_encoding_unsupported_error_details import RequestBodyEncodingUnsupportedErrorDetails
 from ..organization.external_key_changed_error_details import ExternalKeyChangedErrorDetails
 from ..organization.key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails
+from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
 from ..beta.organization.beta_scan_failed_error_details import BetaScanFailedErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
@@ -262,6 +263,7 @@ ErrorDetails: TypeAlias = Annotated[
         ExternalKeyChangedErrorDetails,
         WorkspaceCreatedIncompleteErrorDetails,
         StorageProfileMismatchErrorDetails,
+        UserProfileClearedErrorDetails,
         ChangeOutcomeUnknownErrorDetails,
         StorageAttachedDuringArchiveErrorDetails,
         WorkspaceMemberLimitExceededErrorDetails,

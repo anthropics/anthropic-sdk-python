@@ -77,6 +77,7 @@ from .types.shared.sandbox_egress_restricted_error import SandboxEgressRestricte
 from .types.skill_read_blocked_undecryptable_error import SkillReadBlockedUndecryptableError
 from .types.organization.external_key_changed_error import ExternalKeyChangedError
 from .types.organization.key_profile_mismatch_error import KeyProfileMismatchError
+from .types.organization.user_profile_cleared_error import UserProfileClearedError
 from .types.beta.organization.beta_scan_failed_error import BetaScanFailedError
 from .types.organization.invite_already_exists_error import InviteAlreadyExistsError
 from .types.shared.claude_code_version_too_old_error import ClaudeCodeVersionTooOldError
@@ -288,6 +289,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "transcripts_storage_required"): BetaTranscriptsStorageRequiredError,
     (400, "unsupported_charset"): BetaUnsupportedCharsetError,
     (400, "unsupported_region"): BetaUnsupportedRegionError,
+    (400, "user_profile_cleared"): UserProfileClearedError,
     (400, "user_profile_not_found"): UserProfileNotFoundError,
     (400, "user_profile_required"): UserProfileRequiredError,
     (400, "workspace_api_key_limit_exceeded"): WorkspaceAPIKeyLimitExceededError,

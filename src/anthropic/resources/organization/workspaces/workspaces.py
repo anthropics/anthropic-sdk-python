@@ -283,6 +283,8 @@ class Workspaces(SyncAPIResource):
 
           StorageProfileMismatchError:
 
+          UserProfileClearedError:
+
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
@@ -665,6 +667,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           KeyProfileMismatchError:
 
           StorageProfileMismatchError:
+
+          UserProfileClearedError:
 
           UserProfileNotFoundError:
 
