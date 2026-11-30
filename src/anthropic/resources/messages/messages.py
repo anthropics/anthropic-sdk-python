@@ -1355,7 +1355,7 @@ class Messages(SyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
@@ -1473,7 +1473,7 @@ class Messages(SyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
@@ -1823,7 +1823,7 @@ class Messages(SyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
@@ -3161,7 +3161,7 @@ class AsyncMessages(AsyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
@@ -3278,7 +3278,7 @@ class AsyncMessages(AsyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
@@ -3628,7 +3628,7 @@ class AsyncMessages(AsyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
