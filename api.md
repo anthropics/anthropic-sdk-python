@@ -720,6 +720,7 @@ Types:
 
 ```python
 from anthropic.types import (
+    APIKeyRequesterUnconfirmedErrorDetails,
     ChangeOutcomeUnknownErrorDetails,
     ConcurrentMembershipChangeErrorDetails,
     OrgMemberLimitExceededErrorDetails,
@@ -727,6 +728,7 @@ from anthropic.types import (
     OrganizationRole,
     RBACRoleNotFoundErrorDetails,
     OrgMemberLimitExceededError,
+    APIKeyRequesterUnconfirmedError,
     RBACRoleNotFoundError,
     ConcurrentMembershipChangeError,
     ChangeOutcomeUnknownError,
@@ -953,6 +955,7 @@ from anthropic.types.organization import (
     NoBillingWorkspaceRole,
     StorageAttachedDuringArchiveErrorDetails,
     StorageProfileMismatchErrorDetails,
+    UserProfileClearedErrorDetails,
     Workspace,
     WorkspaceCreatedIncompleteErrorDetails,
     WorkspaceMember,
@@ -962,6 +965,7 @@ from anthropic.types.organization import (
     WorkspaceRole,
     KeyProfileMismatchError,
     StorageProfileMismatchError,
+    UserProfileClearedError,
     WorkspaceMemberLimitExceededError,
     WorkspacePolicyViolationError,
     StorageAttachedDuringArchiveError,
@@ -3121,9 +3125,13 @@ from anthropic.types.beta import (
     BetaOrganization,
     BetaOrganizationNotEligibleErrorDetails,
     BetaOrganizationRole,
+    BetaReportPageTooLargeErrorDetails,
+    BetaTooManyReportGroupsErrorDetails,
     BetaApprovalRequiredError,
     BetaHumanReviewNotAvailableError,
     BetaOrganizationNotEligibleError,
+    BetaReportPageTooLargeError,
+    BetaTooManyReportGroupsError,
     BetaAuthorizationCheckUnavailableError,
 )
 ```

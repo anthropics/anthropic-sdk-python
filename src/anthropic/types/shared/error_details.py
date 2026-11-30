@@ -48,18 +48,22 @@ from .parent_organization_required_error_details import ParentOrganizationRequir
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
 from .request_body_encoding_invalid_error_details import RequestBodyEncodingInvalidErrorDetails
+from ..api_key_requester_unconfirmed_error_details import APIKeyRequesterUnconfirmedErrorDetails
 from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerifiedErrorDetails
 from ..available_tools_limit_exceeded_error_details import AvailableToolsLimitExceededErrorDetails
 from ..beta.beta_environment_archived_error_details import BetaEnvironmentArchivedErrorDetails
 from .organization_type_not_supported_error_details import OrganizationTypeNotSupportedErrorDetails
 from .workspace_human_review_disabled_error_details import WorkspaceHumanReviewDisabledErrorDetails
 from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFoundErrorDetails
+from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
 from ..compaction_nothing_to_summarize_error_details import CompactionNothingToSummarizeErrorDetails
+from ..beta.beta_too_many_report_groups_error_details import BetaTooManyReportGroupsErrorDetails
 from ..compaction_tool_changes_mismatch_error_details import CompactionToolChangesMismatchErrorDetails
 from ..skill_read_blocked_undecryptable_error_details import SkillReadBlockedUndecryptableErrorDetails
 from .request_body_encoding_unsupported_error_details import RequestBodyEncodingUnsupportedErrorDetails
 from ..organization.external_key_changed_error_details import ExternalKeyChangedErrorDetails
 from ..organization.key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails
+from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
 from ..beta.organization.beta_scan_failed_error_details import BetaScanFailedErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
@@ -239,6 +243,7 @@ ErrorDetails: TypeAlias = Annotated[
         CMEKContextUnavailableErrorDetails,
         OrgAPIKeyLimitExceededErrorDetails,
         WorkspaceAPIKeyLimitExceededErrorDetails,
+        APIKeyRequesterUnconfirmedErrorDetails,
         SandboxEgressRestrictedErrorDetails,
         UserProfileNotFoundErrorDetails,
         ExternalKeyInWorkspacePolicyErrorDetails,
@@ -258,6 +263,7 @@ ErrorDetails: TypeAlias = Annotated[
         ExternalKeyChangedErrorDetails,
         WorkspaceCreatedIncompleteErrorDetails,
         StorageProfileMismatchErrorDetails,
+        UserProfileClearedErrorDetails,
         ChangeOutcomeUnknownErrorDetails,
         StorageAttachedDuringArchiveErrorDetails,
         WorkspaceMemberLimitExceededErrorDetails,
@@ -305,6 +311,8 @@ ErrorDetails: TypeAlias = Annotated[
         BetaStorageProfileStillRequiredErrorDetails,
         BetaStorageChangedConcurrentlyErrorDetails,
         BetaWorkspaceChangedConcurrentlyErrorDetails,
+        BetaReportPageTooLargeErrorDetails,
+        BetaTooManyReportGroupsErrorDetails,
         BetaSpendLimitsAdminAPIWritesNotEnabledErrorDetails,
         BetaUnsupportedCharsetErrorDetails,
         BetaPluginNameTakenErrorDetails,

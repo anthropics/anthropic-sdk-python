@@ -13,6 +13,7 @@ jobs:
       contents: read
     env:
       NODE_OPTIONS: --use-openssl-ca
+      GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
       UV_NATIVE_TLS: 'true'
       UV_SYSTEM_CERTS: 'true'
 
@@ -99,6 +100,7 @@ jobs:
       id-token: write
     env:
       NODE_OPTIONS: --use-openssl-ca
+      GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
       UV_NATIVE_TLS: 'true'
       UV_SYSTEM_CERTS: 'true'
 

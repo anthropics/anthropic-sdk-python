@@ -21,3 +21,7 @@ BetaComplianceReviewViolatedPolicyCategory: TypeAlias = Literal[
     "compromised_key",
     "other",
 ]
+"""A policy category that you can report as violated.
+
+`radnuc` is radiological or nuclear weapons, `cgw` is conventional weapons, `mgw` is military-grade weapons systems, `io` is influence operations, and `frontier_llm` is use of the model to accelerate frontier AI research and development in restricted ways.
+"""

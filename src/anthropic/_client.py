@@ -433,17 +433,14 @@ class Anthropic(SyncAPIClient):
 
     @override
     def _should_retry(self, response: httpx2.Response) -> bool:
-        # On 401 with a token cache, invalidate and retry once so the request
-        # is re-sent with a freshly minted Bearer token. The base-client retry
-        # loop rebuilds the request from FinalRequestOptions on each attempt,
-        # so body replay is handled for us. The single-shot guard relies on
-        # `x-stainless-retry-count` being `"0"` on the first attempt
-        # (see _base_client.py); if a caller Omit()s that header the guard
-        # silently no-ops, which fails safe (no retry, surface the 401).
-        if response.status_code == 401 and self._token_cache is not None:
-            self._token_cache.invalidate()
-            if response.request.headers.get("x-stainless-retry-count") == "0":
-                return True
+        # `AccessTokenAuth` has already dropped the rejected token, so one retry sends its replacement.
+        # Only `x-stainless-retry-count` shows the first attempt: without it the 401 surfaces unretried.
+        if (
+            response.status_code == 401
+            and self._token_cache is not None
+            and response.request.headers.get("x-stainless-retry-count") == "0"
+        ):
+            return True
         return super()._should_retry(response)
 
     @override
@@ -838,17 +835,14 @@ class AsyncAnthropic(AsyncAPIClient):
 
     @override
     def _should_retry(self, response: httpx2.Response) -> bool:
-        # On 401 with a token cache, invalidate and retry once so the request
-        # is re-sent with a freshly minted Bearer token. The base-client retry
-        # loop rebuilds the request from FinalRequestOptions on each attempt,
-        # so body replay is handled for us. The single-shot guard relies on
-        # `x-stainless-retry-count` being `"0"` on the first attempt
-        # (see _base_client.py); if a caller Omit()s that header the guard
-        # silently no-ops, which fails safe (no retry, surface the 401).
-        if response.status_code == 401 and self._token_cache is not None:
-            self._token_cache.invalidate()
-            if response.request.headers.get("x-stainless-retry-count") == "0":
-                return True
+        # `AccessTokenAuth` has already dropped the rejected token, so one retry sends its replacement.
+        # Only `x-stainless-retry-count` shows the first attempt: without it the 401 surfaces unretried.
+        if (
+            response.status_code == 401
+            and self._token_cache is not None
+            and response.request.headers.get("x-stainless-retry-count") == "0"
+        ):
+            return True
         return super()._should_retry(response)
 
     @override

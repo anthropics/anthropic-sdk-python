@@ -28,7 +28,7 @@ def validate_output_config_conflict(output_config: Union[BetaOutputConfigParam, 
 
 def to_json_output_format(output_format: type[_T]) -> BetaJSONOutputFormatParam:
     """The `output_config.format` param that asks for replies matching `output_format`'s JSON schema."""
-    if isinstance(output_format, Mapping):
+    if isinstance(output_format, (str, Mapping)):
         raise TypeError("`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead")
     adapted_type: TypeAdapter[_T] = TypeAdapter(output_format)
     try:
