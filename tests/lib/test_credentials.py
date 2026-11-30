@@ -14,7 +14,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Dict, List, Callable, Optional, NamedTuple, cast
 from unittest.mock import MagicMock
-from typing_extensions import Protocol
+from typing_extensions import Protocol, override
 
 import httpx2
 import pytest
@@ -22,15 +22,20 @@ from respx import MockRouter
 
 import anthropic
 from anthropic import (
+    CallNext,
     EnvToken,
     Anthropic,
+    APIRequest,
     TokenCache,
     AccessToken,
+    APIResponse,
     StaticToken,
+    AsyncCallNext,
     AnthropicError,
     AsyncAnthropic,
     InMemoryConfig,
     CredentialsFile,
+    AsyncAPIResponse,
     CredentialsError,
     IdentityTokenFile,
     WorkloadIdentityError,
@@ -2457,6 +2462,69 @@ def _send_message(client: Anthropic) -> None:
     )
 
 
+class _RevocableLogin:
+    """A provider that serves `tok-1` until it is forced to refresh, and a server that accepts only `valid`."""
+
+    def __init__(self) -> None:
+        self.valid = "tok-1"
+        self.forced: list[bool] = []
+
+    def provider(self, *, force_refresh: bool = False) -> AccessToken:
+        self.forced.append(force_refresh)
+        return AccessToken(token="tok-2" if any(self.forced) else "tok-1", expires_at=None)
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        authorization = request.headers.get("X-Forwarded-Authorization") or request.headers.get("Authorization")
+        if authorization == f"Bearer {self.valid}":
+            return _message_response()
+        return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+
+def _move_authorization(request: httpx2.Request) -> None:
+    request.headers["X-Forwarded-Authorization"] = request.headers.pop("Authorization")
+
+
+def _redact_authorization(response: httpx2.Response) -> None:
+    response.request.headers["Authorization"] = "Bearer [redacted]"
+
+
+class _MovingTransport(httpx2.MockTransport):
+    """Moves `Authorization` on the request object it is handed, not on a copy."""
+
+    @override
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        _move_authorization(request)
+        return super().handle_request(request)
+
+    @override
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        _move_authorization(request)
+        return await super().handle_async_request(request)
+
+
+_AUTHORIZATION_CHANGED_BY = ["request-hook", "response-hook", "transport", "middleware"]
+
+
+def _client_that_changes_authorization(login: _RevocableLogin, changed_by: str) -> Anthropic:
+    def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+        response = call_next(request)
+        _redact_authorization(response.http_response)
+        return response
+
+    transport_class = _MovingTransport if changed_by == "transport" else httpx2.MockTransport
+    return Anthropic(
+        credentials=login.provider,
+        http_client=httpx2.Client(
+            transport=transport_class(login.handler),
+            event_hooks={
+                "request": [_move_authorization] if changed_by == "request-hook" else [],
+                "response": [_redact_authorization] if changed_by == "response-hook" else [],
+            },
+        ),
+        middleware=[middleware] if changed_by == "middleware" else None,
+    )
+
+
 @pytest.mark.usefixtures("clean_env", "no_default_creds_file")
 class TestAnthropicCredentials:
     @pytest.mark.respx()
@@ -2860,6 +2928,47 @@ class TestAnthropicCredentials:
 
         assert forced == [False, False, True]
 
+    @pytest.mark.parametrize("changed_by", _AUTHORIZATION_CHANGED_BY)
+    def test_401_refreshes_when_authorization_was_changed_on_the_request(self, changed_by: str) -> None:
+        """A revoked token is dropped even if the request no longer shows it by the time the 401 is handled."""
+        login = _RevocableLogin()
+        client = _client_that_changes_authorization(login, changed_by)
+        _send_message(client)
+        login.valid = "tok-2"
+
+        _send_message(client)
+        _send_message(client)
+
+        assert login.forced == [False, True]
+
+    def test_401_refreshes_on_the_next_call_when_max_retries_is_zero(self) -> None:
+        login = _RevocableLogin()
+        transport = httpx2.MockTransport(login.handler)
+        client = Anthropic(credentials=login.provider, http_client=httpx2.Client(transport=transport), max_retries=0)
+        _send_message(client)
+        login.valid = "tok-2"
+
+        with pytest.raises(anthropic.AuthenticationError):
+            _send_message(client)
+        assert login.forced == [False]
+
+        _send_message(client)
+        assert login.forced == [False, True]
+
+    @pytest.mark.parametrize("header", ["Authorization", "X-Api-Key"])
+    def test_401_for_a_request_with_its_own_credential_keeps_the_cached_token(self, header: str) -> None:
+        login = _RevocableLogin()
+        client = Anthropic(
+            credentials=login.provider, http_client=httpx2.Client(transport=httpx2.MockTransport(login.handler))
+        )
+        _send_message(client)
+
+        with pytest.raises(anthropic.AuthenticationError):
+            _send_message(client.with_options(default_headers={header: "Bearer other"}))
+        _send_message(client)
+
+        assert login.forced == [False]
+
     def test_401_retry_forces_refresh_while_another_request_is_fetching(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A 401 retry gets a new token even when another request's non-forced provider call returns first."""
         import threading as _threading
@@ -2886,8 +2995,8 @@ class TestAnthropicCredentials:
                 return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
             return _message_response()
 
-        def invalidate_then_let_s_finish(cache: TokenCache, authorization: str | None) -> None:
-            invalidate(cache, authorization)
+        def invalidate_then_let_s_finish(cache: TokenCache, token: str) -> None:
+            invalidate(cache, token)
             release_s.set()
             assert s_fetched.wait(5)
 
@@ -3417,6 +3526,32 @@ async def _send_message_async(client: AsyncAnthropic) -> None:
     )
 
 
+def _async_client_that_changes_authorization(login: _RevocableLogin, changed_by: str) -> AsyncAnthropic:
+    async def request_hook(request: httpx2.Request) -> None:
+        _move_authorization(request)
+
+    async def response_hook(response: httpx2.Response) -> None:
+        _redact_authorization(response)
+
+    async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+        response = await call_next(request)
+        _redact_authorization(response.http_response)
+        return response
+
+    transport_class = _MovingTransport if changed_by == "transport" else httpx2.MockTransport
+    return AsyncAnthropic(
+        credentials=login.provider,
+        http_client=httpx2.AsyncClient(
+            transport=transport_class(login.handler),
+            event_hooks={
+                "request": [request_hook] if changed_by == "request-hook" else [],
+                "response": [response_hook] if changed_by == "response-hook" else [],
+            },
+        ),
+        middleware=[middleware] if changed_by == "middleware" else None,
+    )
+
+
 @pytest.mark.usefixtures("clean_env", "no_default_creds_file")
 class TestAsyncAnthropicCredentials:
     @pytest.mark.respx()
@@ -3620,6 +3755,49 @@ class TestAsyncAnthropicCredentials:
         await _send_message_async(client)
 
         assert forced == [False, False, True]
+
+    @pytest.mark.parametrize("changed_by", _AUTHORIZATION_CHANGED_BY)
+    async def test_async_401_refreshes_when_authorization_was_changed_on_the_request(self, changed_by: str) -> None:
+        """Async mirror of the sync test."""
+        login = _RevocableLogin()
+        client = _async_client_that_changes_authorization(login, changed_by)
+        await _send_message_async(client)
+        login.valid = "tok-2"
+
+        await _send_message_async(client)
+        await _send_message_async(client)
+
+        assert login.forced == [False, True]
+
+    async def test_async_401_refreshes_on_the_next_call_when_max_retries_is_zero(self) -> None:
+        login = _RevocableLogin()
+        transport = httpx2.MockTransport(login.handler)
+        client = AsyncAnthropic(
+            credentials=login.provider, http_client=httpx2.AsyncClient(transport=transport), max_retries=0
+        )
+        await _send_message_async(client)
+        login.valid = "tok-2"
+
+        with pytest.raises(anthropic.AuthenticationError):
+            await _send_message_async(client)
+        assert login.forced == [False]
+
+        await _send_message_async(client)
+        assert login.forced == [False, True]
+
+    @pytest.mark.parametrize("header", ["Authorization", "X-Api-Key"])
+    async def test_async_401_for_a_request_with_its_own_credential_keeps_the_cached_token(self, header: str) -> None:
+        login = _RevocableLogin()
+        client = AsyncAnthropic(
+            credentials=login.provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(login.handler))
+        )
+        await _send_message_async(client)
+
+        with pytest.raises(anthropic.AuthenticationError):
+            await _send_message_async(client.with_options(default_headers={header: "Bearer other"}))
+        await _send_message_async(client)
+
+        assert login.forced == [False]
 
     async def test_async_close_cascades_to_credentials(self) -> None:
         """AsyncAnthropic.close() cascades to self.credentials.close()."""

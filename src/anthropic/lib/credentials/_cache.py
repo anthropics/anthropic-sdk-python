@@ -331,14 +331,14 @@ class TokenCache:
             self._cached = None
             self._next_force = True
 
-    def _invalidate_rejected(self, authorization: str | None) -> None:
-        """`invalidate()`, unless the cache already replaced the token in the rejected request.
+    def _invalidate_rejected(self, token: str) -> None:
+        """`invalidate()`, unless the cache already replaced `token`, the one a 401 rejected.
 
         A late 401 for an older token would otherwise force a refresh that revokes the current one.
         """
         with self._lock:
             cached = self._cached
             # A token with `expires_at=0` differs on every call, so it can't show that the rejected one was replaced.
-            if cached is None or cached.expires_at == 0 or authorization == f"Bearer {cached.token}":
+            if cached is None or cached.expires_at == 0 or token == cached.token:
                 self._cached = None
                 self._next_force = True
