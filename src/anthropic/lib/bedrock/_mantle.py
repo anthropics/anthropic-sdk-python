@@ -187,7 +187,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             default_headers=default_headers,
         )
 
-        resolved_region = resolve_region(aws_region)
+        resolved_region = resolve_region(aws_region, aws_profile=aws_profile)
 
         super().__init__(
             version=__version__,
@@ -377,7 +377,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             default_headers=default_headers,
         )
 
-        resolved_region = resolve_region(aws_region)
+        resolved_region = resolve_region(aws_region, aws_profile=aws_profile)
 
         super().__init__(
             version=__version__,
