@@ -11,13 +11,14 @@ from __future__ import annotations
 import io
 import os
 import stat
+import errno
 import tarfile
 import zipfile
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, cast
+from typing import Any, AsyncIterator, cast, get_args
 from pathlib import Path, PureWindowsPath
 from contextlib import asynccontextmanager
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 ArchiveMaker = Callable[[Path, dict[str, bytes]], None]
 # Maps an entry name to `(data, unix_mode)` so a test can pin the mode the
@@ -29,7 +30,9 @@ import httpx2
 import pytest
 from respx import Route, MockRouter
 
-from anthropic import AsyncAnthropic
+from anthropic import BaseModel, AsyncAnthropic
+from anthropic._compat import field_outer_type, get_model_fields
+from anthropic.types.beta import BetaManagedAgentsSessionAgent
 from anthropic.lib.tools._skills import (
     _within,
     _strip_top,
@@ -439,9 +442,8 @@ async def test_download_retrieves_by_configured_version_and_downloads_by_returne
     _make_targz(archive, {"pdf/SKILL.md": b"# PDF"})
     versions = _FakeVersions(archive)
     client = cast(Any, SimpleNamespace(beta=SimpleNamespace(skills=SimpleNamespace(versions=versions))))
-    session = cast(
-        Any, SimpleNamespace(agent=SimpleNamespace(skills=[SimpleNamespace(skill_id="skill_01", version="latest")]))
-    )
+    skills = [SimpleNamespace(skill_id="skill_01", version="latest")]
+    session = cast(Any, SimpleNamespace(agent=SimpleNamespace(skills=skills, multiagent=None)))
     work = tmp_path / "work"
     work.mkdir()
     created = await download_session_skills(client, workdir=work, session=session)
@@ -449,6 +451,28 @@ async def test_download_retrieves_by_configured_version_and_downloads_by_returne
     assert versions.downloads == ["skill_01@skillver_123"]
     assert created == [(work / "skills" / "pdf").resolve()]
     assert (work / "skills" / "pdf" / "SKILL.md").read_text() == "# PDF"
+
+
+def _paths_to_skills(type_: Any, path: str = "") -> Iterator[str]:
+    if not (isinstance(type_, type) and issubclass(type_, BaseModel)):
+        for argument in get_args(type_):
+            yield from _paths_to_skills(argument, path)
+        return
+
+    fields = get_model_fields(type_)
+    variants = get_args(field_outer_type(fields["type"])) if "type" in fields else ()
+    for name, field in fields.items():
+        inner = f"{path}<{'|'.join(variants)}>.{name}"
+        yield from [inner] if name == "skills" else _paths_to_skills(field_outer_type(field), inner)
+
+
+def test_skills_with_subagents_tracks_generated_api_types() -> None:
+    assert set(_paths_to_skills(BetaManagedAgentsSessionAgent)) == {
+        "<agent>.skills",
+        "<agent>.multiagent<coordinator>.agents<agent>.skills",
+        "<agent>.multiagent<multiagent_20261001>.subagents<enabled>.predefined_agents<agent>.skills",
+        "<agent>.multiagent<multiagent_20261001>.workflows<enabled>.predefined_agents<agent>.skills",
+    }, "update `skills_with_subagents` in `lib/tools/_skills.py`"
 
 
 def _mock_skill(respx_mock: MockRouter, skill_id: str, *, name: str) -> Route:
@@ -470,7 +494,8 @@ def _mock_skill(respx_mock: MockRouter, skill_id: str, *, name: str) -> Route:
 
 
 def _session_with_skills(*skill_ids: str) -> Any:
-    return SimpleNamespace(agent=SimpleNamespace(skills=[SimpleNamespace(skill_id=i, version="1") for i in skill_ids]))
+    skills = [SimpleNamespace(skill_id=i, version="1") for i in skill_ids]
+    return SimpleNamespace(agent=SimpleNamespace(skills=skills, multiagent=None))
 
 
 @pytest.mark.respx(base_url=base_url)
@@ -502,31 +527,72 @@ async def test_failed_skill_keeps_the_directory_it_would_have_replaced(
     _mock_skill(respx_mock, "skill_02", name="pdf").mock(return_value=failing_download)
     skills = tmp_path / "skills"
 
-    created = await download_session_skills(
-        async_client, workdir=tmp_path, session=_session_with_skills("skill_01", "skill_02")
-    )
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+    created = await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_02"))
 
-    assert created == [(skills / "pdf").resolve()]
+    assert created == []
     assert os.listdir(skills) == ["pdf"]
     assert os.listdir(skills / "pdf") == ["SKILL.md"]
     assert (skills / "pdf" / "SKILL.md").read_text() == "# PDF"
 
 
 @pytest.mark.respx(base_url=base_url)
-async def test_download_replaces_the_directory_of_an_earlier_skill_with_the_same_name(
-    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter
+@pytest.mark.parametrize(
+    "rename_error, kept", [(None, "# second"), (errno.EXDEV, "# second"), (errno.EACCES, "# first")]
+)
+async def test_download_replaces_a_directory_that_is_already_there(
+    tmp_path: Path,
+    async_client: AsyncAnthropic,
+    respx_mock: MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    rename_error: int | None,
+    kept: str,
 ) -> None:
     first = httpx2.Response(200, content=_targz_bytes({"pdf/SKILL.md": b"# first", "pdf/only-first.txt": b"x"}))
     second = httpx2.Response(200, content=_targz_bytes({"pdf/SKILL.md": b"# second"}))
     _mock_skill(respx_mock, "skill_01", name="pdf").mock(return_value=first)
     _mock_skill(respx_mock, "skill_02", name="pdf").mock(return_value=second)
     skills = tmp_path / "skills"
+    rename = Path.rename
+
+    def rename_or_fail(source: Path, target: Path) -> Path:
+        if rename_error is not None and source.name == "pdf":
+            raise OSError(rename_error, os.strerror(rename_error))
+        return rename(source, target)
+
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+    monkeypatch.setattr(Path, "rename", rename_or_fail)
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_02"))
+
+    assert os.listdir(skills) == ["pdf"]
+    assert (skills / "pdf" / "only-first.txt").exists() == (kept == "# first")
+    assert (skills / "pdf" / "SKILL.md").read_text() == kept
+
+
+@pytest.mark.respx(base_url=base_url, assert_all_called=False)
+@pytest.mark.parametrize(
+    "first, kept, skipped",
+    [(_targz_bytes({"pdf/SKILL.md": b"# first"}), "# first", True), (b"not an archive", "# second", False)],
+    ids=["extracted", "cannot-be-extracted"],
+)
+async def test_skill_is_skipped_only_if_an_earlier_skill_with_its_name_was_extracted(
+    tmp_path: Path,
+    async_client: AsyncAnthropic,
+    respx_mock: MockRouter,
+    caplog: pytest.LogCaptureFixture,
+    first: bytes,
+    kept: str,
+    skipped: bool,
+) -> None:
+    _mock_skill(respx_mock, "skill_01", name="pdf").mock(return_value=httpx2.Response(200, content=first))
+    second = _mock_skill(respx_mock, "skill_02", name="pdf")
+    second.mock(return_value=httpx2.Response(200, content=_targz_bytes({"pdf/SKILL.md": b"# second"})))
 
     await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01", "skill_02"))
 
-    assert os.listdir(skills) == ["pdf"]
-    assert os.listdir(skills / "pdf") == ["SKILL.md"]
-    assert (skills / "pdf" / "SKILL.md").read_text() == "# second"
+    assert second.called != skipped
+    assert (tmp_path / "skills" / "pdf" / "SKILL.md").read_text() == kept
+    assert ("an earlier skill has the name 'pdf'; skipping skill_id=skill_02" in caplog.text) == skipped
 
 
 @pytest.mark.respx(base_url=base_url, assert_all_called=False)
