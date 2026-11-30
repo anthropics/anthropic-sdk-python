@@ -2812,6 +2812,54 @@ class TestAnthropicCredentials:
         assert len(provider_calls) == 2  # initial + one retry
         assert len(cast("list[MockRequestCall]", respx_mock.calls)) == 2
 
+    def test_late_401_for_replaced_token_does_not_refresh_again(self) -> None:
+        """A 401 for a token the cache already replaced is retried with the newer token."""
+        provider_calls: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            provider_calls.append(force_refresh)
+            return AccessToken(token=f"tok-{len(provider_calls)}", expires_at=None)
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if request.headers["Authorization"] != "Bearer tok-1":
+                return _message_response()
+            if len(bearers) == 1:
+                # A second request refreshes before the first one's 401 arrives.
+                _send_message(client)
+            return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+        client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        _send_message(client)
+
+        assert provider_calls == [False, True]
+        assert bearers == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2", "Bearer tok-2"]
+
+    def test_late_401_forces_refresh_for_per_request_tokens(self) -> None:
+        """A per-request token (`expires_at=0`) differs on every call, so a late 401 still forces a refresh."""
+        forced: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            forced.append(force_refresh)
+            prefix = "good" if any(forced) else "bad"
+            return AccessToken(token=f"{prefix}-{len(forced)}", expires_at=0)
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if len(bearers) == 1:
+                _send_message(client)
+                return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+            return _message_response()
+
+        client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        _send_message(client)
+
+        assert forced == [False, False, True]
+
     def test_401_retry_forces_refresh_while_another_request_is_fetching(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A 401 retry gets a new token even when another request's non-forced provider call returns first."""
         import threading as _threading
@@ -2838,13 +2886,13 @@ class TestAnthropicCredentials:
                 return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
             return _message_response()
 
-        def invalidate_then_let_s_finish(cache: TokenCache) -> None:
-            invalidate(cache)
+        def invalidate_then_let_s_finish(cache: TokenCache, authorization: str | None) -> None:
+            invalidate(cache, authorization)
             release_s.set()
             assert s_fetched.wait(5)
 
-        invalidate = TokenCache.invalidate
-        monkeypatch.setattr(TokenCache, "invalidate", invalidate_then_let_s_finish)
+        invalidate = TokenCache._invalidate_rejected
+        monkeypatch.setattr(TokenCache, "_invalidate_rejected", invalidate_then_let_s_finish)
         transport = httpx2.MockTransport(handler)
         client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=transport), max_retries=2)
         _send_message(client)
@@ -3286,6 +3334,53 @@ class TestInMemoryConfig:
         # workspace-id header IS set for user_oauth (federation suppresses it).
         assert provider.extra_headers() == {"anthropic-workspace-id": "wrkspc_x"}
 
+    @pytest.mark.respx()
+    def test_user_oauth_forced_refresh_uses_token_another_process_wrote(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path
+    ) -> None:
+        """A forced refresh serves a fresh token that replaced the rejected one,
+        and refreshes only when the file still holds the rejected token."""
+        creds_path = tmp_path / "creds.json"
+
+        def write_creds(access_token: str, refresh_token: str, expires_in: int = 3600) -> None:
+            creds_path.write_text(
+                json.dumps(
+                    {
+                        "type": "oauth_token",
+                        "access_token": access_token,
+                        "expires_at": int(time.time()) + expires_in,
+                        "refresh_token": refresh_token,
+                    }
+                )
+            )
+            creds_path.chmod(0o600)
+
+        write_creds("first", "refresh-first")
+        refresh_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(
+                200, json={"access_token": "third", "expires_in": 3600, "refresh_token": "refresh-third"}
+            )
+        )
+        provider = InMemoryConfig(
+            {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
+        )
+        assert provider().token == "first"
+
+        write_creds("second", "refresh-second")
+        assert provider(force_refresh=True).token == "second"
+        assert refresh_route.call_count == 0
+
+        assert provider(force_refresh=True).token == "third"
+        assert refresh_route.call_count == 1
+
+        write_creds("fourth", "refresh-fourth")
+        assert provider(force_refresh=True).token == "fourth"
+        assert refresh_route.call_count == 1
+
+        write_creds("expired", "refresh-expired", expires_in=-1)
+        assert provider(force_refresh=True).token == "third"
+        assert refresh_route.call_count == 2
+
     def test_unknown_type_rejected(self) -> None:
         with pytest.raises(AnthropicError, match="Unknown authentication.type"):
             InMemoryConfig({"authentication": {"type": "something_else"}})
@@ -3473,6 +3568,58 @@ class TestAsyncAnthropicCredentials:
         with pytest.raises(anthropic.AuthenticationError):
             await _send_message_async(client)
         assert len(provider_calls) == 2
+
+    async def test_async_late_401_for_replaced_token_does_not_refresh_again(self) -> None:
+        """Async mirror of the sync test."""
+        provider_calls: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            provider_calls.append(force_refresh)
+            return AccessToken(token=f"tok-{len(provider_calls)}", expires_at=None)
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if request.headers["Authorization"] != "Bearer tok-1":
+                return _message_response()
+            if len(bearers) == 1:
+                # A second request refreshes before the first one's 401 arrives.
+                await _send_message_async(client)
+            return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+        client = AsyncAnthropic(
+            credentials=provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        )
+
+        await _send_message_async(client)
+
+        assert provider_calls == [False, True]
+        assert bearers == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2", "Bearer tok-2"]
+
+    async def test_async_late_401_forces_refresh_for_per_request_tokens(self) -> None:
+        """Async mirror of the sync test."""
+        forced: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            forced.append(force_refresh)
+            prefix = "good" if any(forced) else "bad"
+            return AccessToken(token=f"{prefix}-{len(forced)}", expires_at=0)
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if len(bearers) == 1:
+                await _send_message_async(client)
+                return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+            return _message_response()
+
+        client = AsyncAnthropic(
+            credentials=provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        )
+
+        await _send_message_async(client)
+
+        assert forced == [False, False, True]
 
     async def test_async_close_cascades_to_credentials(self) -> None:
         """AsyncAnthropic.close() cascades to self.credentials.close()."""
