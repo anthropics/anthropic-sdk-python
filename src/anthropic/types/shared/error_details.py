@@ -5,6 +5,7 @@ from ..._models import UnionDiscriminator
 from ..file_expired_error_details import FileExpiredErrorDetails
 from ..thread_not_found_error_details import ThreadNotFoundErrorDetails
 from .cmek_key_disabled_error_details import CMEKKeyDisabledErrorDetails
+from .storage_not_ready_error_details import StorageNotReadyErrorDetails
 from ..tool_name_conflict_error_details import ToolNameConflictErrorDetails
 from .ramp_limit_exceeded_error_details import RampLimitExceededErrorDetails
 from ..beta_storage_in_use_error_details import BetaStorageInUseErrorDetails
@@ -235,6 +236,7 @@ ErrorDetails: TypeAlias = Annotated[
         EnforcedSpendLimitReachedErrorDetails,
         RampLimitExceededErrorDetails,
         CMEKKeyUnreachableErrorDetails,
+        StorageNotReadyErrorDetails,
         CompactionUnavailableErrorDetails,
         WorkspaceHumanReviewDisabledErrorDetails,
         StorageQuotaExceededErrorDetails,

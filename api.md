@@ -33,6 +33,7 @@ from anthropic.types import (
     RequestBodyEncodingUnsupportedErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails,
     SandboxEgressRestrictedErrorDetails,
+    StorageNotReadyErrorDetails,
     WorkspaceHumanReviewDisabledErrorDetails,
     AuthenticationError,
     InvalidRequestError,
@@ -61,6 +62,7 @@ from anthropic.types import (
     RampLimitExceededError,
     CMEKContextUnavailableError,
     CMEKKeyUnreachableError,
+    StorageNotReadyError,
 )
 ```
 

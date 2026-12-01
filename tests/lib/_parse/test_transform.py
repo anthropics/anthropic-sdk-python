@@ -1,5 +1,6 @@
 from copy import deepcopy
 from typing import Any, Literal
+from typing_extensions import override
 
 import pytest
 import pydantic
@@ -303,3 +304,24 @@ def test_output_format_schema_not_shared_between_calls():
     second: Any = to_json_output_format(Solution)["schema"]
     assert second["required"] == ["step"]
     assert second["$defs"]["Step"]["properties"]["choice"]["enum"] == ["a", "b"]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+def test_model_schema_generated_once_and_not_shared_between_calls() -> None:
+    generated = 0
+
+    class Model(pydantic.BaseModel):
+        choice: Literal["a", "b"]
+
+        @classmethod
+        @override
+        def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            nonlocal generated
+            generated += 1
+            return super().model_json_schema(*args, **kwargs)
+
+    first = transform_schema(Model)
+    first["properties"]["choice"]["enum"].append("c")
+
+    assert transform_schema(Model)["properties"]["choice"]["enum"] == ["a", "b"]
+    assert generated == 1

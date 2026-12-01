@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Type, Generic, Callable, cast
-from typing_extensions import Self, Iterator, Awaitable, AsyncIterator, assert_never
+from typing import TYPE_CHECKING, Any, Type, Generic, TypeVar, Callable, cast
+from typing_extensions import Self, Iterator, Awaitable, ParamSpec, AsyncIterator, assert_never
 
 import httpx2
 from pydantic import BaseModel
@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from anthropic.types.tool_use_block import ToolUseBlock
 from anthropic.types.server_tool_use_block import ServerToolUseBlock
 
+from ... import _models
 from ._types import (
     TextEvent,
     CitationEvent,
@@ -23,7 +24,8 @@ from ._types import (
 from ...types import RawMessageStreamEvent
 from ..._types import NotGiven, not_given
 from ..._utils import consume_sync_iterator, consume_async_iterator
-from ..._models import build, construct_type, construct_type_unchecked
+from ..._compat import PYDANTIC_V1
+from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
 from ..._streaming import Stream, AsyncStream
 from ..._utils._utils import is_given
@@ -411,7 +413,8 @@ def build_events(
                         CitationEvent,
                         type="citation",
                         citation=event.delta.citation,
-                        snapshot=content_block.citations or [],
+                        # a copy, so citations accumulated later don't show up in this event's snapshot
+                        snapshot=list(content_block.citations or []),
                     )
                 )
         elif event.delta.type == "thinking_delta":
@@ -453,6 +456,19 @@ def build_events(
         events_to_fire.append(cast("ParsedMessageStreamEvent[ResponseFormatT]", event))
 
     return events_to_fire
+
+
+_EventT = TypeVar("_EventT", bound=_models.BaseModel)
+_P = ParamSpec("_P")
+
+
+def build(event_cls: Callable[_P, _EventT], *args: _P.args, **fields: _P.kwargs) -> _EventT:
+    """`_models.build()` without its walk over the field annotations: stream event fields are already constructed."""
+    if PYDANTIC_V1 or args:
+        return _models.build(event_cls, *args, **fields)
+    model_cls = cast("type[_models.BaseModel]", event_cls)
+    # `super()` skips our own `BaseModel.model_construct` override, which is the recursive one
+    return cast(_EventT, super(_models.BaseModel, model_cls).model_construct(**cast(Any, fields)))
 
 
 TRACKS_TOOL_INPUT = (

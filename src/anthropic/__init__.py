@@ -65,6 +65,7 @@ from ._base_client import DefaultHttpxClient, DefaultAioHttpClient, DefaultAsync
 from ._utils._logs import setup_logging as _setup_logging
 from .types.shared import (
     CMEKKeyDisabledError,
+    StorageNotReadyError,
     RampLimitExceededError,
     CMEKKeyUnreachableError,
     OrganizationOnHoldError,
@@ -142,6 +143,7 @@ __all__ = [
     "RampLimitExceededError",
     "CMEKContextUnavailableError",
     "CMEKKeyUnreachableError",
+    "StorageNotReadyError",
     "DeadlineExceededError",
     "RetryableError",
     "CredentialsError",

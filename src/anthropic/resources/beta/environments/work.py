@@ -1309,11 +1309,11 @@ class AsyncWork(AsyncAPIResource):
         """Async-iterate work items claimed from a self-hosted environment.
 
         Each yielded item has been ack'd. The environment key authenticates the
-        poll, ack, and stop calls via a scoped sub-client (built once per
-        call). Async only — available on `anthropic.AsyncAnthropic`
+        poll and ack calls via a scoped sub-client (built once per call), and
+        the stop of an item whose `secret` has no sessions token. Async only — available on `anthropic.AsyncAnthropic`
         (the sync client does not expose `poller`).
 
-        With the defaults this loops forever and calls `stop` after the
+        With the defaults this loops forever and force-stops the item after the
         consuming `async for` body returns or raises (long-running runner
         shape). Pass `drain=True, auto_stop=False` to drain whatever is queued
         and return without owning the stop call (webhook-dispatch shape — each
@@ -1327,7 +1327,7 @@ class AsyncWork(AsyncAPIResource):
         Args:
           environment_id: The self-hosted environment to claim work from.
           environment_key: The environment key — used as the Bearer credential
-            on the scoped sub-client that issues poll / ack / stop requests.
+            on the scoped sub-client that issues the requests.
           worker_id: Optional identifier sent on each poll. Defaults to a
             unique, hostname-prefixed id.
           block_ms: How long the server should hold an empty poll open before
@@ -1338,7 +1338,7 @@ class AsyncWork(AsyncAPIResource):
             Forwarded to the underlying poll request.
           drain: When True, return after the first empty poll instead of
             sleeping and re-polling.
-          auto_stop: When True (default), call `stop` after the consumer's
+          auto_stop: When True (default), call `stop(force=True)` after the consumer's
             loop body completes. Set False when handing items off to another
             process that owns the stop call.
           extra_headers: Optional headers passed through per request on the
@@ -1388,6 +1388,7 @@ class AsyncWork(AsyncAPIResource):
         workdir: str | os.PathLike[str] | None = None,
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -1406,6 +1407,7 @@ class AsyncWork(AsyncAPIResource):
         unrestricted_paths: bool,
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -1422,6 +1424,7 @@ class AsyncWork(AsyncAPIResource):
         unrestricted_paths: bool | NotGiven = not_given,
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -1461,11 +1464,14 @@ class AsyncWork(AsyncAPIResource):
             value raises `TypeError` (see `AgentToolContext`).
           max_file_bytes: Forwarded to the per-session `AgentToolContext` — the
             size cap (bytes) for the `read`/`edit` tools. `not_given`
-            (default) uses the built-in 256 KiB cap; a positive int sets a custom
+            (default) uses the built-in caps; a positive int sets a custom
             cap; `None` disables the cap.
           max_idle: Seconds to keep running after the session goes idle with
             any `stop_reason` but `requires_action`. Defaults to
             `DEFAULT_MAX_IDLE` (60s) when not given. `None` disables it.
+          max_concurrent_calls: How many calls of a session may run at once. Calls run
+            one at a time when not given, and the calls of one session thread always do.
+            `None` sets no limit. A value below 1 raises `ValueError`.
           memory_sync_interval: How often (seconds) to sync the session's
             attached memory stores; `None` disables memory. Defaults to
             `DEFAULT_MEMORY_SYNC_INTERVAL` (15s) when not given.
@@ -1473,11 +1479,10 @@ class AsyncWork(AsyncAPIResource):
             `"disabled"`.
           worker_id: Optional identifier sent on each poll. Defaults to a unique,
             hostname-prefixed id.
-          extra_headers: Optional headers passed through per request on every
-            call the worker makes (poll / ack / stop / heartbeat and the
-            session tool runner's event stream / list / send). They are
-            threaded into each call's `extra_headers=` and never assigned
-            onto the client, so client state is not mutated. Auth and
+          extra_headers: Optional headers sent on every call the worker makes
+            (poll / ack / stop / heartbeat, the read of the session, skill and
+            memory requests, and the session tool runner's requests). They are
+            never assigned onto the client, so its state is not mutated. Auth and
             `x-stainless-helper` are supplied by the worker's scoped
             sub-clients (and the parent client's `default_headers` propagate
             via their `client.copy()`); a header given here overrides a
@@ -1488,11 +1493,13 @@ class AsyncWork(AsyncAPIResource):
         # default so the value can't drift from the constant; the lazy import
         # also keeps the host-only environment lib out of `import anthropic`.
         from ....lib.environments._worker import DEFAULT_MEMORY_SYNC_INTERVAL, EnvironmentWorker
-        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE
+        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE, DEFAULT_MAX_CONCURRENT_CALLS
 
         reject_unrestricted_paths(unrestricted_paths)
         if not is_given(max_idle):
             max_idle = DEFAULT_MAX_IDLE
+        if not is_given(max_concurrent_calls):
+            max_concurrent_calls = DEFAULT_MAX_CONCURRENT_CALLS
         if not is_given(memory_sync_interval):
             memory_sync_interval = DEFAULT_MEMORY_SYNC_INTERVAL
 
@@ -1504,6 +1511,7 @@ class AsyncWork(AsyncAPIResource):
             workdir=workdir,
             max_file_bytes=max_file_bytes,
             max_idle=max_idle,
+            max_concurrent_calls=max_concurrent_calls,
             memory_sync_interval=memory_sync_interval,
             memory_sync_deletions=memory_sync_deletions,
             worker_id=worker_id,

@@ -355,6 +355,14 @@ def assert_server_tool_use_response(events: list[ParsedBetaMessageStreamEvent], 
     assert input_json_events[-1].snapshot == {"query": "anthropic claude release notes"}
 
 
+def assert_citations_response(events: list[ParsedBetaMessageStreamEvent]) -> None:
+    snapshots = [event.snapshot for event in events if event.type == "citation"]
+    assert [[citation.cited_text for citation in snapshot] for snapshot in snapshots] == [
+        ["The sky is blue. "],
+        ["The sky is blue. ", "Grass is green. "],
+    ]
+
+
 def assert_fallback_credit_response(message: BetaMessage) -> None:
     # `message_delta` carried `usage.fallback_credit`; the accumulated final
     # message must surface it rather than dropping it
@@ -526,6 +534,19 @@ class TestSyncMessages:
             model="claude-sonnet-5-5",
         ) as stream:
             assert_server_tool_use_response([event for event in stream], stream.get_final_message())
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("citations_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event for event in stream])
 
     @pytest.mark.respx(base_url=base_url)
     def test_context_manager(self, respx_mock: MockRouter) -> None:
@@ -861,6 +882,20 @@ class TestAsyncMessages:
             model="claude-sonnet-5-5",
         ) as stream:
             assert_server_tool_use_response([event async for event in stream], await stream.get_final_message())
+
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("citations_response.txt")))
+        )
+
+        async with async_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event async for event in stream])
 
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)

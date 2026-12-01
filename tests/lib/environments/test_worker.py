@@ -1,20 +1,3 @@
-"""Tests for `EnvironmentWorker`.
-
-The worker composes the work poller, the per-session
-`AgentToolContext` / skill download, the lease heartbeat, and the session tool
-runner. We stub `aiter_work`, the session tool runner, and the worker's
-`_copy_client_with_bearer_auth` helper so each test can drive a single
-claimed work item and assert the surrounding plumbing (skip non-session work,
-heartbeat the lease, force-stop on exit) — via both the `run()` poll loop
-and the single-item `handle_item()` entry point.
-
-After the auth refactor, heartbeat / force-stop traffic flows through a
-Bearer-only sub-client the worker constructs via the shared
-`_copy_client_with_bearer_auth` util. The tests intercept that helper so they
-can route those calls to a recording fake without spinning up a real
-`AsyncAnthropic` (and the httpx pool that comes with it).
-"""
-
 from __future__ import annotations
 
 import os
@@ -23,1381 +6,1058 @@ import base64
 import asyncio
 import logging
 import threading
-import contextlib
-from types import SimpleNamespace
-from typing import Any, Callable, cast
-from functools import partial
-from collections.abc import Awaitable, AsyncIterator
+import traceback
+from typing import Any
+from pathlib import Path
+from operator import itemgetter
+from collections.abc import Callable
 from typing_extensions import override
 
 import anyio
-import httpx2
 import pytest
-from opentelemetry import trace
-from opentelemetry.trace import SpanKind, StatusCode
+from pytest import param
+from opentelemetry import trace as otel
+from opentelemetry.trace import StatusCode
 
-from anthropic import Anthropic, APIStatusError, AsyncAnthropic
+from anthropic import NotFoundError, AsyncAnthropic, AuthenticationError, PermissionDeniedError
 from anthropic._compat import PYDANTIC_V1
-from anthropic._tracing import resolve_open_telemetry
-from anthropic.lib._tracing import OpenTelemetryConfig
-from anthropic.lib.environments import _worker as worker_mod
-from anthropic.lib.environments._worker import (
-    EnvironmentWorker,
-    _Lease,
-    _heartbeat_loop,
-    _LeaseEndReason,
-    _sessions_token_from_secret,
+from anthropic.lib.environments import EnvironmentWorker
+from anthropic.lib.tools.agent_toolset import AgentToolContext
+
+from ._schedules import run, sleep_in_thread
+from .test_poller import WORK_SPAN, NO_CLIENT_RETRIES, traced
+from ._fake_work_api import (
+    SESSION,
+    ENVIRONMENT,
+    ENVIRONMENT_KEY,
+    Fault,
+    Trace,
+    Variant,
+    encoded,
+    secret_of,
+    agent_with_skills,
 )
-from anthropic.lib.tools._tool_dispatch import run_runnable_tool
-
+from ..tools._fake_sessions_api import CHILD, Call, Step, Tool, SyncTool, requiring_action
 from ..tools.test_open_telemetry import Spans, span_id, parent_id, attributes
-from ..tools.test_session_runner import _SyncTool
+from ..tools.test_session_runner import STOPPED, ENDED_TURN, ON_A_REAL_CLOCK, about
+
+A, B = Call("a"), Call("b")
+A_FOR_40S = Call("a", seconds=40)
+FIRST_SUCCEEDS: Step = (0, "fail", "a", "heartbeat", None)
+RESPONSE_LOST: Step = (0, "fail", "a", "heartbeat", "reset", 1, True)
+DISPATCHED: Step = (0, "dispatch")
+IDS = {"work_id": SESSION, "environment_id": ENVIRONMENT, "session_id": SESSION}
+HANDLING = {"handle_item": IDS}
+
+NO_CLEAR_RESPONSE = pytest.mark.parametrize("fault", ["reset", "hang", 500, 503])
+REJECTS_EARLIER_TOKENS = Variant(rejects_earlier_tokens=True)
+POLL_CLAIMS = Variant(rejects_earlier_tokens=True, poll_claims=True)
+VARIANTS = pytest.mark.parametrize(
+    "variant",
+    [
+        param(Variant(), id="plain"),
+        param(Variant(issues_tokens=False), id="no_tokens"),
+        param(Variant(accepts_earlier_heartbeat=True), id="earlier_heartbeat"),
+        param(REJECTS_EARLIER_TOKENS, id="rejects_earlier_tokens"),
+        param(Variant(rejects_earlier_tokens=True, accepts_earlier_heartbeat=True), id="both_earlier"),
+        param(POLL_CLAIMS, id="poll_claims"),
+    ],
+)
 
 
-def _encode_secret(payload: dict[str, Any]) -> str:
-    """Build a work-item `secret` the way the API does: URL-safe
-    base64 of a JSON payload, without padding."""
-    return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+def requeued_and_claimed(at: float) -> list[Step]:
+    return [(at, "stop_from_outside", True), (at, "message"), (at, "other_worker_claims")]
 
 
-def _api_status_error(code: int, body: object = None) -> APIStatusError:
-    request = httpx2.Request("POST", "https://api.example/heartbeat")
-    response = httpx2.Response(status_code=code, request=request, content=json.dumps(body).encode())
-    return APIStatusError("boom", response=response, body=body)
+def work_kinds(trace: Trace) -> list[str]:
+    requests = trace.of("poll", "ack", "heartbeat", "stop")
+    return [request.kind for request in requests if request.kind != "poll" or request.body]
 
 
-def _lease_lost_error() -> APIStatusError:
-    """The 412 the API answers a heartbeat with once the item's lease
-    was cleared (re-queued) or is held by another worker."""
-    return _api_status_error(
-        412,
-        {
-            "type": "error",
-            "error": {
-                "type": "invalid_request_error",
-                "message": "Heartbeat precondition failed: expected hb-1, actual was NULL",
-                "details": {
-                    "error_code": "heartbeat_precondition_failed",
-                    "error_visibility": "user_facing",
-                    "current_state": {
-                        "state": "queued",
-                        "last_heartbeat": None,
-                        "lease_updated_at": None,
-                        "lease_extended": False,
-                        "ttl_seconds": 120,
-                    },
-                },
-            },
-        },
-    )
+def polls_after(trace: Trace, at: float) -> list[float]:
+    return [time for time in trace.times("poll") if time > at]
 
 
-class _FakeWorkResource:
-    def __init__(self, *, heartbeat_state: str = "stopping", heartbeat_error: Exception | None = None) -> None:
-        self._heartbeat_state = heartbeat_state
-        self._heartbeat_error = heartbeat_error
-        # When set, every heartbeat waits for this event before answering, so a
-        # test decides *when* in the run the heartbeat's outcome lands.
-        self.heartbeat_gate: asyncio.Event | None = None
-        self.heartbeat_calls: list[dict[str, Any]] = []
-        self.stop_calls: list[dict[str, Any]] = []
+def capturing(contexts: list[AgentToolContext]) -> Callable[[AgentToolContext], list[Tool]]:
+    def tools(env: AgentToolContext) -> list[Tool]:
+        contexts.append(env)
+        return []
 
-    async def heartbeat(
-        self,
-        work_id: str,
-        *,
-        environment_id: str,
-        expected_last_heartbeat: str,  # noqa: ARG002
-        extra_headers: Any = None,
-    ) -> Any:
-        self.heartbeat_calls.append(
-            {"work_id": work_id, "environment_id": environment_id, "extra_headers": extra_headers}
-        )
-        if self.heartbeat_gate is not None:
-            await self.heartbeat_gate.wait()
-        if self._heartbeat_error is not None:
-            raise self._heartbeat_error
-        return SimpleNamespace(last_heartbeat="hb-1", ttl_seconds=60, state=self._heartbeat_state, lease_extended=True)
-
-    async def stop(
-        self,
-        work_id: str,
-        *,
-        environment_id: str,
-        force: bool = False,
-        extra_headers: Any = None,
-        betas: Any = None,
-    ) -> None:
-        self.stop_calls.append(
-            {
-                "work_id": work_id,
-                "environment_id": environment_id,
-                "force": force,
-                "extra_headers": extra_headers,
-                "betas": betas,
-            }
-        )
+    return tools
 
 
-class _FakeSessions:
-    def __init__(self, *, status: str = "running", resources: list[Any] | None = None) -> None:
-        self._status = status
-        self._resources = resources or []
-        self.retrieve_calls: list[str] = []
-
-    async def retrieve(self, session_id: str, *, betas: Any = None) -> Any:  # noqa: ARG002
-        self.retrieve_calls.append(session_id)
-        return SimpleNamespace(status=self._status, agent=SimpleNamespace(skills=[]), resources=self._resources)
+def broken_tools(_env: AgentToolContext) -> list[Tool]:
+    raise RuntimeError("the tools could not start")
 
 
-def _fake_client(work: _FakeWorkResource, sessions: _FakeSessions) -> Any:
-    return SimpleNamespace(
-        beta=SimpleNamespace(sessions=sessions, environments=SimpleNamespace(work=work)),
-    )
+@VARIANTS
+def test_item_is_claimed_served_and_force_stopped_when_the_session_is_idle(variant: Variant) -> None:
+    steps: list[Step] = [*requiring_action(A), (1, "process_input"), (2, "end_turn")]
+
+    trace = run(steps, variant=variant, max_idle=10)
+
+    assert work_kinds(trace) == ["poll", "ack", "heartbeat", "stop"]
+    assert trace.started == [("a", "a")]
+    assert json.loads(trace.of("stop")[0].http.content) == {"force": True}
+    assert trace.times("stop") == about([12.5])
 
 
-def _install_scoped_client(
-    monkeypatch: pytest.MonkeyPatch, work: _FakeWorkResource, sessions: _FakeSessions | None = None
-) -> list[dict[str, Any]]:
-    """Intercept the shared bearer-auth client factory.
+@pytest.mark.parametrize("ending", [("terminate",), ("archive",), ("delete",), ("cancel", "a")], ids=itemgetter(0))
+def test_item_is_stopped_when_its_session_ends_or_the_worker_is_cancelled(ending: Step) -> None:
+    trace = run([*ENDED_TURN, (5, *ending)])
 
-    Returns the list of args the factory was called with so a test can assert
-    on the helper-telemetry tag (one entry per call: poll, worker, …).
-    """
-    calls: list[dict[str, Any]] = []
-    if sessions is None:
-        sessions = _FakeSessions()
-    fake_scoped = SimpleNamespace(beta=SimpleNamespace(sessions=sessions, environments=SimpleNamespace(work=work)))
-
-    def fake_factory(client: Any, *, auth_token: str, helper: str) -> Any:  # noqa: ARG001
-        calls.append({"auth_token": auth_token, "helper": helper})
-        return fake_scoped
-
-    monkeypatch.setattr(worker_mod, "_copy_client_with_bearer_auth", fake_factory)
-    return calls
+    assert trace.times("stop") == about([5])
 
 
-def _work_item(
-    *, work_type: str = "session", work_id: str = "w_1", session_id: str = "s_1", secret: str | None = None
-) -> Any:
-    return SimpleNamespace(
-        id=work_id, environment_id="e_1", secret=secret, data=SimpleNamespace(type=work_type, id=session_id)
-    )
+@pytest.mark.parametrize("ending", [("cancel", "a"), ("terminate",)], ids=["worker_cancelled", "session_ended"])
+def test_running_call_is_cancelled_and_posted_and_no_other_starts(ending: Step) -> None:
+    trace = run([*requiring_action(A_FOR_40S, B), (20, *ending)])
+
+    assert trace.started == [("a", "a")]
+    assert trace.times("send")[0] == about(20)
+    assert trace.times("stop") == about([20])
 
 
-def _install_aiter_work(monkeypatch: pytest.MonkeyPatch, items: list[Any]) -> None:
-    async def fake_aiter_work(_work: Any, **_kw: Any) -> AsyncIterator[Any]:
-        for it in items:
-            yield it
+@pytest.mark.parametrize(
+    "steps, options",
+    [
+        param([], {"tools": broken_tools}, id="tools_factory_raises"),
+        param([(0, "fail", "a", "get", 403)], {}, id="session_read_refused"),
+        param([(0, "fail", "a", "list", 403)], {}, id="runner_refused"),
+        param([(5, "close_stream", "bug")], {}, id="runner_raises"),
+    ],
+)
+def test_item_that_fails_is_stopped_and_polling_continues(steps: list[Step], options: dict[str, Any]) -> None:
+    trace = run([*requiring_action(A), *steps], **options)
 
-    monkeypatch.setattr(worker_mod, "aiter_work", fake_aiter_work)
+    assert work_kinds(trace) == ["poll", "ack", "heartbeat", "stop"]
+    assert polls_after(trace, 5)
+    assert trace.errors == {}
 
 
-def _install_run_session_tools(
-    monkeypatch: pytest.MonkeyPatch,
-    record: dict[str, Any],
-    *,
-    serve: Callable[[], Awaitable[None]] | None = None,
+@pytest.mark.parametrize("data", [{"type": "a_future_type"}, {"type": "a_future_type", "id": SESSION}])
+def test_item_that_is_not_for_a_session_is_stopped_and_polling_continues(data: object) -> None:
+    trace = run([(0, "enqueue", SESSION, data)], until=9)
+
+    assert trace.kinds()[:5] == ["poll", "ack", "heartbeat", "stop", "poll"]
+
+
+def test_failure_of_an_item_is_logged_with_its_cause(caplog: pytest.LogCaptureFixture) -> None:
+    run(tools=broken_tools, until=5)
+
+    assert "the tools could not start" in caplog.text
+
+
+def test_item_is_stopped_and_polling_continues_after_a_heartbeat_raises_an_error_that_is_not_an_api_failure() -> None:
+    trace = run([*requiring_action(A), FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", "bug", 99)])
+
+    assert trace.times("stop")[0] == about(30)
+    assert polls_after(trace, 30)
+
+
+@pytest.mark.parametrize("body", ["html", "half_json"])
+@pytest.mark.parametrize(
+    "kind, applied",
+    [("poll", False), ("ack", False), ("heartbeat", False), ("stop", False), ("send", False), ("send", True)],
+)
+def test_request_whose_response_is_not_json_is_repeated(kind: str, applied: bool, body: str) -> None:
+    trace = run([*requiring_action(A), (0, "fail", "a", kind, body, 1, applied)], until=60)
+
+    assert trace.statuses(kind)[:2] == [body, 200]
+    assert trace.started == [("a", "a")]
+    assert len(trace.of("send")) == (2 if kind == "send" else 1)
+    assert trace.errors == {}
+
+
+def test_run_raises_when_polling_is_refused() -> None:
+    trace = run(environment_key="wrong")
+
+    assert isinstance(trace.errors["a"], AuthenticationError)
+
+
+@pytest.mark.parametrize("fault", ["reset", "hang", 408, 409, 429, 503])
+def test_nothing_is_read_or_run_until_a_heartbeat_succeeds(fault: Fault) -> None:
+    trace = run([*requiring_action(A), (0, "fail", "a", "heartbeat", fault, 2)], until=69)
+
+    assert trace.kinds()[:6] == ["poll", "ack", "heartbeat", "heartbeat", "heartbeat", "get"]
+    assert trace.started == [("a", "a")]
+
+
+@pytest.mark.parametrize(
+    "steps, options, kinds",
+    [
+        param([(0, "fail", "a", "ack", 403)], {"until": 4}, "poll ack poll", id="ack_failed"),
+        param([(0, "fail", "a", "ack", "hang")], {"until": 5}, "poll ack", id="ack_cancelled"),
+        param([(0, "other_worker_claims")], HANDLING, "heartbeat", id="claimed_by_another_worker"),
+        param([DISPATCHED, (0, "stop_from_outside", True)], HANDLING, "heartbeat stop", id="stopped"),
+        param([DISPATCHED, (0, "stop_from_outside")], HANDLING, "heartbeat stop", id="stopping"),
+        param([], {"latency": 1, "until": 2.7}, "poll ack heartbeat stop", id="claim_cancelled"),
+        param([(0, "fail", "a", "heartbeat", 503)], {"until": 0.5}, "poll ack heartbeat stop", id="retry_cancelled"),
+        param([DISPATCHED, RESPONSE_LOST], HANDLING, "heartbeat heartbeat", id="response_to_the_claim_lost"),
+    ],
+)
+def test_item_that_is_never_served_is_stopped_only_if_the_worker_may_hold_it(
+    steps: list[Step], options: dict[str, Any], kinds: str
 ) -> None:
-    @contextlib.asynccontextmanager
-    async def fake_run_session_tools(
-        _client: Any,
-        session_id: str,
-        *,
-        tools: Any,
-        max_idle: Any = None,
-        environment_key: Any = None,
-        extra_headers: Any = None,
-        send_retry_window: Any = None,
-    ):
-        record["run"] = {
-            "session_id": session_id,
-            "tools": tools,
-            "max_idle": max_idle,
-            "environment_key": environment_key,
-            "extra_headers": extra_headers,
-        }
+    trace = run([*requiring_action(A), *steps], **options)
 
-        async def _iter() -> AsyncIterator[Any]:
-            # With no `serve` the session completes on its own (no tool
-            # calls) once the lease heartbeat has had a chance to land, and
-            # the run ends via the normal session-completion path; the
-            # heartbeat keeps the lease alive throughout and is stopped on the
-            # way out.
-            if serve is not None:
-                await serve()
-            else:
-                await asyncio.sleep(0.05)
-            record["send_retry_window"] = send_retry_window() if send_retry_window else None
-            return
-            yield  # pragma: no cover  (makes this an async generator function)
-
-        yield _iter()
-
-    monkeypatch.setattr(worker_mod, "_run_session_tools", fake_run_session_tools)
+    assert trace.kinds() == kinds.split()
+    assert trace.errors == {}
 
 
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_environment_worker_serves_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item()])
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
+def test_claim_is_tried_for_300_seconds_and_the_item_is_not_stopped() -> None:
+    trace = run([*requiring_action(A), DISPATCHED, (0, "fail", "a", "heartbeat", 503, 999)], handle_item=IDS, until=999)
 
-    worker = EnvironmentWorker(
-        client=client,
-        environment_id="e_1",
-        environment_key="env_key",
-        workdir=".",
-        max_idle=12.0,
-    )
-    await asyncio.wait_for(worker.run(), timeout=5)
-
-    # AgentToolContext set up skills for the claimed session.
-    assert sessions.retrieve_calls == ["s_1"]
-    # The session tool runner ran with the right session + max_idle, the
-    # environment key was threaded through, and the default toolset (a list of 6
-    # tools) was bound.
-    assert record["run"]["session_id"] == "s_1"
-    assert record["run"]["max_idle"] == 12.0
-    assert record["run"]["environment_key"] == "env_key"
-    assert [t.name for t in record["run"]["tools"]] == ["bash", "read", "write", "edit", "glob", "grep"]
-    # The lease was heartbeated, and the lease TTL it reported (60s) became the
-    # runner's tool-result send retry window.
-    assert len(work.heartbeat_calls) >= 1
-    assert record["send_retry_window"] == 60
-    # The work item was force-stopped on exit.
-    assert len(work.stop_calls) == 1
-    assert work.stop_calls[0]["work_id"] == "w_1"
-    assert work.stop_calls[0]["force"] is True
-    # Auth flows through scoped sub-clients tagged with the right helper.
-    # `run()` builds an `environments-work-poller`-tagged client for `aiter_work`;
-    # each handled item builds an `environments-worker`-tagged client for the
-    # heartbeat and force-stop. The environment key flows into both.
-    assert scoped_calls == [
-        {"auth_token": "env_key", "helper": "environments-work-poller"},
-        {"auth_token": "env_key", "helper": "environments-worker"},
-    ]
+    assert set(trace.kinds()) == {"heartbeat"}
+    assert trace.exited["a"] == about(300)
 
 
-@pytest.mark.asyncio()
-async def test_environment_worker_skips_non_session_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The queue hands the worker a health check instead of a session.
+def test_worker_cancelled_during_a_heartbeat_does_not_stop_an_item_that_the_response_shows_as_lost() -> None:
+    trace = run(requeued_and_claimed(20), latency=1, until=32.5)
 
-    There is no session to look up or serve, but the item must still be
-    stopped so the queue gets it back.
-    """
-    # A worker whose queue holds a single health-check item.
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    _install_aiter_work(monkeypatch, [_work_item(work_type="healthcheck")])
-    _install_scoped_client(monkeypatch, work, sessions)
-    served: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, served)
-    worker = EnvironmentWorker(_fake_client(work, sessions), environment_id="e_1", environment_key="k")
-
-    await asyncio.wait_for(worker.run(), timeout=5)
-
-    # No session was fetched or served...
-    assert sessions.retrieve_calls == []
-    assert served == {}
-    # ...but the item was still stopped.
-    assert len(work.stop_calls) == 1
+    assert trace.statuses("heartbeat") == [200, 412]
+    assert "stop" not in trace.kinds()
 
 
-@pytest.mark.asyncio()
-async def test_environment_worker_accepts_tools_factory(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item()])
-    _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-
-    sentinel = SimpleNamespace(name="custom")
-
-    def factory(_env: Any) -> list[Any]:
-        return [sentinel]
-
-    worker = EnvironmentWorker(
-        client=client,
-        environment_id="e_1",
-        environment_key="env_key",
-        tools=factory,
-    )
-    await asyncio.wait_for(worker.run(), timeout=5)
-
-    assert record["run"]["tools"] == [sentinel]
+class CancelledByAsyncio(EnvironmentWorker):
+    @override
+    async def run(self) -> None:
+        await asyncio.wait_for(super().run(), 2.7)
 
 
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_environment_worker_prefers_work_item_secret(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_worker_cancelled_by_asyncio_during_its_first_heartbeat_stops_the_item() -> None:
+    trace = run(latency=1, until=9, worker=CancelledByAsyncio)
+
+    assert trace.api.item.state == "stopped"
+
+
+@pytest.mark.parametrize("ttl, times", [(300, [0, 30, 60]), (60, [0, 30, 60]), (20, [0, 10, 20])])
+def test_heartbeats_are_sent_every_half_ttl_or_30_seconds_counted_from_when_one_is_sent(
+    ttl: int, times: list[float]
 ) -> None:
-    """A claimed item carrying a per-item `secret` payload authenticates that
-    item's heartbeat / force-stop / session-runner calls with the sessions
-    token extracted from it; polling stays on the environment key. Neither the
-    payload nor the token ever reaches the logs."""
-    secret = _encode_secret({"sessions_token": "sessions-token-item-1", "session_ingress_token": "ingress-token-1"})
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item(secret=secret)])
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
+    trace = run([DISPATCHED], handle_item=IDS, variant=Variant(ttl=ttl), latency=2)
 
-    worker = EnvironmentWorker(
-        client=client,
-        environment_id="e_1",
-        environment_key="env_key",
-        workdir=".",
-    )
-    with caplog.at_level(logging.DEBUG, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    # Polling keeps the environment key; the per-item client switches to the
-    # sessions token carried inside the work item's secret payload.
-    assert scoped_calls == [
-        {"auth_token": "env_key", "helper": "environments-work-poller"},
-        {"auth_token": "sessions-token-item-1", "helper": "environments-worker"},
-    ]
-    # The session tool runner's bearer credential is the sessions token too.
-    assert record["run"]["environment_key"] == "sessions-token-item-1"
-    # The work item was still heartbeated and force-stopped as usual.
-    assert len(work.heartbeat_calls) >= 1
-    assert work.stop_calls[0]["force"] is True
-    # The credentials are opaque — neither the payload nor the extracted token
-    # may appear in log output.
-    assert secret not in caplog.text
-    assert "sessions-token-item-1" not in caplog.text
+    assert trace.times("heartbeat")[:3] == about(times)
 
 
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_environment_worker_falls_back_when_secret_undecodable(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_each_heartbeat_expects_the_time_that_the_one_before_returned() -> None:
+    trace = run(until=70)
+
+    first, second, third = trace.of("heartbeat")
+    assert first.expected == "NO_HEARTBEAT"
+    assert [second.expected, third.expected] == [first.body["last_heartbeat"], second.body["last_heartbeat"]]
+
+
+@pytest.mark.parametrize("fault", ["reset", 408, 409, 429, 500])
+@pytest.mark.parametrize(
+    "jitter, times", [(0, [30, 30.5, 31.5, 33.5, 37.5, 45.5, 60.5, 75.5]), (1, [30, 31, 33, 37, 45, 61, 91, 121])]
+)
+def test_failed_heartbeat_is_repeated_with_backoff(fault: Fault, jitter: float, times: list[float]) -> None:
+    trace = run([FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", fault, 7)], jitter=jitter)
+
+    assert trace.times("heartbeat")[1:9] == about(times)
+    assert trace.times("stop") == about([200])
+
+
+@pytest.mark.parametrize("fault", ["hang", "endless"])
+def test_heartbeat_that_gets_no_response_times_out_after_30_seconds(fault: Fault) -> None:
+    trace = run([FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", fault)])
+
+    assert trace.times("heartbeat")[1:3] == about([30, 61])
+
+
+@NO_CLEAR_RESPONSE
+@pytest.mark.parametrize("variant", [Variant(accepts_earlier_heartbeat=True), POLL_CLAIMS])
+def test_lease_is_kept_when_the_api_accepts_the_repeat_of_a_heartbeat_whose_response_was_lost(
+    fault: Fault, variant: Variant
 ) -> None:
-    """A secret payload that doesn't decode (or carries no sessions token)
-    falls back to the environment key, with a warning that doesn't include the
-    payload itself."""
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item(secret="not-a-valid-payload")])
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
+    steps: list[Step] = [FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", fault, 1, True), *requiring_action(A, at=100)]
 
-    worker = EnvironmentWorker(client=client, environment_id="e_1", environment_key="env_key", workdir=".")
-    with caplog.at_level(logging.DEBUG, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
+    trace = run(steps, variant=variant)
 
-    assert scoped_calls == [
-        {"auth_token": "env_key", "helper": "environments-work-poller"},
-        {"auth_token": "env_key", "helper": "environments-worker"},
-    ]
-    assert record["run"]["environment_key"] == "env_key"
-    assert "no sessions token could be extracted" in caplog.text
-    assert "not-a-valid-payload" not in caplog.text
+    assert trace.started == [("a", "a")]
+    assert trace.times("stop") == about([200])
 
 
-def test_sessions_token_from_secret() -> None:
-    """The secret payload decodes from URL-safe base64 JSON (with or without
-    padding); anything malformed or token-less resolves to None."""
-    payload = {"sessions_token": "sessions-token-abc", "auth": [{"type": "anthropic_oauth", "token": "oauth"}]}
-    unpadded = _encode_secret(payload)
-    padded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
-
-    assert _sessions_token_from_secret(unpadded) == "sessions-token-abc"
-    assert _sessions_token_from_secret(padded) == "sessions-token-abc"
-    assert _sessions_token_from_secret(None) is None
-    assert _sessions_token_from_secret("") is None
-    assert _sessions_token_from_secret("!!! not base64 !!!") is None
-    # Valid base64 but not JSON / not an object / missing or empty token.
-    assert _sessions_token_from_secret(base64.urlsafe_b64encode(b"plain text").decode()) is None
-    assert _sessions_token_from_secret(_encode_secret({"session_ingress_token": "ingress-token-1"})) is None
-    assert _sessions_token_from_secret(_encode_secret({"sessions_token": ""})) is None
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_secret_not_logged_on_error_paths(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("call, at", [(A, 20), (A_FOR_40S, 0)], ids=["later_call", "running_call"])
+def test_lease_is_kept_when_a_heartbeat_succeeds_after_the_event_loop_was_blocked_past_the_ttl(
+    call: Call, at: float
 ) -> None:
-    """Error-path logging (heartbeat shutdown, force-stop failure) must not leak
-    the per-item secret payload or its sessions token."""
-    secret = _encode_secret({"sessions_token": "sessions-token-err"})
-    work = _FakeWorkResource(heartbeat_state="stopping")
+    trace = run([(10, "block_event_loop", 400), *requiring_action(call, at=at)], until=100, latency=1)
 
-    failing_stop_calls: list[str] = []
-
-    async def failing_stop(work_id: str, **_kw: Any) -> None:
-        failing_stop_calls.append(work_id)
-        raise RuntimeError("force-stop exploded")
-
-    work.stop = failing_stop  # type: ignore[method-assign]
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item(secret=secret)])
-    _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-
-    worker = EnvironmentWorker(client=client, environment_id="e_1", environment_key="env_key", workdir=".")
-    with caplog.at_level(logging.DEBUG, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    # The error branches actually ran (heartbeat signalled shutdown, the
-    # force-stop failure was logged) ...
-    assert failing_stop_calls == ["w_1"]
-    assert "force-stop on exit failed" in caplog.text
-    # ... and none of them leaked the payload or the token inside it.
-    assert secret not in caplog.text
-    assert "sessions-token-err" not in caplog.text
+    assert trace.started == [("a", "a")]
+    assert trace.statuses("send") == [200]
 
 
-def _no_tools(_env: Any) -> list[Any]:
-    return []
+def test_lease_is_kept_when_a_heartbeat_succeeds_after_the_ttl() -> None:
+    trace = run(requiring_action(A), latency=5, variant=Variant(ttl=4))
+
+    (stopped_at,) = trace.times("stop")
+    assert trace.started == [("a", "a")]
+    assert 200 <= stopped_at <= 206
 
 
-def _install_session_ended_by_heartbeat(
-    monkeypatch: pytest.MonkeyPatch, work: _FakeWorkResource, record: dict[str, Any]
+@ON_A_REAL_CLOCK
+def test_heartbeats_continue_while_a_sync_tool_blocks(backend: str) -> None:
+    release = threading.Event()
+    tool = SyncTool("bash", lambda _: str(release.wait(1.2)))
+
+    trace = run(requiring_action(A), backend=backend, tools=[tool], variant=Variant(ttl=1), until=1.3)
+
+    assert len([at for at in trace.times("heartbeat") if at < trace.times("send")[0]]) >= 3
+
+
+@VARIANTS
+def test_item_is_not_stopped_when_it_was_queued_again(variant: Variant) -> None:
+    steps: list[Step] = [(5, "stop_from_outside", True), (6, "message"), (31, "cancel", "a")]
+
+    trace = run([DISPATCHED, *steps], variant=variant, handle_item=IDS | {"work_secret": secret_of("token_0")})
+
+    assert trace.statuses("heartbeat") == [200, 412]
+    assert "stop" not in trace.kinds()
+    assert trace.exited["a"] == about(30)
+
+
+@NO_CLEAR_RESPONSE
+@pytest.mark.parametrize("applied", [False, True])
+@pytest.mark.parametrize("variant", [Variant(), Variant(accepts_earlier_heartbeat=True), REJECTS_EARLIER_TOKENS])
+def test_lease_of_another_worker_is_not_extended_after_a_failed_heartbeat(
+    fault: Fault, applied: bool, variant: Variant
 ) -> None:
-    """A session that never completes on its own, with the fake heartbeat held
-    back until the runner is serving it: the heartbeat's outcome — not skill
-    setup or session completion — decides how the run ends."""
-    serving = asyncio.Event()
-    work.heartbeat_gate = serving
+    steps: list[Step] = [FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", fault, 1, applied), *requeued_and_claimed(30.5)]
 
-    async def serve() -> None:
-        serving.set()
-        await asyncio.Event().wait()
+    trace = run(steps, variant=variant)
 
-    _install_run_session_tools(monkeypatch, record, serve=serve)
+    assert trace.statuses("heartbeat") == [200, fault, 412]
+    assert (trace.api.item.state, trace.api.item.holder) == ("active", "other")
 
 
-@pytest.mark.asyncio()
-async def test_heartbeat_412_releases_item_without_stopping_it(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@NO_CLEAR_RESPONSE
+def test_item_is_dropped_when_the_api_refuses_the_repeat_of_a_heartbeat_whose_response_was_lost(fault: Fault) -> None:
+    steps: list[Step] = [FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", fault, 1, True), *requiring_action(A, at=100)]
+
+    trace = run(steps)
+
+    assert trace.statuses("heartbeat") == [200, fault, 412]
+    assert trace.started == []
+    assert "stop" not in trace.kinds()
+
+
+@pytest.mark.parametrize("ttl", [300, 100])
+def test_lease_is_lost_one_ttl_after_the_last_heartbeat_that_succeeded_was_sent(ttl: int) -> None:
+    steps: list[Step] = [DISPATCHED, (35, "fail", "a", "heartbeat", 503, 999)]
+
+    trace = run(steps, handle_item=IDS, variant=Variant(ttl=ttl), latency=2, until=999)
+
+    assert trace.exited["a"] == about(30 + ttl)
+    assert "stop" not in trace.kinds()
+
+
+@pytest.mark.parametrize(
+    "ending, lost",
+    [
+        param(requeued_and_claimed(5), True, id="lost"),
+        param([(5, "stop_from_outside")], False, id="stopping"),
+        param([(5, "stop_from_outside", True)], False, id="stopped"),
+        param([(5, "fail", "a", "heartbeat", 403)], True, id="refused"),
+    ],
+)
+def test_running_call_is_cancelled_and_posted_unless_lost_and_no_other_starts_when_the_lease_ends(
+    ending: list[Step], lost: bool
 ) -> None:
-    """A 412 on the heartbeat means the server cleared this worker's lease
-    (re-queued the item, or another worker holds it). The run ends, the item
-    is NOT force-stopped — that would take it away from its new holder — and
-    the worker goes back to polling."""
-    work = _FakeWorkResource(heartbeat_error=_lease_lost_error())
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_session_ended_by_heartbeat(monkeypatch, work, record)
+    trace = run([*requiring_action(A_FOR_40S, B), *ending])
 
-    polls: list[str] = []
-
-    async def fake_aiter_work(_work: Any, **_kw: Any) -> AsyncIterator[Any]:
-        polls.append("poll")
-        yield _work_item()
-        polls.append("poll")
-
-    monkeypatch.setattr(worker_mod, "aiter_work", fake_aiter_work)
-
-    worker = EnvironmentWorker(
-        client=client, environment_id="e_1", environment_key="env_key", workdir=".", tools=_no_tools
-    )
-    with caplog.at_level(logging.INFO, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    assert record["run"]["session_id"] == "s_1"
-    assert len(work.heartbeat_calls) == 1
-    assert work.stop_calls == []
-    assert polls == ["poll", "poll"], "run() must go back to the poller after releasing the item"
-    assert (
-        "lease lost: heartbeat precondition failed work_id=w_1 "
-        "server_state=queued server_ttl_seconds=120 server_last_heartbeat=None"
-    ) in caplog.text
-    assert "lease lost; released work_id=w_1 session_id=s_1 without stopping it" in caplog.text
-    assert "work item failed" not in caplog.text
+    assert trace.started == [("a", "a")]
+    assert trace.api.session.trace.tool_ends["a"] == (about(30), "cancelled")
+    assert trace.api.session.trace.texts_sent("a") == ([] if lost else [STOPPED])
+    assert [*trace.times("send"), *trace.times("stop")] == about([] if lost else [30, 30])
+    assert trace.times("poll")[1] == about(30)
 
 
-@pytest.mark.asyncio()
-async def test_heartbeat_stop_still_force_stops(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A heartbeat reporting `state == "stopped"` ends the run and the item
-    is still force-stopped on the way out — only a *lost* lease skips that."""
-    work = _FakeWorkResource(heartbeat_state="stopped")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_scoped_client(monkeypatch, work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item()])
-    record: dict[str, Any] = {}
-    _install_session_ended_by_heartbeat(monkeypatch, work, record)
-
-    worker = EnvironmentWorker(
-        client=client, environment_id="e_1", environment_key="env_key", workdir=".", tools=_no_tools
-    )
-    with caplog.at_level(logging.INFO, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    assert record["run"]["session_id"] == "s_1"
-    assert "heartbeat signals shutdown state=stopped" in caplog.text
-    assert len(work.stop_calls) == 1
-    assert work.stop_calls[0]["work_id"] == "w_1"
-    assert work.stop_calls[0]["force"] is True
-    assert "without stopping it" not in caplog.text
-
-
-@pytest.mark.asyncio()
-async def test_lease_assumed_lost_releases_item_without_stopping_it(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Transient heartbeat failures lasting past the lease TTL mean another
-    worker may hold the item by now, so it is released without a force-stop."""
-    work = _FakeWorkResource(heartbeat_error=_api_status_error(503))
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_scoped_client(monkeypatch, work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item()])
-    record: dict[str, Any] = {}
-    _install_session_ended_by_heartbeat(monkeypatch, work, record)
-
-    # Each clock read lands 100s after the previous one, so the very first
-    # transient failure is already past the 90s default TTL.
-    ticks = iter(range(0, 10_000, 100))
-    monkeypatch.setattr(worker_mod, "time", SimpleNamespace(monotonic=lambda: float(next(ticks))))
-
-    worker = EnvironmentWorker(
-        client=client, environment_id="e_1", environment_key="env_key", workdir=".", tools=_no_tools
-    )
-    with caplog.at_level(logging.INFO, logger="anthropic.lib.environments"):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    assert record["run"]["session_id"] == "s_1"
-    assert "lease assumed lost: no successful heartbeat in 90s" in caplog.text
-    assert work.stop_calls == []
-    assert "lease lost; released work_id=w_1 session_id=s_1 without stopping it" in caplog.text
-
-
-@pytest.mark.asyncio()
-async def test_lease_lost_classification() -> None:
-    """Only the two reasons where the item now belongs to someone else read as
-    lost; every other reason, and no recorded reason at all, keeps the
-    force-stop. The first recorded reason wins over the runner's own finish."""
-    for reason, lost in [
-        (_LeaseEndReason.LEASE_LOST, True),
-        (_LeaseEndReason.ASSUMED_LOST, True),
-        (_LeaseEndReason.HEARTBEAT_STOP, False),
-        (_LeaseEndReason.HEARTBEAT_REJECTED, False),
-        (_LeaseEndReason.RUNNER_DONE, False),
-    ]:
-        lease = _Lease()
-        assert not lease.ended
-        assert not lease.lost
-        lease.finish(reason)
-        lease.finish(_LeaseEndReason.RUNNER_DONE)
-        assert lease.ended
-        assert lease._end_reason is reason
-        assert lease.lost is lost, reason
-
-
-@pytest.mark.asyncio()
-async def test_run_requires_environment_id_and_environment_key() -> None:
-    work = _FakeWorkResource()
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-
-    worker = EnvironmentWorker(client, workdir=".")
-    with pytest.raises(ValueError, match="environment_id and environment_key are required"):
-        await worker.run()
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_services_a_single_claimed_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-    # handle_item should not poll for work at all.
-    _install_aiter_work(monkeypatch, [])
-    # A leftover per-item secret on the host must not override the explicit key.
-    monkeypatch.delenv("ANTHROPIC_WORK_SECRET", raising=False)
-
-    # No environment_id needed for the single-item flow.
-    worker = EnvironmentWorker(client, workdir=".", max_idle=7.0)
-    await asyncio.wait_for(
-        worker.handle_item(work_id="w_1", environment_id="e_1", session_id="s_1", environment_key="env_key"),
-        timeout=5,
-    )
-
-    assert sessions.retrieve_calls == ["s_1"]
-    assert record["run"]["session_id"] == "s_1"
-    assert record["run"]["max_idle"] == 7.0
-    assert record["run"]["environment_key"] == "env_key"
-    assert len(work.heartbeat_calls) >= 1
-    # Auth lives on the scoped sub-client now, not in extra_headers — so the
-    # heartbeat goes out with no per-call extras (None) unless the worker was
-    # constructed with passthrough headers.
-    assert work.heartbeat_calls[0] == {
-        "work_id": "w_1",
-        "environment_id": "e_1",
-        "extra_headers": None,
-    }
-    assert len(work.stop_calls) == 1
-    assert work.stop_calls[0]["work_id"] == "w_1"
-    assert work.stop_calls[0]["force"] is True
-    # `handle_item` doesn't poll, so only the heartbeat/force-stop scoped
-    # client is built — tagged `environments-worker`.
-    assert scoped_calls == [{"auth_token": "env_key", "helper": "environments-worker"}]
-
-
-@pytest.mark.parametrize("resources", [[], [SimpleNamespace(type="memory_store")]], ids=["no_memory", "memory_store"])
-@pytest.mark.asyncio()
-async def test_handle_item_stops_the_item_of_a_terminated_session(
-    monkeypatch: pytest.MonkeyPatch, resources: list[Any]
-) -> None:
-    """A terminated session accepts no tool result, so the worker starts no tool
-    runner for it and force-stops the work item. It does so even when the session
-    has a memory store and the work item has no sessions token, which makes the
-    worker fail a live session's item."""
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions(status="terminated", resources=resources)
-    _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-    monkeypatch.delenv("ANTHROPIC_WORK_SECRET", raising=False)
-
-    worker = EnvironmentWorker(_fake_client(work, sessions), workdir=".")
-    await asyncio.wait_for(
-        worker.handle_item(work_id="w_1", environment_id="e_1", session_id="s_1", environment_key="env_key"),
-        timeout=5,
-    )
-
-    assert "run" not in record
-    assert [(call["work_id"], call["force"]) for call in work.stop_calls] == [("w_1", True)]
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_falls_back_to_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-
-    monkeypatch.setenv("ANTHROPIC_WORK_ID", "w_env")
-    monkeypatch.setenv("ANTHROPIC_ENVIRONMENT_ID", "e_env")
-    monkeypatch.setenv("ANTHROPIC_SESSION_ID", "s_env")
-    monkeypatch.setenv("ANTHROPIC_ENVIRONMENT_KEY", "key_env")
-    monkeypatch.delenv("ANTHROPIC_WORK_SECRET", raising=False)
-
-    worker = EnvironmentWorker(client, workdir=".")
-    await asyncio.wait_for(worker.handle_item(), timeout=5)
-
-    assert sessions.retrieve_calls == ["s_env"]
-    assert record["run"]["session_id"] == "s_env"
-    assert record["run"]["environment_key"] == "key_env"
-    assert work.heartbeat_calls[0] == {
-        "work_id": "w_env",
-        "environment_id": "e_env",
-        "extra_headers": None,
-    }
-    assert work.stop_calls[0]["work_id"] == "w_env"
-    assert scoped_calls == [{"auth_token": "key_env", "helper": "environments-worker"}]
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_uses_constructor_environment_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`environment_key` resolves to the worker's own key when not passed and
-    no env var is set."""
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-
-    monkeypatch.delenv("ANTHROPIC_ENVIRONMENT_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_WORK_SECRET", raising=False)
-
-    worker = EnvironmentWorker(client, environment_key="ctor_key", workdir=".")
-    await asyncio.wait_for(
-        worker.handle_item(work_id="w_1", environment_id="e_1", session_id="s_1"),
-        timeout=5,
-    )
-
-    assert record["run"]["environment_key"] == "ctor_key"
-    assert scoped_calls == [{"auth_token": "ctor_key", "helper": "environments-worker"}]
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_uses_work_secret_argument(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An explicit `work_secret` payload supplies the per-item Bearer
-    credential (its sessions token); an `environment_key` passed alongside it
-    is only the fallback."""
-    secret = _encode_secret({"sessions_token": "sessions-token-arg"})
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-
-    worker = EnvironmentWorker(client, workdir=".")
-    await asyncio.wait_for(
-        worker.handle_item(
-            work_id="w_1",
-            environment_id="e_1",
-            session_id="s_1",
-            environment_key="env_key",
-            work_secret=secret,
+@pytest.mark.parametrize(
+    "steps, lost_at",
+    [
+        param([*requiring_action(A_FOR_40S), (1, "fail", "a", "heartbeat", 503, 99)], 20, id="expired"),
+        param([*requiring_action(A), (0, "fail", "a", "send", 503, 99), *requeued_and_claimed(5)], 12, id="retrying"),
+        param([*requiring_action(A), (0, "fail", "a", "send", "hang"), *requeued_and_claimed(5)], 12, id="in_flight"),
+        param(
+            [*requiring_action(A), (0, "fail", "a", "send", 503, 99), *requeued_and_claimed(5), (11, "cancel", "a")],
+            12,
+            id="retrying_after_a_cancel",
         ),
-        timeout=5,
+    ],
+)
+def test_no_result_is_sent_once_the_lease_is_lost(steps: list[Step], lost_at: float) -> None:
+    trace = run(
+        [DISPATCHED, *steps], handle_item=IDS, variant=Variant(ttl=20), latency=2, client_options=NO_CLIENT_RETRIES
     )
 
-    assert scoped_calls == [{"auth_token": "sessions-token-arg", "helper": "environments-worker"}]
-    assert record["run"]["environment_key"] == "sessions-token-arg"
+    assert [at for at in trace.times("send") if at >= lost_at] == []
+    assert trace.exited["a"] < lost_at + 5
 
 
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_falls_back_to_work_secret_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`work_secret` falls back to `ANTHROPIC_WORK_SECRET` (the env var the
-    `worker poll --on-work` command sets alongside the others); when neither
-    is present the environment key is used — the existing
-    `test_handle_item_*` cases cover that path."""
-    secret = _encode_secret({"sessions_token": "sessions-token-env"})
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
+@ON_A_REAL_CLOCK
+def test_result_of_a_sync_tool_that_returns_after_the_lease_was_lost_is_not_sent(backend: str) -> None:
+    tool = SyncTool("bash", lambda _: str(threading.Event().wait(1.2)))
+    steps = [DISPATCHED, *requiring_action(A), *requeued_and_claimed(0.3)]
 
-    monkeypatch.setenv("ANTHROPIC_WORK_ID", "w_env")
-    monkeypatch.setenv("ANTHROPIC_ENVIRONMENT_ID", "e_env")
-    monkeypatch.setenv("ANTHROPIC_SESSION_ID", "s_env")
-    monkeypatch.setenv("ANTHROPIC_ENVIRONMENT_KEY", "key_env")
-    monkeypatch.setenv("ANTHROPIC_WORK_SECRET", secret)
+    trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=5)
 
-    worker = EnvironmentWorker(client, workdir=".")
-    await asyncio.wait_for(worker.handle_item(), timeout=5)
-
-    assert scoped_calls == [{"auth_token": "sessions-token-env", "helper": "environments-worker"}]
-    assert record["run"]["environment_key"] == "sessions-token-env"
-    assert work.stop_calls[0]["work_id"] == "w_env"
+    assert trace.exited["a"] > 1.2
+    assert "send" not in trace.kinds()
 
 
-@pytest.mark.asyncio()
-async def test_handle_item_missing_required_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    work = _FakeWorkResource()
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
+@ON_A_REAL_CLOCK
+def test_lease_is_lost_when_it_expires_while_a_cancelled_worker_waits_for_a_sync_tool(backend: str) -> None:
+    tool = SyncTool("bash", lambda _: str(threading.Event().wait(1.5)))
+    steps = [DISPATCHED, *requiring_action(A), (0.3, "cancel", "a")]
 
-    for var in (
-        "ANTHROPIC_WORK_ID",
-        "ANTHROPIC_ENVIRONMENT_ID",
-        "ANTHROPIC_SESSION_ID",
-        "ANTHROPIC_ENVIRONMENT_KEY",
-        "ANTHROPIC_WORK_SECRET",
-    ):
-        monkeypatch.delenv(var, raising=False)
+    trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=5)
 
-    worker = EnvironmentWorker(client, workdir=".")
-
-    # Nothing supplied at all -> the first missing one (work_id) is named.
-    with pytest.raises(ValueError, match=r"handle_item: work_id is required — pass it or set ANTHROPIC_WORK_ID"):
-        await worker.handle_item()
-
-    # environment_key still missing, and no work secret to stand in for it.
-    with pytest.raises(
-        ValueError, match=r"handle_item: environment_key is required — pass it or set ANTHROPIC_ENVIRONMENT_KEY"
-    ):
-        await worker.handle_item(work_id="w_1", environment_id="e_1", session_id="s_1")
+    assert trace.exited["a"] > 1.5
+    assert not trace.of("send", "stop")
 
 
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_handle_item_runs_keyless_on_a_token_bearing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With no environment key anywhere — argument, constructor, or env var —
-    a work secret whose payload carries a sessions token is credential enough:
-    every per-item call rides that token."""
-    secret = _encode_secret({"sessions_token": "sessions-token-keyless"})
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
-    monkeypatch.delenv("ANTHROPIC_ENVIRONMENT_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_WORK_SECRET", raising=False)
+def test_running_call_is_cancelled_before_the_token_expires() -> None:
+    steps = [*requiring_action(A_FOR_40S), (5, "expire_tokens", 200)]
 
-    worker = EnvironmentWorker(client, workdir=".")
-    await asyncio.wait_for(
-        worker.handle_item(work_id="w_1", environment_id="e_1", session_id="s_1", work_secret=secret),
-        timeout=5,
-    )
+    trace = run(steps, variant=Variant(stops_before_token_expiry=True))
 
-    assert scoped_calls == [{"auth_token": "sessions-token-keyless", "helper": "environments-worker"}]
-    assert record["run"]["environment_key"] == "sessions-token-keyless"
-    assert sessions.retrieve_calls == ["s_1"]
-    assert work.stop_calls[0]["work_id"] == "w_1"
+    assert trace.api.session.trace.texts_sent("a") == [STOPPED]
+    assert trace.times("stop") == about([30])
 
 
-@pytest.mark.asyncio()
-async def test_handle_item_keyless_with_a_tokenless_secret_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A work secret that yields no sessions token, with no environment key to
-    fall back to, must not run the item unauthenticated: the error names both
-    ways out (a token-bearing secret, or the key), and no call is made."""
-    work = _FakeWorkResource()
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
-    monkeypatch.delenv("ANTHROPIC_ENVIRONMENT_KEY", raising=False)
-
-    worker = EnvironmentWorker(client, workdir=".")
-    with pytest.raises(ValueError, match=r"sessions_token, or an environment key"):
-        await worker.handle_item(
-            work_id="w_1", environment_id="e_1", session_id="s_1", work_secret="not-a-valid-payload"
-        )
-
-    assert scoped_calls == []
-    assert work.heartbeat_calls == []
-    assert work.stop_calls == []
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_worker_threads_extra_headers_into_poll_heartbeat_stop_and_runner(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("seconds, sent, at", [(179, "finished", 179), (310, STOPPED, 180)], ids=["returns", "blocks"])
+def test_sync_tool_delays_the_stop_before_the_token_expires_by_at_most_150_seconds(
+    seconds: float, sent: str, at: float
 ) -> None:
-    """A worker-level `extra_headers` is threaded, unchanged, into every
-    per-request call the worker drives: the poll loop (forwarded to
-    `aiter_work`), the lease heartbeat, the force-stop, and the session
-    tool runner.
+    def blocking(_: object) -> str:
+        sleep_in_thread(seconds)
+        return "finished"
 
-    The worker does no header munging — it passes the caller's mapping
-    through to each call's `extra_headers=`. Auth stays on the scoped
-    sub-clients the worker builds (`env_key` Bearer), independent of this
-    passthrough.
-    """
-    work = _FakeWorkResource(heartbeat_state="running")
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    scoped_calls = _install_scoped_client(monkeypatch, work, sessions)
+    steps = [*requiring_action(A), (1, "expire_tokens", 300)]
 
-    aiter_kwargs: dict[str, Any] = {}
+    trace = run(steps, tools=[SyncTool("bash", blocking)], variant=Variant(stops_before_token_expiry=True), until=400)
 
-    async def fake_aiter_work(_work: Any, **kw: Any) -> AsyncIterator[Any]:
-        aiter_kwargs.update(kw)
-        yield _work_item()
+    assert trace.api.session.trace.texts_sent("a") == [sent]
+    assert [*trace.times("send"), *trace.times("stop")] == about([at, at])
+    assert trace.statuses("stop") == [200]
 
-    monkeypatch.setattr(worker_mod, "aiter_work", fake_aiter_work)
-    record: dict[str, Any] = {}
-    _install_run_session_tools(monkeypatch, record)
 
-    extras = {"x-trace-id": "abc123"}
-    worker = EnvironmentWorker(
-        client=client,
-        environment_id="e_1",
-        environment_key="env_key",
-        workdir=".",
-        extra_headers=extras,
-    )
-    await asyncio.wait_for(worker.run(), timeout=5)
+@ON_A_REAL_CLOCK
+def test_blocked_sync_tool_is_abandoned_after_the_lease_ends(
+    backend: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    monkeypatch.setattr("anthropic.lib.tools._beta_session_runner.STOPPED_TOOL_TIMEOUT", 0.2)
+    release = threading.Event()
+    request.addfinalizer(release.set)
+    tool = SyncTool("bash", lambda _: str(release.wait(5)))
+    steps = [DISPATCHED, *requiring_action(A), (0.3, "stop_from_outside")]
 
-    # The poll loop, heartbeat and force-stop each receive the caller's
-    # passthrough mapping unchanged.
-    assert aiter_kwargs["extra_headers"] == extras
-    assert work.heartbeat_calls[0]["extra_headers"] == extras
-    assert work.stop_calls[0]["extra_headers"] == extras
-    # The session tool runner is handed the same passthrough mapping (and the
-    # environment key, which it uses to build its own scoped sub-client).
-    assert record["run"]["extra_headers"] == extras
-    assert record["run"]["environment_key"] == "env_key"
-    # Two scoped sub-clients are constructed per run() pass: one for the
-    # poller, one for the worker (heartbeat / force-stop). Both use the same
-    # environment key as their Bearer credential.
-    assert scoped_calls == [
-        {"auth_token": "env_key", "helper": "environments-work-poller"},
-        {"auth_token": "env_key", "helper": "environments-worker"},
+    trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=10)
+
+    assert trace.api.session.trace.texts_sent("a") == [STOPPED]
+    assert trace.statuses("stop") == [200]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 412])
+def test_item_is_not_stopped_when_a_heartbeat_is_refused(status: int) -> None:
+    trace = run([FIRST_SUCCEEDS, (0, "fail", "a", "heartbeat", status)])
+
+    assert work_kinds(trace) == ["poll", "ack", "heartbeat", "heartbeat"]
+    assert trace.times("poll")[1] == about(30)
+
+
+@pytest.mark.parametrize("at, status", [(0, 401), (0, 403), (5, 401), (5, 403), (5, 412)])
+def test_handle_item_raises_the_refusal_of_the_first_heartbeat_only(at: float, status: int) -> None:
+    trace = run([DISPATCHED, (at, "fail", "a", "heartbeat", status)], handle_item=IDS)
+
+    assert getattr(trace.errors.get("a"), "status_code", None) == (status if at == 0 else None)
+    assert trace.cancelled_at == {}
+    assert "stop" not in trace.kinds()
+
+
+def test_handle_item_raises_a_failure_whose_stop_outlasts_the_lease() -> None:
+    steps: list[Step] = [DISPATCHED, (0, "fail", "a", "stop", "hang", 2)]
+
+    trace = run(steps, handle_item=IDS, tools=broken_tools, variant=Variant(ttl=10))
+
+    assert trace.exited["a"] > 10
+    assert isinstance(trace.errors["a"], RuntimeError)
+
+
+@pytest.mark.parametrize(
+    "ending, at", [((5, "stop_from_outside"), 100), ((5, "cancel", "a"), 75)], ids=["stopping", "cancelled"]
+)
+def test_late_stop_is_sent_without_a_heartbeat(ending: Step, at: float) -> None:
+    trace = run([ending], tools=[Tool("bash", anyio.sleep, lambda: anyio.sleep(70))])
+
+    assert trace.times("heartbeat")[-1] < 31
+    assert trace.times("stop") == about([at])
+
+
+def test_worker_cancelled_during_the_backoff_of_a_heartbeat_stops_the_item_at_once() -> None:
+    trace = run([(5, "fail", "a", "heartbeat", 503, 999)], until=30.2)
+
+    assert trace.times("heartbeat") == about([0, 30])
+    assert trace.times("stop") == about([30.2])
+
+
+@pytest.mark.parametrize("sent_at", [0, 30], ids=["claim", "renewal"])
+@pytest.mark.parametrize("cancelled_after, stopped_after", [(1, 6), (28, 30)])
+def test_heartbeat_in_flight_delays_the_stop_by_at_most_5_seconds(
+    sent_at: float, cancelled_after: float, stopped_after: float
+) -> None:
+    hangs: list[Step] = [(max(sent_at - 1, 0), "fail", "a", "heartbeat", "hang")]
+
+    trace = run([DISPATCHED, *hangs], handle_item=IDS, until=sent_at + cancelled_after)
+
+    assert trace.times("stop") == about([sent_at + stopped_after])
+
+
+def test_item_is_not_stopped_when_the_heartbeat_in_flight_at_a_cancel_gets_a_412() -> None:
+    trace = run([DISPATCHED, *requeued_and_claimed(5)], handle_item=IDS, latency=4, until=31)
+
+    assert trace.statuses("heartbeat") == [200, 412]
+    assert "stop" not in trace.kinds()
+
+
+@pytest.mark.parametrize("fault, tries", [("reset", 6), ("hang", 5), ("endless", 1), (403, 1), (503, 6), ("bug", 1)])
+def test_stop_that_never_succeeds_is_tried_at_most_6_times_and_for_at_most_a_minute(fault: Fault, tries: int) -> None:
+    trace = run([(0, "fail", "a", "stop", fault, 99)], until=5)
+
+    assert len(trace.of("stop")) == tries
+    assert trace.exited["a"] < 66
+    assert trace.errors == {}
+
+
+@pytest.mark.parametrize(
+    "stop, last_attempt, stops",
+    [
+        param((5, "terminate"), 10, [10], id="terminated_early"),
+        param((20, "terminate"), 15, [20], id="terminated_late"),
+        param((4, "cancel", "a"), 7, [], id="cancelled_early"),
+        param((20, "cancel", "a"), 15, [20], id="cancelled_late"),
+    ],
+)
+def test_failing_result_is_not_retried_after_the_lease_ttl(stop: Step, last_attempt: float, stops: list[float]) -> None:
+    steps = [*requiring_action(A), (0, "fail", "a", "send", 503, 100), stop]
+
+    trace = run(steps, variant=Variant(ttl=10), client_options=NO_CLIENT_RETRIES)
+
+    assert trace.times("send")[-1] == about(last_attempt)
+    assert trace.times("stop") == about(stops)
+
+
+@pytest.mark.parametrize(
+    "stop", [param((0.5, "terminate"), id="for_a_retry"), param((32, "cancel", "a"), id="when_the_runner_stops")]
+)
+def test_retry_window_shrinks_with_the_lease_ttl(stop: Step) -> None:
+    steps = [*requiring_action(A), (20, "set_ttl", 40), (0, "fail", "a", "send", 503, 100), stop]
+
+    trace = run(steps, client_options=NO_CLIENT_RETRIES)
+
+    assert trace.times("send") == about([0, 1, 3, 7, 15, 31, 40])
+
+
+@pytest.mark.parametrize(
+    "ending, stopped_at", [((5, "cancel", "a"), 35), ((5, "stop_from_outside"), 60)], ids=["cancelled", "stopping"]
+)
+def test_failing_result_is_retried_for_30_seconds_after_a_cancel_or_the_end_of_the_lease(
+    ending: Step, stopped_at: float
+) -> None:
+    steps = [*requiring_action(A), (0, "fail", "a", "send", 503, 100), ending]
+
+    trace = run(steps, variant=Variant(ttl=100), client_options=NO_CLIENT_RETRIES)
+
+    assert trace.times("stop") == about([stopped_at])
+
+
+@pytest.mark.parametrize("fault", ["reset", 429, 503, "cut_off", "html", "half_json"])
+def test_read_of_the_session_is_repeated_until_the_lease_ends(fault: Fault) -> None:
+    trace = run([*requiring_action(A), (0, "fail", "a", "get", fault, 9)])
+
+    assert trace.started == [("a", "a")]
+
+
+def test_read_of_the_session_times_out_after_30_seconds() -> None:
+    trace = run([*requiring_action(A), (0, "fail", "a", "get", "hang")], until=40)
+
+    assert trace.started == [("a", "a")]
+
+
+def test_read_of_the_session_ends_with_the_lease() -> None:
+    trace = run([*requiring_action(A), (0, "fail", "a", "get", 503, 999), (5, "stop_from_outside")])
+
+    assert trace.times("stop") == about([30])
+
+
+def test_item_of_a_terminated_session_is_stopped_without_setup(tmp_path: Path) -> None:
+    steps: list[Step] = [(0, "attach_skills", "one"), (0, "attach_memory", {}, tmp_path / "m"), (0, "terminate")]
+
+    trace = run([DISPATCHED, *steps], handle_item=IDS, tools=broken_tools)
+
+    assert trace.kinds() == ["heartbeat", "get", "stop"]
+    assert trace.errors == {}
+
+
+def test_tools_factory_is_called_for_each_item_with_a_context_of_its_own(tmp_path: Path) -> None:
+    contexts: list[AgentToolContext] = []
+
+    run([*ENDED_TURN, (70, "message")], max_idle=1, tools=capturing(contexts), workdir=tmp_path, max_file_bytes=9)
+
+    first, second = contexts
+    assert first is not second
+    assert (first.workdir, first.max_file_bytes) == (tmp_path, 9)
+
+
+def test_workdir_is_the_current_directory_at_construction_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contexts: list[AgentToolContext] = []
+    at_construction = os.getcwd()
+
+    def worker(client: AsyncAnthropic, **options: Any) -> EnvironmentWorker:
+        built = EnvironmentWorker(client, **options)
+        monkeypatch.chdir(tmp_path)
+        return built
+
+    run(until=1, tools=capturing(contexts), workdir=None, worker=worker)
+
+    assert [env.workdir for env in contexts] == [at_construction]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+def test_default_tools_are_the_agent_toolset_in_the_workdir(tmp_path: Path) -> None:
+    (tmp_path / "note.txt").write_text("hello")
+    read = Call("a", "read", extra={"input": {"file_path": "note.txt"}})
+
+    trace = run(requiring_action(read), until=5, tools=None, workdir=tmp_path)
+
+    assert "hello" in trace.of("send")[0].http.content.decode()
+
+
+def test_skills_are_available_to_the_tools_and_removed_afterward(tmp_path: Path) -> None:
+    steps: list[Step] = [*requiring_action(A), (0, "attach_skills", "one", "two")]
+    found: list[list[str]] = []
+
+    async def look(_input: object) -> str:
+        found.append(sorted(os.listdir(tmp_path / "skills")))
+        return ""
+
+    run(steps, until=5, tools=[Tool("bash", look)], workdir=tmp_path)
+
+    assert found == [["one", "two"]]
+    assert os.listdir(tmp_path / "skills") == []
+
+
+@pytest.mark.parametrize("kind", ["skill", "skill_content"])
+def test_tools_run_when_a_skill_fails_to_download(tmp_path: Path, kind: str) -> None:
+    steps: list[Step] = [(0, "attach_skills", "one", "two"), (0, "fail", "a", kind, 403)]
+
+    trace = run([*steps, *requiring_action(A)], until=5, workdir=tmp_path)
+
+    assert trace.statuses("skill_content")[-1] == 200
+    assert trace.started == [("a", "a")]
+
+
+def predefined(*skills: str) -> object:
+    return {"type": "enabled", "predefined_agents": [agent_with_skills(*skills, version="2")]}
+
+
+@pytest.mark.parametrize(
+    "multiagent, downloaded",
+    [
+        param(
+            {
+                "type": "coordinator",
+                "agents": [
+                    agent_with_skills("two", "one", version="2"),
+                    {"type": "advisor", "model": "a_model"},
+                    agent_with_skills("two", "three", version="3"),
+                ],
+            },
+            ["one/latest", "two/2", "three/3"],
+            id="coordinator",
+        ),
+        param(
+            {"type": "multiagent_20261001", "subagents": predefined("two"), "workflows": predefined("one", "three")},
+            ["one/latest", "two/2", "three/2"],
+            id="subagents_and_workflows",
+        ),
+        param(
+            {"type": "multiagent_20261001", "subagents": {"type": "disabled"}, "workflows": predefined("three")},
+            ["one/latest", "three/2"],
+            id="subagents_disabled",
+        ),
+        param({"type": "a_future_type"}, ["one/latest"], id="unknown"),
+    ],
+)
+def test_skills_of_subagents_are_downloaded_once_after_those_of_the_agent(
+    multiagent: object, downloaded: list[str]
+) -> None:
+    trace = run([(0, "attach_skills", "one"), (0, "set_multiagent", multiagent)], until=5)
+
+    assert ["/".join(request.http.url.path.split("/")[3::2]) for request in trace.of("skill")] == downloaded
+
+
+@pytest.mark.parametrize("ending", [(5, "stop_from_outside"), (5, "cancel", "a")], ids=["stopping", "cancelled"])
+def test_skills_are_removed_when_their_download_is_interrupted(tmp_path: Path, ending: Step) -> None:
+    second_hangs: list[Step] = [(0, "fail", "a", "skill_content", fault) for fault in (None, "hang")]
+
+    run([(0, "attach_skills", "one", "two"), *second_hangs, ending], until=60, workdir=tmp_path)
+
+    assert os.listdir(tmp_path / "skills") == []
+
+
+def test_heartbeats_continue_while_skills_download() -> None:
+    trace = run([(0, "attach_skills", "one"), (0, "fail", "a", "skill_content", "hang")], until=70)
+
+    assert trace.times("heartbeat") == about([0, 30, 60])
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        param(None, id="none"),
+        param("", id="empty"),
+        param(7, id="not_a_string"),
+        param("!!! not base64 !!!", id="not_base64"),
+        param("é", id="not_ascii"),
+        param(base64.urlsafe_b64encode(b"\xff\xfe\xfd").decode(), id="not_text"),
+        param(base64.urlsafe_b64encode(b"plain text").decode(), id="not_json"),
+        param(encoded(["token_0"]), id="not_an_object"),
+        param(encoded({"other_token": "token_0"}), id="no_token"),
+        param(encoded({"sessions_token": ""}), id="empty_token"),
+        param(encoded({"sessions_token": 7}), id="token_is_not_a_string"),
+    ],
+)
+def test_item_uses_the_environment_key_when_its_secret_has_no_token(secret: object) -> None:
+    trace = run([*requiring_action(A), (0, "set_secret", secret)], until=5)
+
+    assert trace.started == [("a", "a")]
+    assert {request.credential for request in trace.requests} == {ENVIRONMENT_KEY}
+
+
+@pytest.mark.parametrize("padding", ["", "=="])
+def test_secret_is_read_with_or_without_padding(padding: str) -> None:
+    secret = encoded({"sessions_token": "token_0", "x": ">>>???"}) + padding
+
+    trace = run([(0, "set_secret", secret)], until=5)
+
+    assert trace.of("heartbeat")[0].credential == "token_0"
+
+
+@pytest.mark.parametrize(
+    "secret, warnings", [("not a payload", 1), (secret_of(""), 1), (None, 0), (secret_of("token_0"), 0)]
+)
+def test_only_a_secret_without_a_token_is_warned_about(
+    secret: str | None, warnings: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+
+    run([(0, "set_secret", secret)], until=5)
+
+    assert caplog.text.count("no sessions token could be extracted") == len(caplog.records) == warnings
+
+
+@pytest.mark.parametrize("secret", [secret_of("token_0"), "not a payload"])
+def test_secret_and_token_are_never_logged(secret: str, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="anthropic.lib")
+    failures: list[Step] = [(0, "fail", "a", kind, 403, 9) for kind in ("list", "stop")]
+
+    run([(0, "set_secret", secret), *failures], until=5)
+
+    assert secret not in caplog.text
+    assert "token_0" not in caplog.text
+
+
+def test_secret_from_the_environment_is_not_in_the_locals_of_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_WORK_SECRET", "not a payload")
+    monkeypatch.delenv("ANTHROPIC_ENVIRONMENT_KEY", raising=False)
+
+    trace = run(handle_item=IDS, environment_key=None)
+
+    assert isinstance(trace.errors["a"], ValueError)
+    frames = traceback.walk_tb(trace.errors["a"].__traceback__)
+    assert "not a payload" not in repr([frame.f_locals for frame, _ in frames])
+
+
+def test_api_key_and_custom_credentials_of_the_client_are_never_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Authorization: Bearer other\nX-Api-Key: other")
+
+    trace = run(requiring_action(A), until=5)
+
+    assert {request.credential for request in trace.requests} == {ENVIRONMENT_KEY, "token_0"}
+    assert {request.http.headers.get("x-api-key") for request in trace.requests} == {None}
+
+
+def test_polling_uses_the_environment_key_and_the_item_its_token_and_each_request_names_its_helper() -> None:
+    trace = run([*requiring_action(A), (0, "attach_skills", "one")], until=5)
+
+    assert [(r.kind, r.credential, r.http.headers["x-stainless-helper"]) for r in trace.requests] == [
+        ("poll", ENVIRONMENT_KEY, "environments-work-poller"),
+        ("ack", ENVIRONMENT_KEY, "environments-work-poller"),
+        ("heartbeat", "token_0", "environments-worker"),
+        ("get", "token_0", "environments-worker"),
+        ("skill", "token_0", "environments-worker"),
+        ("skill_content", "token_0", "environments-worker"),
+        ("stream", "token_0", "environments-worker, session-tool-runner"),
+        ("get", "token_0", "environments-worker, session-tool-runner"),
+        ("list", "token_0", "environments-worker, session-tool-runner"),
+        ("send", "token_0", "environments-worker, session-tool-runner"),
+        ("stop", "token_0", "environments-worker"),
     ]
 
 
-def test_work_resource_worker_builds_environment_worker() -> None:
-    """`client.beta.environments.work.worker(...)` builds an `EnvironmentWorker`
-    bound to the client, with the options threaded through (mirrors `poller`)."""
-    client = AsyncAnthropic(api_key="x")
-    worker = client.beta.environments.work.worker(
-        environment_id="e_1",
-        environment_key="env_key",
-        workdir="/workspace",
-        max_idle=12.0,
-        memory_sync_interval=45.0,
-        memory_sync_deletions="log_only",
-        worker_id="w-test",
-        extra_headers={"x-trace-id": "abc123"},
-    )
-    assert isinstance(worker, EnvironmentWorker)
-    assert worker._client is client
-    assert worker._environment_id == "e_1"
-    assert worker._environment_key == "env_key"
-    assert worker._workdir == "/workspace"
-    assert worker._max_idle == 12.0
-    assert worker._memory_sync_interval == 45.0
-    assert worker._memory_sync_deletions == "log_only"
-    assert worker._worker_id == "w-test"
-    assert worker._extra_headers == {"x-trace-id": "abc123"}
+def test_every_request_has_the_extra_headers(tmp_path: Path) -> None:
+    steps: list[Step] = [(0, "attach_skills", "one"), (0, "attach_memory", {"note.md": "v1"}, tmp_path / "notes")]
+
+    trace = run([*steps, *requiring_action(A)], until=5, extra_headers={"x-trace-id": "trace"})
+
+    assert {"skill", "skill_content", "memory_read", "send"} <= set(trace.kinds())
+    assert {request.http.headers.get("x-trace-id") for request in trace.requests} == {"trace"}
 
 
+def test_handle_item_serves_one_item_without_polling() -> None:
+    trace = run([DISPATCHED, *requiring_action(A), (1, "process_input"), (2, "end_turn")], handle_item=IDS, max_idle=5)
+
+    assert trace.started == [("a", "a")]
+    assert work_kinds(trace) == ["heartbeat", "stop"]
+    assert trace.cancelled_at == {}
+
+
+@pytest.mark.parametrize(
+    "arguments, variables", [({}, IDS), (IDS, dict.fromkeys(IDS, "other"))], ids=["variables", "arguments"]
+)
+def test_handle_item_takes_the_ids_from_its_arguments_or_else_the_environment(
+    arguments: dict[str, str], variables: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_WORK_ID", variables["work_id"])
+    monkeypatch.setenv("ANTHROPIC_ENVIRONMENT_ID", variables["environment_id"])
+    monkeypatch.setenv("ANTHROPIC_SESSION_ID", variables["session_id"])
+
+    trace = run([DISPATCHED, *requiring_action(A)], handle_item=arguments, environment_id="other", until=5)
+
+    assert trace.started == [("a", "a")]
+
+
+KEY, SECRET = "ANTHROPIC_ENVIRONMENT_KEY", "ANTHROPIC_WORK_SECRET"
+
+
+@pytest.mark.parametrize(
+    "arguments, workers_key, variables, credential",
+    [
+        param({"environment_key": "argument"}, "worker", {KEY: "variable"}, "argument", id="key_argument"),
+        param({}, "worker", {KEY: "variable"}, "worker", id="workers_key"),
+        param({}, None, {KEY: "variable"}, "variable", id="key_variable"),
+        param({"work_secret": secret_of("argument")}, "worker", {SECRET: secret_of("variable")}, "argument"),
+        param({"environment_key": "argument"}, None, {SECRET: secret_of("variable")}, "variable", id="secret_variable"),
+        param({"work_secret": secret_of("token")}, None, {}, "token", id="secret_alone"),
+        param({"work_secret": "not a payload"}, "worker", {}, "worker", id="secret_without_token"),
+    ],
+)
+def test_handle_item_picks_its_credential(
+    arguments: dict[str, str],
+    workers_key: str | None,
+    variables: dict[str, str],
+    credential: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+    trace = run(handle_item=IDS | arguments, environment_key=workers_key)
+
+    assert {request.credential for request in trace.requests} == {credential}
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (IDS | {"work_id": None}, "work_id is required — pass it or set ANTHROPIC_WORK_ID"),
+        (IDS | {"environment_id": ""}, "environment_id is required — pass it or set ANTHROPIC_ENVIRONMENT_ID"),
+        (IDS | {"session_id": None}, "session_id is required — pass it or set ANTHROPIC_SESSION_ID"),
+        (IDS, "environment_key is required when there is no work secret"),
+        (IDS | {"work_secret": "not a payload"}, "the work secret carries no sessions token"),
+        (IDS | {"work_secret": secret_of("")}, "the work secret carries no sessions token"),
+    ],
+)
+def test_handle_item_raises_without_a_request_when_something_is_missing_or_empty(
+    arguments: dict[str, str | None], message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(KEY, "")
+    monkeypatch.setenv(SECRET, "")
+
+    trace = run(handle_item=arguments, environment_key=None)
+
+    assert isinstance(trace.errors["a"], ValueError)
+    assert message in str(trace.errors["a"])
+    assert trace.requests == []
+
+
+@pytest.mark.parametrize(
+    "steps, options, error, message",
+    [
+        param([], {"tools": broken_tools}, RuntimeError, "the tools could not start", id="tools_factory_raises"),
+        param([(0, "delete")], {}, NotFoundError, "404", id="session_deleted"),
+        param([(5, "fail", "a", "list", 403), (5, "close_stream")], {}, PermissionDeniedError, "403", id="refused"),
+    ],
+)
+def test_handle_item_stops_the_item_and_raises_its_failure(
+    steps: list[Step], options: dict[str, Any], error: type[Exception], message: str
+) -> None:
+    trace = run([DISPATCHED, *steps], handle_item=IDS, **options)
+
+    assert isinstance(trace.errors["a"], error)
+    assert message in str(trace.errors["a"])
+    assert trace.api.item.state == "stopped"
+
+
+@pytest.mark.parametrize("steps", [requeued_and_claimed(5), [(5, "stop_from_outside")]], ids=["lost", "stopping"])
+def test_handle_item_returns_when_the_lease_ends(steps: list[Step]) -> None:
+    trace = run([DISPATCHED, *steps], handle_item=IDS)
+
+    assert trace.cancelled_at == {}
+    assert trace.errors == {}
+
+
+@pytest.mark.parametrize(
+    "refused, cleanup_seconds", [("stop", 0), ("heartbeat", 40)], ids=["at_the_stop", "during_the_cleanup"]
+)
+def test_handle_item_logs_a_failure_when_its_credential_has_ended(
+    refused: str, cleanup_seconds: float, caplog: pytest.LogCaptureFixture
+) -> None:
+    steps: list[Step] = [(5, "fail", "a", "stream", 404), (5, "fail", "a", refused, 401), (5, "close_stream")]
+    tool = Tool("bash", anyio.sleep, lambda: anyio.sleep(cleanup_seconds))
+
+    trace = run([DISPATCHED, *steps], handle_item=IDS, tools=[tool])
+
+    assert trace.cancelled_at == {}
+    assert trace.errors == {}
+    assert "NotFoundError" in caplog.text
+
+
+@pytest.mark.parametrize("missing", ["environment_id", "environment_key"])
+def test_run_needs_an_environment_id_and_key(missing: str) -> None:
+    trace = run(**{missing: None})  # pyright: ignore[reportArgumentType]
+
+    assert "environment_id and environment_key are required" in str(trace.errors["a"])
+    assert trace.requests == []
+
+
+def by_method(client: AsyncAnthropic, **options: Any) -> EnvironmentWorker:
+    return client.beta.environments.work.worker(**options)
+
+
+@pytest.mark.parametrize("worker", [EnvironmentWorker, by_method])
 @pytest.mark.parametrize("value", [True, False])
-def test_unrestricted_paths_is_rejected_at_construction(value: bool) -> None:
-    client = AsyncAnthropic(api_key="x")
+def test_unrestricted_paths_is_rejected(worker: Callable[..., EnvironmentWorker], value: bool) -> None:
     with pytest.raises(TypeError, match="unrestricted_paths is no longer supported"):
-        EnvironmentWorker(client, unrestricted_paths=value)  # pyright: ignore[reportDeprecated]
-    with pytest.raises(TypeError, match="unrestricted_paths is no longer supported"):
-        client.beta.environments.work.worker(unrestricted_paths=value)  # pyright: ignore[reportDeprecated]
+        worker(AsyncAnthropic(api_key="key"), unrestricted_paths=value)
 
 
-def test_work_resource_worker_defaults() -> None:
-    worker = AsyncAnthropic(api_key="x").beta.environments.work.worker()
-    assert isinstance(worker, EnvironmentWorker)
-    assert worker._environment_id is None
-    assert worker._environment_key is None
-    assert worker._tools is None
-    # Default workdir is the cwd snapshotted at construction (not a lazily
-    # resolved ".") — TS parity with process.cwd()-at-construction.
-    assert worker._workdir == os.getcwd()
-    assert worker._max_idle == 60.0
-    assert worker._memory_sync_interval == 15.0
-    assert worker._memory_sync_deletions == "enabled"
-
-
-def test_work_resource_worker_and_poller_async_only() -> None:
-    """`worker()` / `poller()` build an async-only `EnvironmentWorker` /
-    `aiter_work` generator, so they live on `AsyncWork` and are NOT exposed
-    on the sync `Work` resource (calling them from the sync client would hand
-    back coroutines/async iterators that can't run without an event loop)."""
-    async_work = AsyncAnthropic(api_key="x").beta.environments.work
-    assert hasattr(async_work, "worker")
-    assert hasattr(async_work, "poller")
-
-    sync_work = Anthropic(api_key="x").beta.environments.work
-    assert not hasattr(sync_work, "worker")
-    assert not hasattr(sync_work, "poller")
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_heartbeat_starts_before_skill_download(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Regression: the lease heartbeat must already be running while skills are
-    downloaded.
-
-    Skill setup (`AgentToolContext.__aenter__`) can take longer than the
-    lease TTL. If the first heartbeat only fired *after* that download (the old
-    ordering) the lease could lapse mid-download and another worker would
-    reclaim the item — both then serve the same session (split-brain). We make
-    skill setup block until a heartbeat has fired: with the correct ordering it
-    proceeds; with the old ordering it would hang and time out.
-    """
-    import anthropic.lib.tools.agent_toolset as ats
-
-    heartbeat_fired = asyncio.Event()
-    order: list[str] = []
-
-    class _HeartbeatFirstWork(_FakeWorkResource):
-        @override
-        async def heartbeat(
-            self,
-            work_id: str,  # noqa: ARG002
-            *,
-            environment_id: str,  # noqa: ARG002
-            expected_last_heartbeat: str,  # noqa: ARG002
-            extra_headers: Any = None,  # noqa: ARG002
-        ) -> Any:
-            order.append("heartbeat")
-            heartbeat_fired.set()
-            # state="running" so the heartbeat loop keeps going (does not stop
-            # the run before skill setup / the session runner get to execute).
-            return SimpleNamespace(last_heartbeat="hb-1", ttl_seconds=60, state="running", lease_extended=True)
-
-    work = _HeartbeatFirstWork()
-    sessions = _FakeSessions()
-    client = _fake_client(work, sessions)
-    _install_aiter_work(monkeypatch, [_work_item()])
-    _install_scoped_client(monkeypatch, work, sessions)
-
-    async def slow_setup_skills(_self: Any) -> None:
-        order.append("setup_start")
-        # If the heartbeat hasn't started yet (old bug) this hangs → timeout.
-        await asyncio.wait_for(heartbeat_fired.wait(), timeout=5)
-        order.append("setup_end")
-
-    monkeypatch.setattr(ats.AgentToolContext, "setup_skills", slow_setup_skills)
-
-    @contextlib.asynccontextmanager
-    async def fake_run_session_tools(
-        _client: Any,
-        session_id: str,  # noqa: ARG001
-        *,
-        tools: Any,  # noqa: ARG001
-        max_idle: Any = None,  # noqa: ARG001
-        environment_key: Any = None,  # noqa: ARG001
-        extra_headers: Any = None,  # noqa: ARG001
-        send_retry_window: Any = None,  # noqa: ARG001
-    ):
-        async def _iter() -> AsyncIterator[Any]:
-            return
-            yield  # pragma: no cover  (makes this an async generator function)
-
-        yield _iter()
-
-    monkeypatch.setattr(worker_mod, "_run_session_tools", fake_run_session_tools)
-
-    worker = EnvironmentWorker(client=client, environment_id="e_1", environment_key="env_key", workdir=".")
-    await asyncio.wait_for(worker.run(), timeout=5)
-
-    assert "heartbeat" in order
-    assert "setup_end" in order
-    # The heartbeat fired before skill setup was allowed to finish.
-    assert order.index("heartbeat") < order.index("setup_end")
-    # The work item was still force-stopped on exit.
-    assert len(work.stop_calls) == 1
-
-
-# ---------- heartbeat loop ---------------------------------------------------
-#
-# `_heartbeat_loop` is driven directly with a scripted `work` fake and a
-# fake clock, so the lease-staleness ceiling can be crossed without real
-# waiting. The first scripted beat reports `ttl_seconds=0` so the loop keeps
-# the (patched, tiny) default interval instead of the 1 s floor it applies to
-# a server-provided ttl.
-
-_HANG = object()
-_FAST_INTERVAL = 0.01
-_FAKE_TTL = 5.0
-
-
-class _FakeClock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-
-class _ScriptedHeartbeatWork:
-    """`heartbeat` pops `(clock_advance, outcome)` per call: an exception is
-    raised, `_HANG` never returns, anything else is the response."""
-
-    def __init__(self, clock: _FakeClock, script: list[tuple[float, Any]]) -> None:
-        self._clock = clock
-        self._script = list(script)
-        self.calls = 0
-
-    async def heartbeat(self, work_id: str, **_kwargs: Any) -> Any:  # noqa: ARG002
-        self.calls += 1
-        advance, outcome = self._script.pop(0)
-        self._clock.now += advance
-        if isinstance(outcome, BaseException):
-            raise outcome
-        if outcome is _HANG:
-            await anyio.sleep_forever()
-        return outcome
-
-
-def _beat_ok(ttl_seconds: int = 0) -> Any:
-    return SimpleNamespace(last_heartbeat="hb", ttl_seconds=ttl_seconds, state="running", lease_extended=True)
-
-
-async def _run_heartbeat_loop(
-    monkeypatch: pytest.MonkeyPatch, script: list[tuple[float, Any]]
-) -> tuple[_ScriptedHeartbeatWork, _Lease]:
-    clock = _FakeClock()
-    monkeypatch.setattr(worker_mod, "time", SimpleNamespace(monotonic=clock.monotonic))
-    monkeypatch.setattr(worker_mod, "_HEARTBEAT_DEFAULT", _FAST_INTERVAL)
-    monkeypatch.setattr(worker_mod, "_HEARTBEAT_TTL_DEFAULT", _FAKE_TTL)
-    work = _ScriptedHeartbeatWork(clock, script)
-    lease = _Lease()
-    with anyio.fail_after(5):
-        await _heartbeat_loop(cast(Any, work), work_id="w_1", environment_id="e_1", lease=lease)
-    return work, lease
-
-
-def _messages(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.name == worker_mod.__name__]
-
-
-@pytest.mark.asyncio()
-async def test_heartbeat_conflict_is_retried_until_the_lease_is_stale(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("worker", [EnvironmentWorker, by_method])
+@pytest.mark.parametrize("options, stops", [({}, [60.5]), ({"max_idle": 7}, [7.5]), ({"max_idle": None}, [200])])
+def test_max_idle_decides_when_the_item_of_an_idle_session_is_stopped(
+    worker: Callable[..., EnvironmentWorker], options: dict[str, Any], stops: list[float]
 ) -> None:
-    caplog.set_level(logging.WARNING, logger=worker_mod.__name__)
-    work, lease = await _run_heartbeat_loop(
-        monkeypatch,
-        [(0, _beat_ok()), (_FAKE_TTL - 2, _api_status_error(409)), (_FAKE_TTL, _api_status_error(409))],
-    )
-    assert work.calls == 3
-    assert lease.ended
-    assert lease.lost
-    messages = _messages(caplog)
-    assert any(m.startswith("transient heartbeat failure") for m in messages)
-    assert any(m.startswith("lease assumed lost") for m in messages)
-    assert not any(m.startswith("permanent heartbeat failure") for m in messages)
+    trace = run(ENDED_TURN, worker=worker, **options)
+
+    assert trace.times("stop") == about(stops)
 
 
-@pytest.mark.asyncio()
-async def test_heartbeat_that_never_returns_is_cut_off_each_interval(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("worker", [EnvironmentWorker, by_method])
+@pytest.mark.parametrize(
+    "options, second_starts_at", [({}, 40), ({"max_concurrent_calls": 2}, 1), ({"max_concurrent_calls": None}, 1)]
+)
+def test_max_concurrent_calls_decides_when_the_call_of_a_second_thread_starts(
+    worker: Callable[..., EnvironmentWorker], options: dict[str, Any], second_starts_at: float
 ) -> None:
-    caplog.set_level(logging.WARNING, logger=worker_mod.__name__)
-    work, lease = await _run_heartbeat_loop(monkeypatch, [(0, _beat_ok()), (_FAKE_TTL - 2, _HANG), (_FAKE_TTL, _HANG)])
-    assert work.calls == 3
-    assert lease.ended
-    assert lease.lost
-    assert any(m.startswith("lease assumed lost") for m in _messages(caplog))
+    steps = [*requiring_action(Call("a", thread=CHILD, seconds=40)), (1, "emit_calls", B)]
+
+    trace = run(steps, worker=worker, until=60, **options)
+
+    assert [at for at, _, _ in trace.starts] == about([0, second_starts_at])
 
 
-@pytest.mark.asyncio()
-async def test_heartbeat_permanent_4xx_stops_immediately(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.WARNING, logger=worker_mod.__name__)
-    work, lease = await _run_heartbeat_loop(monkeypatch, [(0, _api_status_error(401))])
-    assert work.calls == 1
-    assert lease.ended
-    assert not lease.lost
-    assert any(m.startswith("permanent heartbeat failure") for m in _messages(caplog))
+@pytest.mark.parametrize("worker", [EnvironmentWorker, by_method])
+def test_max_concurrent_calls_below_one_is_rejected(worker: Callable[..., EnvironmentWorker]) -> None:
+    with pytest.raises(ValueError, match=r"max_concurrent_calls must be at least 1, or None for no limit \(got 0\)"):
+        worker(AsyncAnthropic(api_key="key"), max_concurrent_calls=0)
 
 
-@pytest.mark.asyncio()
-async def test_heartbeat_keeps_beating_while_a_sync_tool_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Heartbeat loop and tool call share one task group, as they do in `_handle_item`."""
-    monkeypatch.setattr(worker_mod, "_HEARTBEAT_DEFAULT", _FAST_INTERVAL)
-    in_tool, release = threading.Event(), threading.Event()
+def test_worker_method_passes_its_options_on(tmp_path: Path) -> None:
+    contexts: list[AgentToolContext] = []
+    options: dict[str, Any] = {"workdir": tmp_path, "max_file_bytes": 9, "worker_id": "worker_7"}
 
-    class _Work:
-        def __init__(self) -> None:
-            self.beats_during_tool = 0
+    trace = run(until=1, worker=by_method, tools=capturing(contexts), extra_headers={"x-trace-id": "trace"}, **options)
 
-        async def heartbeat(self, work_id: str, **_kwargs: Any) -> Any:  # noqa: ARG002
-            if in_tool.is_set() and not release.is_set():
-                self.beats_during_tool += 1
-                if self.beats_during_tool >= 3:
-                    release.set()
-            return _beat_ok()
-
-    def blocking(_input: object) -> str:
-        in_tool.set()
-        if not release.wait(timeout=2):
-            raise RuntimeError("no heartbeat fired while the tool ran")
-        return "ok"
-
-    work, lease = _Work(), _Lease()
-    result: object = None
-    try:
-        with anyio.fail_after(5):
-            async with anyio.create_task_group() as tg:
-                tg.start_soon(
-                    partial(_heartbeat_loop, cast(Any, work), work_id="w_1", environment_id="e_1", lease=lease)
-                )
-                result = await run_runnable_tool(_SyncTool("blocking", blocking), {})
-                lease.finish(_LeaseEndReason.RUNNER_DONE)
-    finally:
-        release.set()
-
-    assert result == "ok"
-    assert work.beats_during_tool >= 3
+    assert [(env.workdir, env.max_file_bytes) for env in contexts] == [(tmp_path, 9)]
+    headers = trace.of("poll")[0].http.headers
+    assert (headers["anthropic-worker-id"], headers["x-trace-id"]) == ("worker_7", "trace")
 
 
-# ---------- the OpenTelemetry span of each work item -------------------------
-#
-# The worker polls with the real `aiter_work` here, which starts the span of
-# each item that a poll returns.
-
-
-class _StopRun(BaseException):
-    """Ends a worker's poll loop once its queue is empty."""
-
-
-class _PolledWorkResource(_FakeWorkResource):
-    """The work resource of a client that has spans, which answers the worker's polls with `items`."""
-
-    def __init__(self, spans: Spans, items: list[Any], **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._client = SimpleNamespace(
-            _tracer=spans.provider.get_tracer("sdk"),
-            _otel=OpenTelemetryConfig(resolve_open_telemetry(None), provider_name="anthropic"),
-        )
-        self._items = list(items)
-
-    async def poll(self, _environment_id: str, **_kwargs: Any) -> Any:
-        if not self._items:
-            raise _StopRun
-        return self._items.pop(0)
-
-    async def ack(self, work_id: str, **_kwargs: Any) -> None:
-        pass
-
-
-def _polling_worker(monkeypatch: pytest.MonkeyPatch, work: _PolledWorkResource, serve: Any) -> EnvironmentWorker:
-    sessions = _FakeSessions()
-    _install_scoped_client(monkeypatch, work, sessions)
-    _install_run_session_tools(monkeypatch, {}, serve=serve)
-    return EnvironmentWorker(_fake_client(work, sessions), environment_id="e_1", environment_key="env_key", tools=[])
-
-
-async def _never() -> None:
-    await asyncio.sleep(30)
-
-
-async def test_environment_worker_handles_an_item_in_its_span(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_item_has_a_span_that_is_current_while_it_is_handled() -> None:
     spans = Spans()
-    work = _PolledWorkResource(spans, [_work_item(), _work_item(work_id="w_2")], heartbeat_state="running")
     current: list[int] = []
 
-    async def serve() -> None:
-        current.append(span_id(trace.get_current_span()))
+    def tools(_env: AgentToolContext) -> list[Tool]:
+        current.append(span_id(otel.get_current_span()))
+        return []
 
-    worker = _polling_worker(monkeypatch, work, serve)
+    with spans.provider.get_tracer("app").start_as_current_span("app") as app:
+        run([*ENDED_TURN, (70, "message")], max_idle=1, tools=tools, client_options=traced(spans))
 
-    with spans.provider.get_tracer("app").start_as_current_span("app") as app_span:
-        with pytest.raises(_StopRun):
-            await asyncio.wait_for(worker.run(), timeout=5)
-
-    first, second = spans.named("anthropic.environment.work")
-    # Whatever the worker does for an item has the item's span current, so its spans are children of it.
+    first, second = spans.named(WORK_SPAN)
     assert current == [span_id(first), span_id(second)]
-    for work_span, work_id in ((first, "w_1"), (second, "w_2")):
-        assert parent_id(work_span) == span_id(app_span)
-        assert work_span.kind == SpanKind.INTERNAL
-        assert work_span.status.status_code == StatusCode.OK
-        assert attributes(work_span) == {
-            "gen_ai.provider.name": "anthropic",
-            "anthropic.environment.id": "e_1",
-            "anthropic.environment.work.id": work_id,
-            "anthropic.session.id": "s_1",
-        }
+    assert parent_id(first) == span_id(app)
 
 
-async def test_environment_worker_ends_the_span_ok_when_the_item_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("request_kind", ["ack", "heartbeat", "stop"])
+def test_requests_for_an_item_are_in_its_span(request_kind: str) -> None:
     spans = Spans()
-    # The first heartbeat says that the item is stopping, which ends its handling without an error.
-    work = _PolledWorkResource(spans, [_work_item()], heartbeat_state="stopping")
-    worker = _polling_worker(monkeypatch, work, _never)
 
-    with pytest.raises(_StopRun):
-        await asyncio.wait_for(worker.run(), timeout=5)
+    run(until=5, client_options=traced(spans))
 
-    work_span = spans.one("anthropic.environment.work")
-    assert work_span.status.status_code == StatusCode.OK
-    # No span was current when the worker started, so the item's span is a root span.
-    assert work_span.parent is None
+    assert parent_id(spans.one(f"anthropic.environments.work.{request_kind}")) == span_id(spans.one(WORK_SPAN))
+
+
+def test_handle_item_has_no_span_of_its_own() -> None:
+    spans = Spans()
+
+    run([DISPATCHED], handle_item=IDS, until=5, client_options=traced(spans))
+
+    assert spans.named(WORK_SPAN) == []
 
 
 @pytest.mark.parametrize(
-    ("error", "error_type"),
+    "steps, options, status, error_type",
     [
-        (
-            _api_status_error(404, {"type": "error", "error": {"type": "not_found_error", "message": "gone"}}),
-            "not_found_error",
+        param(ENDED_TURN, {}, StatusCode.OK, None, id="idle"),
+        param([(5, "stop_from_outside")], {}, StatusCode.OK, None, id="stopping"),
+        param([(5, "stop_from_outside", True)], {}, StatusCode.OK, None, id="stopped"),
+        param([(0, "enqueue", SESSION, {"type": "a_future_type"})], {}, StatusCode.OK, None, id="not_for_a_session"),
+        param([(0, "fail", "a", "get", 404)], {}, StatusCode.ERROR, "error", id="api_error"),
+        param([], {"tools": broken_tools}, StatusCode.ERROR, "client_error", id="other_error"),
+        param(requeued_and_claimed(5), {}, StatusCode.UNSET, None, id="lost"),
+        param(
+            [*requiring_action(A_FOR_40S), *requeued_and_claimed(5), (0, "fail", "a", "send", "bug")],
+            {},
+            StatusCode.UNSET,
+            None,
+            id="error_after_lost",
         ),
-        (RuntimeError("the tools could not start"), "client_error"),
+        param([(5, "fail", "a", "heartbeat", 403)], {}, StatusCode.UNSET, None, id="refused"),
+        param([], {"until": 5}, StatusCode.UNSET, None, id="cancelled"),
     ],
-    ids=["api-error", "other-error"],
 )
-async def test_environment_worker_fails_the_span_of_an_item_that_it_cannot_handle(
-    monkeypatch: pytest.MonkeyPatch, error: Exception, error_type: str
+def test_span_status_matches_how_the_item_ended(
+    steps: list[Step], options: dict[str, Any], status: StatusCode, error_type: str | None
 ) -> None:
     spans = Spans()
-    work = _PolledWorkResource(spans, [_work_item()], heartbeat_state="running")
 
-    async def serve() -> None:
-        raise error
+    run(steps, client_options=traced(spans), **options)
 
-    worker = _polling_worker(monkeypatch, work, serve)
-
-    with pytest.raises(_StopRun):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    work_span = spans.one("anthropic.environment.work")
-    assert work_span.status.status_code == StatusCode.ERROR
-    assert attributes(work_span)["error.type"] == error_type
-
-
-@pytest.mark.parametrize(
-    "heartbeat_error", [_lease_lost_error(), _api_status_error(403)], ids=["lease-lost", "heartbeat-rejected"]
-)
-async def test_environment_worker_leaves_the_span_unset_when_it_loses_the_lease(
-    monkeypatch: pytest.MonkeyPatch, heartbeat_error: Exception
-) -> None:
-    spans = Spans()
-    work = _PolledWorkResource(spans, [_work_item()], heartbeat_error=heartbeat_error)
-    worker = _polling_worker(monkeypatch, work, _never)
-
-    with pytest.raises(_StopRun):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    work_span = spans.one("anthropic.environment.work")
-    assert work_span.status.status_code == StatusCode.UNSET
-    assert "error.type" not in attributes(work_span)
-
-
-async def test_environment_worker_leaves_the_span_unset_when_losing_the_lease_raises_an_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    spans = Spans()
-    work = _PolledWorkResource(spans, [_work_item()], heartbeat_error=_lease_lost_error())
-    # The heartbeat finds the lease lost once the worker serves the session.
-    serving = work.heartbeat_gate = asyncio.Event()
-
-    async def serve() -> None:
-        serving.set()
-        try:
-            await _never()
-        finally:
-            # What the lost lease interrupts fails in turn.
-            raise RuntimeError("the connection was dropped")
-
-    worker = _polling_worker(monkeypatch, work, serve)
-
-    with pytest.raises(_StopRun):
-        await asyncio.wait_for(worker.run(), timeout=5)
-
-    work_span = spans.one("anthropic.environment.work")
-    assert work_span.status.status_code == StatusCode.UNSET
-    assert "error.type" not in attributes(work_span)
-
-
-async def test_environment_worker_leaves_the_span_unset_when_it_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    spans = Spans()
-    work = _PolledWorkResource(spans, [_work_item()], heartbeat_state="running")
-    serving = asyncio.Event()
-
-    async def serve() -> None:
-        serving.set()
-        await _never()
-
-    worker = _polling_worker(monkeypatch, work, serve)
-
-    run = asyncio.ensure_future(worker.run())
-    await asyncio.wait_for(serving.wait(), timeout=5)
-    run.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await run
-
-    work_span = spans.one("anthropic.environment.work")
-    assert work_span.status.status_code == StatusCode.UNSET
-    assert "error.type" not in attributes(work_span)
+    span = spans.one(WORK_SPAN)
+    assert (span.status.status_code, attributes(span).get("error.type")) == (status, error_type)
