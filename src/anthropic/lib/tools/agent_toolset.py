@@ -246,7 +246,9 @@ class AgentToolContext:
             environment. To keep the defaults plus extra vars, build the
             combined mapping yourself before passing it.
         max_file_bytes: Size cap for a whole-file `read` and for `edit`,
-            which both load the whole file into memory. A `read` with
+            which both load the whole file into memory. A `replace_all`
+            edit of two or more matches is also refused when its result would
+            exceed the cap. A `read` with
             `view_range` on a larger file streams it and applies the cap to
             the selected lines instead. `not_given` (default) uses the
             built-in caps, 110,000 bytes for `read` and 256 KiB for `edit`; a
@@ -1058,6 +1060,12 @@ def beta_edit_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
             raise ToolError(f"edit: old_string not found in {file_path}")
         if not replace_all and count > 1:
             raise ToolError(f"edit: old_string appears {count} times in {file_path} (must be unique)")
+        if count > 1 and limit is not None:
+            size = st.st_size + count * (len(new_string.encode("utf-8")) - len(old_string.encode("utf-8")))
+            if size > limit:
+                raise ToolError(
+                    f"edit: {count} replacements would make {file_path} {size} bytes, exceeds {limit}-byte limit."
+                )
         updated = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
         try:
             write_text_exact(target, updated)
