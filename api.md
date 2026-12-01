@@ -3631,12 +3631,16 @@ from anthropic.types.beta.organization import (
     BetaAnalyticsPluginGroupBy,
     BetaAnalyticsProductFilter,
     BetaAnalyticsProjectActivity,
+    BetaAnalyticsProjectCreatorActor,
     BetaAnalyticsProjectGroupBy,
     BetaAnalyticsReportUserActor,
     BetaAnalyticsScienceMetrics,
     BetaAnalyticsServerToolUse,
     BetaAnalyticsServiceAccountActor,
     BetaAnalyticsServiceTier,
+    BetaAnalyticsSessionProjectActivity,
+    BetaAnalyticsSessionProjectGroupBy,
+    BetaAnalyticsSessionProjectStatus,
     BetaAnalyticsSingleDayActivitySummary,
     BetaAnalyticsSkillActivity,
     BetaAnalyticsSkillChatCoworkUnifiedChatMetrics,
@@ -3687,6 +3691,12 @@ Methods:
 Methods:
 
 - <code title="get /v1/organizations/analytics/apps/chat/projects">client.beta.organization.analytics.apps.chat.projects.<a href="./src/anthropic/resources/beta/organization/analytics/apps/chat/projects.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/analytics/apps/chat/project_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_analytics_project_activity.py">SyncPageCursor[BetaAnalyticsProjectActivity]</a></code>
+
+#### Projects
+
+Methods:
+
+- <code title="get /v1/organizations/analytics/projects">client.beta.organization.analytics.projects.<a href="./src/anthropic/resources/beta/organization/analytics/projects.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/analytics/project_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_analytics_session_project_activity.py">SyncPageCursor[BetaAnalyticsSessionProjectActivity]</a></code>
 
 #### Connectors
 

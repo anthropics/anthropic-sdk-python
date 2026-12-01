@@ -197,6 +197,7 @@ from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope
 from .telemetry_destination_create_params import TelemetryDestinationCreateParams as TelemetryDestinationCreateParams
 from .telemetry_destination_update_params import TelemetryDestinationUpdateParams as TelemetryDestinationUpdateParams
 from .beta_analytics_plugin_cowork_metrics import BetaAnalyticsPluginCoworkMetrics as BetaAnalyticsPluginCoworkMetrics
+from .beta_analytics_project_creator_actor import BetaAnalyticsProjectCreatorActor as BetaAnalyticsProjectCreatorActor
 from .beta_analytics_service_account_actor import BetaAnalyticsServiceAccountActor as BetaAnalyticsServiceAccountActor
 from .beta_analytics_usage_bucketed_result import BetaAnalyticsUsageBucketedResult as BetaAnalyticsUsageBucketedResult
 from .beta_analytics_usage_cost_sort_order import BetaAnalyticsUsageCostSortOrder as BetaAnalyticsUsageCostSortOrder
@@ -209,6 +210,9 @@ from .beta_analytics_connector_chat_metrics import (
 )
 from .beta_analytics_office_product_metrics import (
     BetaAnalyticsOfficeProductMetrics as BetaAnalyticsOfficeProductMetrics,
+)
+from .beta_analytics_session_project_status import (
+    BetaAnalyticsSessionProjectStatus as BetaAnalyticsSessionProjectStatus,
 )
 from .beta_claude_tag_guest_policy_restrict import BetaClaudeTagGuestPolicyRestrict as BetaClaudeTagGuestPolicyRestrict
 from .beta_claude_tag_settings_create_param import BetaClaudeTagSettingsCreateParam as BetaClaudeTagSettingsCreateParam
@@ -276,6 +280,12 @@ from .beta_analytics_connector_office_metrics import (
 )
 from .beta_analytics_federated_actor_provider import (
     BetaAnalyticsFederatedActorProvider as BetaAnalyticsFederatedActorProvider,
+)
+from .beta_analytics_session_project_activity import (
+    BetaAnalyticsSessionProjectActivity as BetaAnalyticsSessionProjectActivity,
+)
+from .beta_analytics_session_project_group_by import (
+    BetaAnalyticsSessionProjectGroupBy as BetaAnalyticsSessionProjectGroupBy,
 )
 from .beta_analytics_usage_cost_inference_geo import (
     BetaAnalyticsUsageCostInferenceGeo as BetaAnalyticsUsageCostInferenceGeo,

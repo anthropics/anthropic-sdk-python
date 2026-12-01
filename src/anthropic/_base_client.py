@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 import email
+import errno
 import socket
 import asyncio
 import inspect
@@ -549,6 +550,57 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         response: httpx2.Response,
     ) -> _exceptions.APIStatusError:
         return make_status_error(err_msg, body=body, response=response)
+
+    def _make_connection_error(self, request: httpx2.Request, cause: Exception) -> APIConnectionError:
+        if not isinstance(cause, httpx2.RequestError):
+            # anything else is not the connection's failure, such as a request body that can't be read
+            return APIConnectionError(request=request)
+
+        reason = type(cause).__name__
+
+        # the text of any other error can quote the request, as h11 quotes a header value that it rejects
+        network_errors = (httpx2.NetworkError, httpx2.ProxyError, httpx2.RemoteProtocolError)
+        if isinstance(cause, network_errors):
+            for error in self._error_chain(cause):
+                if isinstance(error, (*network_errors, OSError)):
+                    reason = str(error) or reason
+
+        host = self._failed_host(request, cause)
+        connection = f"Connection to {host}" if host else "Connection"
+        return APIConnectionError(message=f"{connection} failed: {reason}", request=request)
+
+    def _make_timeout_error(self, request: httpx2.Request, cause: httpx2.TimeoutException) -> APITimeoutError:
+        phases: dict[type[httpx2.TimeoutException], str] = {
+            httpx2.ConnectTimeout: "connect",
+            httpx2.WriteTimeout: "write",
+            httpx2.PoolTimeout: "pool",
+        }
+        timeout: float | None = request.extensions["timeout"][phases.get(type(cause), "read")]
+        # the operating system can give up on a connection before the client's own timeout runs out
+        if any(isinstance(error, OSError) and error.errno == errno.ETIMEDOUT for error in self._error_chain(cause)):
+            timeout = None
+        after = "" if timeout is None else f" after {timeout:g}s"
+        return APITimeoutError(request, message=f"Request to {self._failed_host(request, cause)} timed out{after}")
+
+    def _failed_host(self, request: httpx2.Request, cause: httpx2.RequestError) -> str:
+        try:
+            # after a redirect, this is the request to the host that the redirect named
+            request = cause.request
+        except RuntimeError:
+            pass
+
+        return request.url.netloc.decode("ascii")
+
+    def _error_chain(self, error: BaseException) -> Iterator[BaseException]:
+        seen: set[int] = set()
+        current: BaseException | None = error
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            yield current
+            # anyio groups the errors of a host that has several addresses, and httpcore2 clears
+            # the cause of an error that it wraps but keeps that error as its argument
+            wrapped: list[object] = [*getattr(current, "exceptions", ()), current.__cause__, *current.args]
+            current = next((inner for inner in wrapped if isinstance(inner, BaseException)), None)
 
     def _build_headers(self, options: FinalRequestOptions, *, retries_taken: int = 0) -> httpx2.Headers:
         timeout = self.timeout if isinstance(options.timeout, NotGiven) else options.timeout
@@ -1484,14 +1536,14 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             )
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise APITimeoutError(request=request) from err
+            raise self._make_timeout_error(request, err) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise APIConnectionError(request=request) from err
+            raise self._make_connection_error(request, err) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
@@ -2282,14 +2334,14 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             )
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise APITimeoutError(request=request) from err
+            raise self._make_timeout_error(request, err) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise APIConnectionError(request=request) from err
+            raise self._make_connection_error(request, err) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
