@@ -1126,6 +1126,25 @@ def test_blocked_sync_tool_is_abandoned_at_its_timeout(
     assert trace.texts_sent("a") == [sent]
 
 
+@cases(
+    "then, at",
+    terminated=([(1, "terminate")], 151),
+    cancelled=([(1, "cancel_consumer")], 151),
+    interrupted_earlier=([(1, "interrupt"), (100, "cancel_consumer")], 250),
+    near_its_timeout=([(300, "cancel_consumer")], 325),
+)
+def test_blocked_sync_tool_is_abandoned_at_most_150_seconds_after_the_runner_stops(
+    then: list[Step], at: float, request: pytest.FixtureRequest
+) -> None:
+    release = threading.Event()
+    request.addfinalizer(release.set)
+
+    trace = run([*requiring_action(A), *then], tools=[SyncTool("bash", lambda _: str(release.wait(5)))])
+
+    assert trace.times("send")[0] == about(at)
+    assert trace.texts_sent("a")[0] == STOPPED
+
+
 @ON_A_REAL_CLOCK
 @pytest.mark.filterwarnings("ignore:Async generator:ResourceWarning")  # trio's, for a stream that is left early
 @pytest.mark.parametrize("ending", ["interrupt", "terminate", "cancel_consumer"])

@@ -19,6 +19,7 @@ from typing_extensions import override
 import anyio
 import httpx2
 import anyio.to_thread
+import anyio.from_thread
 
 from anthropic import Anthropic, APIRequest, Middleware, AsyncAnthropic, APIConnectionError
 from anthropic.lib.environments import EnvironmentWorker, iter_work
@@ -292,10 +293,25 @@ class ThreadAwareClockLoop(VirtualClockLoop):
     """A virtual clock that does not advance while a worker thread is busy, so that file I/O takes no time."""
 
     threads: anyio.CapacityLimiter | None = None
+    sleeping_threads = 0
 
     @override
     def advance(self, seconds: float) -> None:
-        if self.threads is not None and self.threads.borrowed_tokens:
+        if self.threads is not None and self.threads.borrowed_tokens > self.sleeping_threads:
             time.sleep(1e-4)
         else:
             super().advance(seconds)
+
+
+def sleep_in_thread(seconds: float) -> None:
+    """Blocks a worker thread while the virtual clock advances."""
+
+    async def sleep() -> None:
+        loop = cast(ThreadAwareClockLoop, asyncio.get_running_loop())
+        loop.sleeping_threads += 1
+        try:
+            await anyio.sleep(seconds)
+        finally:
+            loop.sleeping_threads -= 1
+
+    anyio.from_thread.run(sleep)

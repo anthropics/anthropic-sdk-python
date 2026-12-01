@@ -24,7 +24,7 @@ from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.environments import EnvironmentWorker
 from anthropic.lib.tools.agent_toolset import AgentToolContext
 
-from ._schedules import run
+from ._schedules import run, sleep_in_thread
 from .test_poller import WORK_SPAN, NO_CLIENT_RETRIES, traced
 from ._fake_work_api import (
     SESSION,
@@ -425,6 +425,39 @@ def test_running_call_is_cancelled_before_the_token_expires() -> None:
 
     assert trace.api.session.trace.texts_sent("a") == [STOPPED]
     assert trace.times("stop") == about([30])
+
+
+@pytest.mark.parametrize("seconds, sent, at", [(179, "finished", 179), (310, STOPPED, 180)], ids=["returns", "blocks"])
+def test_sync_tool_delays_the_stop_before_the_token_expires_by_at_most_150_seconds(
+    seconds: float, sent: str, at: float
+) -> None:
+    def blocking(_: object) -> str:
+        sleep_in_thread(seconds)
+        return "finished"
+
+    steps = [*requiring_action(A), (1, "expire_tokens", 300)]
+
+    trace = run(steps, tools=[SyncTool("bash", blocking)], variant=Variant(stops_before_token_expiry=True), until=400)
+
+    assert trace.api.session.trace.texts_sent("a") == [sent]
+    assert [*trace.times("send"), *trace.times("stop")] == about([at, at])
+    assert trace.statuses("stop") == [200]
+
+
+@ON_A_REAL_CLOCK
+def test_blocked_sync_tool_is_abandoned_after_the_lease_ends(
+    backend: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    monkeypatch.setattr("anthropic.lib.tools._beta_session_runner.STOPPED_TOOL_TIMEOUT", 0.2)
+    release = threading.Event()
+    request.addfinalizer(release.set)
+    tool = SyncTool("bash", lambda _: str(release.wait(5)))
+    steps = [DISPATCHED, *requiring_action(A), (0.3, "stop_from_outside")]
+
+    trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=10)
+
+    assert trace.api.session.trace.texts_sent("a") == [STOPPED]
+    assert trace.statuses("stop") == [200]
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 412])

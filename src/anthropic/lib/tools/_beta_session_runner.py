@@ -109,6 +109,8 @@ STREAM_BACKOFF_START = 0.5
 STREAM_BACKOFF_CAP = 10.0
 # Longer than the timeout of the bash tool, so that bash reports its own timeout.
 TOOL_TIMEOUT = 325.0
+# Keeps a stopping worker within the time that its item's token has left.
+STOPPED_TOOL_TIMEOUT = 150.0
 # Cap, in seconds, on the exponential backoff (1s, 2s, 4s, …) between
 # tool-result send retries.
 SEND_BACKOFF_CAP = 30.0
@@ -454,6 +456,7 @@ class SessionRun:
                     # Before the stream closes, because a call could start while it does.
                     self._stopping.set()
                     self._running.cancel_tools_if(lambda _: True)
+                    self._running.limit_tools_to(STOPPED_TOOL_TIMEOUT)
             await self._running.wait_for_all()
             self._results.close()
         finally:
@@ -901,6 +904,10 @@ class RunningCalls:
         for call in self._by_thread.values():
             if condition(call.id) and not call.timeout.cancel_called:
                 call.tool_scope.cancel()
+
+    def limit_tools_to(self, seconds: float) -> None:
+        for call in self._by_thread.values():
+            call.timeout.deadline = min(call.timeout.deadline, anyio.current_time() + seconds)
 
     def limit_posts_to(self, seconds: float) -> None:
         """Counts from now for a post that has begun, and from its start for a later one."""
