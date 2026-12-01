@@ -10,7 +10,6 @@ from ..._qs import Querystring
 from .._env import with_environment_headers
 from ..._types import Omit, Headers, Timeout, NotGiven, OpenTelemetryClientOption, omit, not_given
 from ..._utils import is_dict, asyncify, get_async_library
-from ..._client import _keep_client_header_params
 from ..._compat import cached_property
 from ..._version import __version__
 from ..aws._auth import get_auth_headers
@@ -247,7 +246,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return self._move_user_profile_id_to_body(_keep_client_header_params(options))
+        return self._move_user_profile_id_to_body(options)
 
     @override
     def _prepare_request(self, request: httpx2.Request) -> None:
@@ -437,7 +436,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return self._move_user_profile_id_to_body(_keep_client_header_params(options))
+        return self._move_user_profile_id_to_body(options)
 
     @override
     async def _prepare_request(self, request: httpx2.Request) -> None:

@@ -36,6 +36,8 @@ class APIRequest:
 
         `0` on the first attempt; the middleware chain is invoked once per HTTP attempt.
         """
+        self._client_headers = httpx2.Headers()
+        """The entries of `headers` that came from the client rather than from the call."""
 
     @property
     def method(self) -> str:
@@ -47,6 +49,11 @@ class APIRequest:
 
     @property
     def headers(self) -> Headers:
+        """The client's default headers merged with this call's headers, including credentials such as the API key.
+
+        The client's header names are lowercase, and the call's keep their casing.
+        Leaving a client header out of `copy(headers=...)` still sends it; set it to `omit` to remove it.
+        """
         headers = self.options.headers
         return headers if is_given(headers) else {}
 
@@ -93,7 +100,7 @@ class APIRequest:
         if is_given(url):
             options.url = url
         if is_given(headers):
-            options.headers = headers
+            options.headers = dict({name.lower(): (name, value) for name, value in headers.items()}.values())
         if is_given(params):
             options.params = params
         if not isinstance(body, NotGiven):

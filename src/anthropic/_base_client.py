@@ -576,6 +576,19 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return headers
 
+    def _add_client_headers(self, request: APIRequest) -> None:
+        """Merge this client's headers under the call's own, and record which ones came from the client.
+
+        `anthropic-beta` is never recorded, as Bedrock only copies it into the body from the request options.
+        """
+        call_headers = _keep_client_header_params(request.options).headers or {}
+        client_headers, _ = build_headers(self.default_headers, self._custom_headers)
+        request.options.headers = merge_headers(client_headers, call_headers)
+
+        for name in (*call_headers, "anthropic-beta"):
+            client_headers.pop(name, None)
+        request._client_headers = client_headers
+
     def _prepare_url(self, url: str) -> URL:
         """
         Merge a URL argument together with any 'base_url' on the client,
@@ -1282,7 +1295,10 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             try:
                 if chain is None:
                     response, prepared = self._attempt_request(
-                        model_copy(input_options), stream=stream, retries_taken=retries_taken, call=call
+                        _keep_client_header_params(model_copy(input_options)),
+                        stream=stream,
+                        retries_taken=retries_taken,
+                        call=call,
                     )
                     if response.is_success:
                         result = self._process_response(
@@ -1305,6 +1321,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                         stream_cls=stream_cls,
                         retries_taken=retries_taken,
                     )
+                    self._add_client_headers(request)
                     chain_result: Any = chain(request)
                     if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
                         value = self._finalize_middleware_result(chain_result, request)
@@ -1386,7 +1403,11 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             handler = middleware.handle if isinstance(middleware, Middleware) else cast(MiddlewareCallable, middleware)
 
             def handle(req: APIRequest) -> APIResponse[Any]:
-                return handler(req, call_next)
+                def forward(next_req: APIRequest) -> APIResponse[Any]:
+                    next_req._client_headers = req._client_headers
+                    return call_next(next_req)
+
+                return handler(req, forward)
 
             return handle
 
@@ -2068,7 +2089,10 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             try:
                 if chain is None:
                     response, prepared = await self._attempt_request(
-                        model_copy(input_options), stream=stream, retries_taken=retries_taken, call=call
+                        _keep_client_header_params(model_copy(input_options)),
+                        stream=stream,
+                        retries_taken=retries_taken,
+                        call=call,
                     )
                     if response.is_success:
                         result = await self._process_response(
@@ -2091,6 +2115,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                         stream_cls=stream_cls,
                         retries_taken=retries_taken,
                     )
+                    self._add_client_headers(request)
                     chain_result: Any = await chain(request)
                     if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
                         value = await self._finalize_middleware_result(chain_result, request)
@@ -2176,7 +2201,11 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             )
 
             async def handle(req: APIRequest) -> AsyncAPIResponse[Any]:
-                return await handler(req, call_next)
+                async def forward(next_req: APIRequest) -> AsyncAPIResponse[Any]:
+                    next_req._client_headers = req._client_headers
+                    return await call_next(next_req)
+
+                return await handler(req, forward)
 
             return handle
 
@@ -2834,6 +2863,28 @@ def merge_headers(*layers: Mapping[str, Union[str, Omit]]) -> Dict[str, str]:
     return cast("Dict[str, str]", layer)
 
 
+_CLIENT_LEVEL_HEADER_PARAMS = frozenset(("anthropic-workspace-id", "anthropic-user-profile-id"))
+
+
+def _keep_client_header_params(options: FinalRequestOptions) -> FinalRequestOptions:
+    """Per-request header params arrive as `Omit` when unset, which would strip a value the
+    client itself sends (e.g. `AnthropicAWS(workspace_id=...)`, a credentials profile's
+    `workspace_id`, or `default_headers`). Drop those so the client-level header survives."""
+    headers = options.headers
+    if not is_given(headers) or not any(
+        name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit) for name, value in headers.items()
+    ):
+        return options
+
+    options = model_copy(options)
+    options.headers = {
+        name: value
+        for name, value in headers.items()
+        if not (name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit))
+    }
+    return options
+
+
 def _middleware_entry_mode(request: APIRequest) -> Literal["raw", "stream"] | None:
     """The raw-response mode the original caller entered the middleware chain with."""
     headers = request.options.headers
@@ -2850,10 +2901,11 @@ def _prepare_middleware_options(request: APIRequest) -> FinalRequestOptions:
     Returns a copy so that mutations made by the request pipeline never leak back
     into the `APIRequest` between separate `call_next(...)` invocations, with the
     raw-response header set so that the pipeline produces an `APIResponse` /
-    `AsyncAPIResponse` for the middleware chain.
+    `AsyncAPIResponse` for the middleware chain. Client headers that the chain left
+    unchanged are dropped, so they keep their precedence and stay out of the debug log.
     """
     options = model_copy(request.options)
-    headers = dict(options.headers) if is_given(options.headers) else {}
+    headers = {name: value for name, value in request.headers.items() if request._client_headers.get(name) != value}
     if headers.get(RAW_RESPONSE_HEADER) not in ("raw", "stream"):
         # plain calls (no raw-response header) are upgraded to "raw" so that the
         # middleware chain always operates on an `APIResponse` / `AsyncAPIResponse`;
