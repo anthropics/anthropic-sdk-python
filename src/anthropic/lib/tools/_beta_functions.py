@@ -280,7 +280,11 @@ class BetaFunctionTool(BaseFunctionTool[FunctionT]):
         try:
             return self._func_with_validate(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            error_summary = "; ".join(
+                f"{'.'.join(str(loc) for loc in err['loc']) or '(root)'}: {err['msg']}"
+                for err in e.errors()
+            )
+            raise ValueError(f"Invalid arguments for function {self.name}: {error_summary}") from e
 
 
 class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
@@ -294,7 +298,11 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
         try:
             return await self._func_with_validate(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            error_summary = "; ".join(
+                f"{'.'.join(str(loc) for loc in err['loc']) or '(root)'}: {err['msg']}"
+                for err in e.errors()
+            )
+            raise ValueError(f"Invalid arguments for function {self.name}: {error_summary}") from e
 
 
 def _is_sync_cm_factory(fn: object) -> bool:
