@@ -38,6 +38,7 @@ from .types.storage_quota_exceeded_error import StorageQuotaExceededError
 from .types.user_profile_not_found_error import UserProfileNotFoundError
 from .types.beta_unsupported_charset_error import BetaUnsupportedCharsetError
 from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
+from .types.shared.storage_not_ready_error import StorageNotReadyError
 from .types.thread_already_continued_error import ThreadAlreadyContinuedError
 from .types.beta_region_not_supported_error import BetaRegionNotSupportedError
 from .types.beta_request_body_timeout_error import BetaRequestBodyTimeoutError
@@ -343,6 +344,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (503, "cmek_context_unavailable"): CMEKContextUnavailableError,
     (503, "cmek_key_unreachable"): CMEKKeyUnreachableError,
     (503, "registration_pending"): BetaRegistrationPendingError,
+    (503, "storage_not_ready"): StorageNotReadyError,
     (503, "workspace_created_incomplete"): WorkspaceCreatedIncompleteError,
     (529, "compaction_unavailable"): CompactionUnavailableError,
 }

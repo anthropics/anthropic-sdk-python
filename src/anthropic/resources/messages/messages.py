@@ -459,6 +459,8 @@ class Messages(SyncAPIResource):
 
           CMEKKeyUnreachableError:
 
+          StorageNotReadyError:
+
           CompactionUnavailableError:
         """
         ...
@@ -829,6 +831,8 @@ class Messages(SyncAPIResource):
 
           CMEKKeyUnreachableError:
 
+          StorageNotReadyError:
+
           CompactionUnavailableError:
         """
         ...
@@ -1198,6 +1202,8 @@ class Messages(SyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -2265,6 +2271,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CMEKKeyUnreachableError:
 
+          StorageNotReadyError:
+
           CompactionUnavailableError:
         """
         ...
@@ -2635,6 +2643,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CMEKKeyUnreachableError:
 
+          StorageNotReadyError:
+
           CompactionUnavailableError:
         """
         ...
@@ -3004,6 +3014,8 @@ class AsyncMessages(AsyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
