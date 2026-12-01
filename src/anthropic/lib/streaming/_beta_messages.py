@@ -14,9 +14,9 @@ from anthropic.types.beta.beta_server_tool_use_block import BetaServerToolUseBlo
 
 from ..._types import NotGiven, not_given
 from ..._utils import consume_sync_iterator, consume_async_iterator
-from ..._models import build, construct_type, construct_type_unchecked
+from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
-from ._messages import require_message_stop
+from ._messages import build, require_message_stop
 from ._beta_types import (
     BetaCitationEvent,
     BetaThinkingEvent,
@@ -429,7 +429,8 @@ def build_events(
                         BetaCitationEvent,
                         type="citation",
                         citation=event.delta.citation,
-                        snapshot=content_block.citations or [],
+                        # a copy, so citations accumulated later don't show up in this event's snapshot
+                        snapshot=list(content_block.citations or []),
                     )
                 )
         elif event.delta.type == "thinking_delta":

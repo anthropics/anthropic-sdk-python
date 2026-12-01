@@ -38,6 +38,7 @@ from .types.storage_quota_exceeded_error import StorageQuotaExceededError
 from .types.user_profile_not_found_error import UserProfileNotFoundError
 from .types.beta_unsupported_charset_error import BetaUnsupportedCharsetError
 from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
+from .types.shared.storage_not_ready_error import StorageNotReadyError
 from .types.thread_already_continued_error import ThreadAlreadyContinuedError
 from .types.beta_region_not_supported_error import BetaRegionNotSupportedError
 from .types.beta_request_body_timeout_error import BetaRequestBodyTimeoutError
@@ -62,18 +63,22 @@ from .types.shared.organization_on_hold_error import OrganizationOnHoldError
 from .types.thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError
 from .types.compaction_signature_invalid_error import CompactionSignatureInvalidError
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
+from .types.api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError
 from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError
 from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExceededError
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
 from .types.beta.beta_environment_not_found_error import BetaEnvironmentNotFoundError
+from .types.beta.beta_report_page_too_large_error import BetaReportPageTooLargeError
 from .types.compaction_nothing_to_summarize_error import CompactionNothingToSummarizeError
 from .types.shared.cmek_context_unavailable_error import CMEKContextUnavailableError
 from .types.shared.cmek_key_network_blocked_error import CMEKKeyNetworkBlockedError
+from .types.beta.beta_too_many_report_groups_error import BetaTooManyReportGroupsError
 from .types.compaction_tool_changes_mismatch_error import CompactionToolChangesMismatchError
 from .types.shared.sandbox_egress_restricted_error import SandboxEgressRestrictedError
 from .types.skill_read_blocked_undecryptable_error import SkillReadBlockedUndecryptableError
 from .types.organization.external_key_changed_error import ExternalKeyChangedError
 from .types.organization.key_profile_mismatch_error import KeyProfileMismatchError
+from .types.organization.user_profile_cleared_error import UserProfileClearedError
 from .types.beta.organization.beta_scan_failed_error import BetaScanFailedError
 from .types.organization.invite_already_exists_error import InviteAlreadyExistsError
 from .types.shared.claude_code_version_too_old_error import ClaudeCodeVersionTooOldError
@@ -260,6 +265,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "rbac_group_order_limit_exceeded"): BetaRBACGroupOrderLimitExceededError,
     (400, "rbac_group_owner_access_unconfirmed"): RBACGroupOwnerAccessUnconfirmedError,
     (400, "region_not_supported"): BetaRegionNotSupportedError,
+    (400, "report_page_too_large"): BetaReportPageTooLargeError,
     (400, "request_body_encoding_invalid"): RequestBodyEncodingInvalidError,
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,
@@ -278,11 +284,13 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "thread_continue_in_flight"): ThreadContinueInFlightError,
     (400, "thread_fingerprint_mismatch"): ThreadFingerprintMismatchError,
     (400, "thread_unsupported_request"): ThreadUnsupportedRequestError,
+    (400, "too_many_report_groups"): BetaTooManyReportGroupsError,
     (400, "tool_name_conflict"): ToolNameConflictError,
     (400, "tool_reference_unresolved"): ToolReferenceUnresolvedError,
     (400, "transcripts_storage_required"): BetaTranscriptsStorageRequiredError,
     (400, "unsupported_charset"): BetaUnsupportedCharsetError,
     (400, "unsupported_region"): BetaUnsupportedRegionError,
+    (400, "user_profile_cleared"): UserProfileClearedError,
     (400, "user_profile_not_found"): UserProfileNotFoundError,
     (400, "user_profile_required"): UserProfileRequiredError,
     (400, "workspace_api_key_limit_exceeded"): WorkspaceAPIKeyLimitExceededError,
@@ -291,6 +299,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "workspace_policy_violation"): WorkspacePolicyViolationError,
     (402, "linked_organization_billing_unavailable"): LinkedOrganizationBillingUnavailableError,
     (402, "linked_organization_spend_limit_reached"): LinkedOrganizationSpendLimitReachedError,
+    (403, "api_key_requester_unconfirmed"): APIKeyRequesterUnconfirmedError,
     (403, "api_key_scope_missing"): BetaAPIKeyScopeMissingError,
     (403, "cannot_sign_out_managed_member"): BetaCannotSignOutManagedMemberError,
     (403, "cannot_sign_out_membership_admin"): BetaCannotSignOutMembershipAdminError,
@@ -335,6 +344,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (503, "cmek_context_unavailable"): CMEKContextUnavailableError,
     (503, "cmek_key_unreachable"): CMEKKeyUnreachableError,
     (503, "registration_pending"): BetaRegistrationPendingError,
+    (503, "storage_not_ready"): StorageNotReadyError,
     (503, "workspace_created_incomplete"): WorkspaceCreatedIncompleteError,
     (529, "compaction_unavailable"): CompactionUnavailableError,
 }

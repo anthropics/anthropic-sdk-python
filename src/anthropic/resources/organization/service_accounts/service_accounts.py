@@ -330,6 +330,8 @@ class ServiceAccounts(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          APIKeyRequesterUnconfirmedError:
+
           SandboxEgressRestrictedError:
         """
         if not service_account_id:
@@ -651,6 +653,8 @@ class AsyncServiceAccounts(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          APIKeyRequesterUnconfirmedError:
+
           SandboxEgressRestrictedError:
         """
         if not service_account_id:

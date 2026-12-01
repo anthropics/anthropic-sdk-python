@@ -137,8 +137,8 @@ class TokenCache:
         # publishing the fresh token (or on failure). An anyio.Event belongs to
         # the loop that created it, so a cache with an async provider is single-loop.
         self._refresh_event: Optional[Union[threading.Event, anyio.Event]] = None
-        # One-shot: invalidate() sets it; the next single-flight leader passes
-        # force_refresh=True so on-disk providers don't re-serve a stale token.
+        # One-shot: set when the cache is invalidated; the next single-flight leader
+        # passes force_refresh=True so on-disk providers don't re-serve a stale token.
         self._next_force = False
         # Time of last advisory-refresh failure (never reset on success —
         # only distance-from-now matters).
@@ -324,9 +324,21 @@ class TokenCache:
     def invalidate(self) -> None:
         """Clear the cached token so the next `get_token` re-invokes the provider.
 
-        Also sets a one-shot `force_refresh` flag so on-disk providers skip
-        their freshness short-circuit instead of re-serving the revoked token.
+        Also sets a one-shot `force_refresh` flag so on-disk providers don't
+        re-serve the revoked token.
         """
         with self._lock:
             self._cached = None
             self._next_force = True
+
+    def _invalidate_rejected(self, token: str) -> None:
+        """`invalidate()`, unless the cache already replaced `token`, the one a 401 rejected.
+
+        A late 401 for an older token would otherwise force a refresh that revokes the current one.
+        """
+        with self._lock:
+            cached = self._cached
+            # A token with `expires_at=0` differs on every call, so it can't show that the rejected one was replaced.
+            if cached is None or cached.expires_at == 0 or token == cached.token:
+                self._cached = None
+                self._next_force = True

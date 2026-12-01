@@ -410,6 +410,7 @@ from .beta_managed_agents_memory_store import BetaManagedAgentsMemoryStore as Be
 from .beta_managed_agents_model_config import BetaManagedAgentsModelConfig as BetaManagedAgentsModelConfig
 from .beta_managed_agents_skill_params import BetaManagedAgentsSkillParams as BetaManagedAgentsSkillParams
 from .beta_managed_agents_trigger_type import BetaManagedAgentsTriggerType as BetaManagedAgentsTriggerType
+from .beta_report_page_too_large_error import BetaReportPageTooLargeError as BetaReportPageTooLargeError
 from .beta_response_tool_removal_block import BetaResponseToolRemovalBlock as BetaResponseToolRemovalBlock
 from .beta_server_tool_caller_20260120 import BetaServerToolCaller20260120 as BetaServerToolCaller20260120
 from .beta_server_tool_use_block_param import BetaServerToolUseBlockParam as BetaServerToolUseBlockParam
@@ -451,6 +452,7 @@ from .beta_raw_content_block_stop_event import BetaRawContentBlockStopEvent as B
 from .beta_request_document_block_param import BetaRequestDocumentBlockParam as BetaRequestDocumentBlockParam
 from .beta_response_tool_addition_block import BetaResponseToolAdditionBlock as BetaResponseToolAdditionBlock
 from .beta_thinking_block_binding_param import BetaThinkingBlockBindingParam as BetaThinkingBlockBindingParam
+from .beta_too_many_report_groups_error import BetaTooManyReportGroupsError as BetaTooManyReportGroupsError
 from .beta_web_search_tool_result_block import BetaWebSearchToolResultBlock as BetaWebSearchToolResultBlock
 from .beta_web_search_tool_result_error import BetaWebSearchToolResultError as BetaWebSearchToolResultError
 from .beta_advisor_redacted_result_block import BetaAdvisorRedactedResultBlock as BetaAdvisorRedactedResultBlock
@@ -849,6 +851,9 @@ from .beta_memory_tool_20250818_insert_command import (
 from .beta_memory_tool_20250818_rename_command import (
     BetaMemoryTool20250818RenameCommand as BetaMemoryTool20250818RenameCommand,
 )
+from .beta_report_page_too_large_error_details import (
+    BetaReportPageTooLargeErrorDetails as BetaReportPageTooLargeErrorDetails,
+)
 from .beta_request_mcp_tool_result_block_param import (
     BetaRequestMCPToolResultBlockParam as BetaRequestMCPToolResultBlockParam,
 )
@@ -944,6 +949,9 @@ from .beta_response_browser_zoom_tool_use_block import (
 )
 from .beta_response_computer_key_tool_use_block import (
     BetaResponseComputerKeyToolUseBlock as BetaResponseComputerKeyToolUseBlock,
+)
+from .beta_too_many_report_groups_error_details import (
+    BetaTooManyReportGroupsErrorDetails as BetaTooManyReportGroupsErrorDetails,
 )
 from .beta_tool_change_mcp_tool_reference_param import (
     BetaToolChangeMCPToolReferenceParam as BetaToolChangeMCPToolReferenceParam,

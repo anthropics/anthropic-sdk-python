@@ -42,7 +42,7 @@ class Stream(Generic[_T]):
         self._cast_to = cast_to
         self._client = client
         self._options = options
-        self._decoder = client._make_sse_decoder()
+        self._decoder = client._make_sse_decoder(options)
 
     @cached_property
     def _iterator(self) -> Iterator[_T]:
@@ -170,7 +170,7 @@ class AsyncStream(Generic[_T]):
         self._cast_to = cast_to
         self._client = client
         self._options = options
-        self._decoder = client._make_sse_decoder()
+        self._decoder = client._make_sse_decoder(options)
 
     @cached_property
     def _iterator(self) -> AsyncIterator[_T]:

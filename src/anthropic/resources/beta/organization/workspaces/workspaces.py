@@ -377,6 +377,8 @@ class Workspaces(SyncAPIResource):
 
           BetaTranscriptsStorageRequiredError:
 
+          UserProfileClearedError:
+
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
@@ -877,6 +879,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           BetaStorageVerificationFailedError:
 
           BetaTranscriptsStorageRequiredError:
+
+          UserProfileClearedError:
 
           UserProfileNotFoundError:
 

@@ -589,7 +589,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return merge_url
 
-    def _make_sse_decoder(self) -> SSEDecoder | SSEBytesDecoder:
+    def _make_sse_decoder(
+        self,
+        options: FinalRequestOptions | None = None,  # noqa: ARG002
+    ) -> SSEDecoder | SSEBytesDecoder:
         return SSEDecoder()
 
     def _build_request(
