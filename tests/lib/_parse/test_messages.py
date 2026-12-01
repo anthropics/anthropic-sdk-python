@@ -4,7 +4,7 @@ from typing import Any, List, cast
 import httpx2
 import pytest
 from respx import MockRouter
-from pydantic import BaseModel
+from pydantic import Field, BaseModel
 from inline_snapshot import external, snapshot
 
 from anthropic import Anthropic, AsyncAnthropic, _compat
@@ -19,6 +19,14 @@ class OrderItem(BaseModel):
 class OrderDetails(BaseModel):
     items: List[OrderItem]
     total: float
+
+
+class Address(BaseModel):
+    city: str
+
+
+class Shipment(BaseModel):
+    address: Address = Field(description="Where to ship")
 
 
 MESSAGE = {
@@ -104,6 +112,29 @@ class TestSyncParse:
         request_body = json.loads(respx_mock.calls.last.request.content)
         assert request_body["speed"] == "fast"
 
+    @pytest.mark.parametrize("beta", [False, True])
+    def test_parse_sends_nested_model_field_description(
+        self, client: Anthropic, respx_mock: MockRouter, beta: bool
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200, json={**MESSAGE, "content": [{"type": "text", "text": '{"address": {"city": "Paris"}}'}]}
+            )
+        )
+
+        (client.beta.messages if beta else client.messages).parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Ship it to Paris."}],
+            max_tokens=1024,
+            output_format=Shipment,
+        )
+
+        request_body = json.loads(respx_mock.calls.last.request.content)
+        assert request_body["output_config"]["format"]["schema"]["properties"]["address"] == {
+            "$ref": "#/$defs/Address",
+            "description": "Where to ship",
+        }
+
 
 @pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
 class TestAsyncParse:
@@ -175,6 +206,29 @@ class TestAsyncParse:
 
         request_body = json.loads(respx_mock.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    async def test_parse_sends_nested_model_field_description(
+        self, async_client: AsyncAnthropic, respx_mock: MockRouter, beta: bool
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200, json={**MESSAGE, "content": [{"type": "text", "text": '{"address": {"city": "Paris"}}'}]}
+            )
+        )
+
+        await (async_client.beta.messages if beta else async_client.messages).parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Ship it to Paris."}],
+            max_tokens=1024,
+            output_format=Shipment,
+        )
+
+        request_body = json.loads(respx_mock.calls.last.request.content)
+        assert request_body["output_config"]["format"]["schema"]["properties"]["address"] == {
+            "$ref": "#/$defs/Address",
+            "description": "Where to ship",
+        }
 
 
 @pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")

@@ -153,6 +153,9 @@ def transform_schema(
     ref = json_schema.pop("$ref", None)
     if ref is not None:
         strict_schema["$ref"] = ref
+        description = json_schema.pop("description", None)
+        if description is not None:
+            strict_schema["description"] = description
         return strict_schema
 
     type_: Optional[SupportedTypes] = json_schema.pop("type", None)
