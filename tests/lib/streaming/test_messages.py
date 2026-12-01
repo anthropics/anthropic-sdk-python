@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import gc
 import os
 import json
 import base64
 import pathlib
+import weakref
 import threading
 from typing import Any, Set, TypeVar, Iterator, cast
 
@@ -259,6 +261,15 @@ def assert_message_delta_omitted_usage_response(message: Message) -> None:
     assert message.usage.cache_creation is not None
     assert message.usage.cache_creation.ephemeral_5m_input_tokens == 10
     assert message.container is None
+
+
+@pytest.fixture
+def gc_disabled() -> Iterator[None]:
+    was_enabled = gc.isenabled()
+    gc.disable()
+    yield
+    if was_enabled:
+        gc.enable()
 
 
 class TestSyncMessages:
@@ -528,6 +539,42 @@ class TestSyncMessages:
 
         request_body = json.loads(route.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.respx(base_url=base_url)
+    def test_text_stream(self, beta: bool, client: Anthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
+        )
+
+        with (client.beta.messages if beta else client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert stream.text_stream is stream.text_stream
+            assert list(stream.text_stream) == ["Hello", " there", "!"]
+
+    @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.respx(base_url=base_url)
+    def test_finished_stream_is_freed_without_a_gc_run(
+        self, beta: bool, client: Anthropic, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
+        )
+
+        with (client.beta.messages if beta else client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            stream.until_done()
+
+        stream_ref = weakref.ref(stream)
+        del stream
+        assert stream_ref() is None
 
 
 class TestAsyncMessages:
@@ -822,6 +869,44 @@ class TestAsyncMessages:
 
         request_body = json.loads(route.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_text_stream(self, beta: bool, async_client: AsyncAnthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
+        )
+
+        async with (async_client.beta.messages if beta else async_client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert stream.text_stream is stream.text_stream
+            assert [text async for text in stream.text_stream] == ["Hello", " there", "!"]
+
+    @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_finished_stream_is_freed_without_a_gc_run(
+        self, beta: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
+        )
+
+        async with (async_client.beta.messages if beta else async_client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            await stream.until_done()
+
+        stream_ref = weakref.ref(stream)
+        del stream
+        assert stream_ref() is None
 
 
 def test_message_delta_fields_are_all_accumulated() -> None:
