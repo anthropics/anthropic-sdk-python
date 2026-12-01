@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from typing_extensions import override
+
 from ..._compat import cached_property
-from ..._resource import SyncAPIResource, AsyncAPIResource
 from ._beta_messages import (
     Messages,
     AsyncMessages,
@@ -10,16 +11,25 @@ from ._beta_messages import (
     MessagesWithStreamingResponse,
     AsyncMessagesWithStreamingResponse,
 )
+from ...resources.beta.bedrock import (
+    Bedrock,
+    AsyncBedrock,
+    BedrockWithRawResponse,
+    AsyncBedrockWithRawResponse,
+    BedrockWithStreamingResponse,
+    AsyncBedrockWithStreamingResponse,
+)
 
 __all__ = ["Beta", "AsyncBeta"]
 
 
-class Beta(SyncAPIResource):
+class Beta(Bedrock):
     @cached_property
     def messages(self) -> Messages:
         return Messages(self._client)
 
     @cached_property
+    @override
     def with_raw_response(self) -> BetaWithRawResponse:
         """
         This property can be used as a prefix for any HTTP method call to return the
@@ -30,6 +40,7 @@ class Beta(SyncAPIResource):
         return BetaWithRawResponse(self)
 
     @cached_property
+    @override
     def with_streaming_response(self) -> BetaWithStreamingResponse:
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
@@ -39,12 +50,13 @@ class Beta(SyncAPIResource):
         return BetaWithStreamingResponse(self)
 
 
-class AsyncBeta(AsyncAPIResource):
+class AsyncBeta(AsyncBedrock):
     @cached_property
     def messages(self) -> AsyncMessages:
         return AsyncMessages(self._client)
 
     @cached_property
+    @override
     def with_raw_response(self) -> AsyncBetaWithRawResponse:
         """
         This property can be used as a prefix for any HTTP method call to return the
@@ -55,6 +67,7 @@ class AsyncBeta(AsyncAPIResource):
         return AsyncBetaWithRawResponse(self)
 
     @cached_property
+    @override
     def with_streaming_response(self) -> AsyncBetaWithStreamingResponse:
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
@@ -64,8 +77,9 @@ class AsyncBeta(AsyncAPIResource):
         return AsyncBetaWithStreamingResponse(self)
 
 
-class BetaWithRawResponse:
+class BetaWithRawResponse(BedrockWithRawResponse):
     def __init__(self, beta: Beta) -> None:
+        super().__init__(beta)
         self._beta = beta
 
     @cached_property
@@ -73,8 +87,9 @@ class BetaWithRawResponse:
         return MessagesWithRawResponse(self._beta.messages)
 
 
-class AsyncBetaWithRawResponse:
+class AsyncBetaWithRawResponse(AsyncBedrockWithRawResponse):
     def __init__(self, beta: AsyncBeta) -> None:
+        super().__init__(beta)
         self._beta = beta
 
     @cached_property
@@ -82,8 +97,9 @@ class AsyncBetaWithRawResponse:
         return AsyncMessagesWithRawResponse(self._beta.messages)
 
 
-class BetaWithStreamingResponse:
+class BetaWithStreamingResponse(BedrockWithStreamingResponse):
     def __init__(self, beta: Beta) -> None:
+        super().__init__(beta)
         self._beta = beta
 
     @cached_property
@@ -91,8 +107,9 @@ class BetaWithStreamingResponse:
         return MessagesWithStreamingResponse(self._beta.messages)
 
 
-class AsyncBetaWithStreamingResponse:
+class AsyncBetaWithStreamingResponse(AsyncBedrockWithStreamingResponse):
     def __init__(self, beta: AsyncBeta) -> None:
+        super().__init__(beta)
         self._beta = beta
 
     @cached_property
