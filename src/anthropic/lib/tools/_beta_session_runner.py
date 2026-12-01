@@ -51,6 +51,7 @@ from ._beta_functions import (
 from .._stainless_helpers import helper_header
 from ...types.beta.sessions import (
     BetaManagedAgentsSessionEvent,
+    BetaManagedAgentsSessionEventType,
     BetaManagedAgentsAgentToolUseEvent,
     BetaManagedAgentsStreamSessionEvents,
     BetaManagedAgentsSessionStatusIdleEvent,
@@ -123,6 +124,24 @@ REQUEST_TIMEOUT_CAP = 240.0
 DRAIN_TIMEOUT = 30.0
 DEFAULT_MAX_IDLE = 60.0
 DEFAULT_MAX_CONCURRENT_CALLS = 1
+
+# The events that `SessionView.apply` acts on, except `session.deleted`, which is only streamed.
+HISTORY_EVENT_TYPES: list[BetaManagedAgentsSessionEventType] = [
+    "agent.tool_use",
+    "agent.custom_tool_use",
+    "agent.tool_result",
+    "user.tool_result",
+    "user.custom_tool_result",
+    "user.tool_confirmation",
+    "session.status_idle",
+    "session.status_running",
+    "session.status_rescheduled",
+    "session.status_terminated",
+    "session.thread_status_running",
+    "session.thread_status_rescheduled",
+    "session.thread_status_idle",
+    "session.thread_status_terminated",
+]
 
 REQUEST_ERRORS: tuple[type[Exception], ...] = (*TRANSIENT_ERRORS, TimeoutError)
 
@@ -478,7 +497,11 @@ class SessionRun:
             session = await sessions.retrieve(runner.session_id, extra_headers=runner.extra_headers, timeout=timeout)
             view = self._view.without_events()
             async for ev in sessions.events.list(
-                runner.session_id, limit=1000, extra_headers=runner.extra_headers, timeout=timeout
+                runner.session_id,
+                limit=1000,
+                types=HISTORY_EVENT_TYPES,
+                extra_headers=runner.extra_headers,
+                timeout=timeout,
             ):
                 view.apply(ev)
 

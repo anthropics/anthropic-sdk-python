@@ -26,6 +26,7 @@ from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
 from anthropic.types.beta.sessions import (
+    BetaManagedAgentsSessionEvent,
     BetaManagedAgentsStreamSessionEvents,
     beta_managed_agents_session_status_idle_event as session_idle,
     beta_managed_agents_session_thread_status_idle_event as thread_idle,
@@ -1358,11 +1359,21 @@ def test_connects_by_opening_the_stream_then_reading_the_session_and_the_history
     assert trace.kinds == ["stream", "get", "list", "list", "send"]
 
 
-def test_history_is_asked_for_in_pages_of_1000_events() -> None:
-    trace = run([], until=10)
+HISTORY_EVENT_TYPES = [
+    *("agent.tool_use", "agent.custom_tool_use", "agent.tool_result"),
+    *("user.tool_result", "user.custom_tool_result", "user.tool_confirmation"),
+    *(f"session.status_{status}" for status in ("idle", "running", "rescheduled", "terminated")),
+    *(f"session.thread_status_{status}" for status in ("running", "rescheduled", "idle", "terminated")),
+]
 
-    _stream, _get, history = trace.requests
-    assert history.http.url.query == b"limit=1000"
+
+def test_history_is_asked_for_in_pages_of_1000_tool_and_status_events() -> None:
+    trace = run(ENDED_TURN, page_size=2, until=10)
+
+    _stream, _get, first_page, second_page = trace.requests
+    query = [("limit", "1000"), *(("types[]", type) for type in HISTORY_EVENT_TYPES)]
+    assert first_page.http.url.params.multi_items() == query
+    assert second_page.http.url.params.multi_items() == [*query, ("page", "2")]
 
 
 @pytest.mark.parametrize(
@@ -1748,8 +1759,13 @@ def test_stays_attached_to_an_idle_session_when_max_idle_is_none() -> None:
     "steps",
     no_events=[],
     another_clients_call=requiring_action(UNOWNED_A),
+    # The history leaves out a status the runner does not know, so the session's status shows it.
+    unknown_status_event=[
+        *ENDED_TURN,
+        (30, "emit_other_event", "session.status_of_the_future"),
+        (30, "set_retrieved_status", "of_the_future"),
+    ],
     new_turn_lost=[*ENDED_TURN, (30, "lose", 2), (30, "start_turn")],
-    unknown_status_event=[*ENDED_TURN, (30, "emit_other_event", "session.status_of_the_future")],
     unknown_retrieved_status=[*ENDED_TURN, (30, "set_retrieved_status", "of_the_future")],
     unconfirmed_call=requiring_action(ASK_A),
     unconfirmed_call_listed_again=[*requiring_action(ASK_A), (1, "exhaust_retries"), (5, "require_action")],
@@ -1767,7 +1783,12 @@ def test_stays_attached_while_the_session_may_still_need_it(steps: list[Step]) -
     assert trace.ended is None
 
 
-@cases("steps", running=[(30, "start_turn")], rescheduled=[(30, "lose"), (30, "start_turn"), (31, "reschedule")])
+@cases(
+    "steps",
+    running=[(30, "start_turn")],
+    rescheduled=[(30, "lose"), (30, "start_turn"), (31, "reschedule")],
+    unknown_status_event=[(30, "emit_other_event", "session.status_of_the_future")],
+)
 def test_does_not_count_down_while_the_session_is_not_idle(steps: list[Step]) -> None:
     trace = run([*ENDED_TURN, *steps], max_idle=60, until=500)
 
@@ -1787,10 +1808,11 @@ def test_countdown_starts_when_the_last_call_has_finished(steps: list[Step], end
 
 
 def test_countdown_starts_when_the_page_with_the_idle_is_read() -> None:
-    a_second_page = [(0, "emit_other_event", "session.updated")] * 9
+    a_second_page = [(0, "emit_other_event", "agent.tool_result")]
 
-    trace = run([*ENDED_TURN, *a_second_page], max_idle=60, latency=2, page_size=8)
+    trace = run([*ENDED_TURN, *a_second_page], max_idle=60, latency=2, page_size=4)
 
+    assert trace.kinds[:4] == ["stream", "get", "list", "list"]
     assert trace.times("stream") == about([0, 66.5])
 
 
@@ -1820,6 +1842,10 @@ def test_countdown_starts_over_when_the_session_or_a_thread_has_been_active(step
     workflow_event=([*ENDED_TURN, (30, "emit_other_event", "workflow_run.status_running")], 60.5),
     unknown_event=([*ENDED_TURN, (30, "emit_other_event", "a.future_event")], 60.5),
     reconnect=([*ENDED_TURN, (30, "close_stream")], 61),
+    reconnect_after_unknown_status_event=(
+        [*ENDED_TURN, (30, "emit_other_event", "session.status_of_the_future"), (40, "close_stream")],
+        61,
+    ),
     duplicates=([*ENDED_TURN, (30, "duplicate", 9)], 60.5),
     reordered_events_listed_in_order=(
         [*requiring_action(CHILD_A), (1, "reorder"), (1, "terminate_thread"), (2, "end_turn"), (30, "close_stream")],
@@ -2188,6 +2214,17 @@ def test_tool_events_track_generated_api_types() -> None:
         *("agent.tool_result", "user.tool_result", "user.custom_tool_result"),
         *("agent.mcp_tool_use", "agent.mcp_tool_result"),
     }, "Decide in `SessionView.apply` whether the new event makes or resolves tool calls, then list it here."
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
+def test_history_event_types_track_generated_api_types() -> None:
+    events = {name for name in type_names(BetaManagedAgentsSessionEvent) if "tool" in name or "status_" in name}
+    events -= {name for name in events if name.startswith(("agent.mcp_", "workflow_run."))}
+
+    assert events == set(HISTORY_EVENT_TYPES), (
+        "If `SessionView.apply` acts on the new event, add it to `HISTORY_EVENT_TYPES` in `_beta_session_runner.py` "
+        "and in this file. Otherwise exclude it here."
+    )
 
 
 @pytest.mark.parametrize(

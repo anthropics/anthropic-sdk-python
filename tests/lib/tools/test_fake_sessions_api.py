@@ -228,6 +228,15 @@ async def test_history_is_paged_and_can_end_with_the_pending_input(
     assert response.json()["next_page"] == next_page
 
 
+@pytest.mark.usefixtures("stream")
+async def test_history_and_pending_input_are_filtered_by_type(session: FakeSession, http: httpx2.AsyncClient) -> None:
+    apply(session, [*requiring_action(ASK_A), (0, "send_message"), (0, "confirm", "a", "allow")])
+
+    response = await http.get(f"{URL}/events", params={"types[]": ["agent.tool_use", "user.tool_confirmation"]})
+
+    assert types(response.json()["data"]) == ["agent.tool_use", "user.tool_confirmation"]
+
+
 @cases(
     "steps, fields, status, pending",
     waited_on=(requiring_action(A), {}, 200, ["user.tool_result"]),
