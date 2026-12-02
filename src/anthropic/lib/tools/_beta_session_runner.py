@@ -382,8 +382,21 @@ class SessionToolRunner:
         refusal: list[Exception] = []
         consumer_done = anyio.Event()
         drive_scope: list[anyio.CancelScope] = []
+        consumer_scope = _current_cancel_scope()
+        consumer_task = asyncio.current_task() if sniffio.current_async_library() == "asyncio" else None
         _spawn_detached(
-            self._drive(send, receive, exit_stacks, engine_done, engine_error, refusal, consumer_done, drive_scope)
+            self._drive(
+                send,
+                receive,
+                exit_stacks,
+                engine_done,
+                engine_error,
+                refusal,
+                consumer_done,
+                drive_scope,
+                consumer_scope,
+                consumer_task,
+            )
         )
         try:
             yield receive
@@ -410,6 +423,8 @@ class SessionToolRunner:
         refusal: list[Exception],
         consumer_done: anyio.Event,
         drive_scope: list[anyio.CancelScope],
+        consumer_scope: anyio.CancelScope | None,
+        consumer_task: asyncio.Task[object] | None,
     ) -> None:
         """Run the session loop in a task the runner owns."""
         try:
@@ -428,7 +443,16 @@ class SessionToolRunner:
                                         receive.close()
                                     raise
 
+                            async def _watch_consumer_cancel() -> None:
+                                while not consumer_done.is_set():
+                                    if _is_consumer_cancelled(consumer_scope, consumer_task):
+                                        tg.cancel_scope.cancel()
+                                        return
+                                    await anyio.sleep(0.01)
+
                             tg.start_soon(_read)
+                            if consumer_scope is not None or consumer_task is not None:
+                                tg.start_soon(_watch_consumer_cancel)
                             await consumer_done.wait()
                             tg.cancel_scope.cancel()
                         if run.refusal is not None:
@@ -1099,6 +1123,27 @@ def request_timeout(attempt: int) -> float:
 def check_max_concurrent_calls(value: int | None) -> None:
     if value is not None and value < 1:
         raise ValueError(f"max_concurrent_calls must be at least 1, or None for no limit (got {value})")
+
+
+def _current_cancel_scope() -> anyio.CancelScope | None:
+    with anyio.CancelScope() as probe:
+        pass
+    return getattr(probe, "_parent_scope", None)
+
+
+def _is_consumer_cancelled(
+    scope: anyio.CancelScope | None,
+    task: asyncio.Task[object] | None,
+) -> bool:
+    if task is not None and task.cancelling() > 0:
+        return True
+    while scope is not None:
+        if scope.cancel_called:
+            return True
+        if scope.shield:
+            return False
+        scope = getattr(scope, "_parent_scope", None)
+    return False
 
 
 async def _run_coroutine(coro: Coroutine[object, object, None]) -> None:
