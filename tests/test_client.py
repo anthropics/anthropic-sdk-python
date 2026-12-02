@@ -13,7 +13,7 @@ import asyncio
 import inspect
 import dataclasses
 import tracemalloc
-from typing import Any, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
+from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
 from pathlib import Path
 from datetime import date, datetime, timezone
 from typing_extensions import Literal, AsyncIterator, override
@@ -100,6 +100,23 @@ class MockTransport(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
 @dataclasses.dataclass
 class Counter:
     value: int = 0
+
+
+class DroppedBody(httpx2.SyncByteStream, httpx2.AsyncByteStream):
+    """A response body whose read fails part-way through."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield b"{"
+        raise self.error
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"{"
+        raise self.error
 
 
 def _make_sync_iterator(iterable: Iterable[T], counter: Optional[Counter] = None) -> Iterator[T]:
@@ -1448,6 +1465,51 @@ class TestAnthropic:
 
         assert response.retries_taken == failures_before_success
         assert int(response.http_request.headers.get("x-stainless-retry-count")) == failures_before_success
+
+    @pytest.mark.parametrize("should_retry, attempts", [(None, 3), ("true", 3), ("false", 1)])
+    @pytest.mark.parametrize(
+        "failure, raised",
+        [
+            (httpx2.ReadError, APIConnectionError),
+            (httpx2.ReadTimeout, APITimeoutError),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_dropped_response_body(
+        self,
+        client: Anthropic,
+        failure: Type[httpx2.TransportError],
+        raised: Type[APIConnectionError],
+        should_retry: Optional[str],
+        attempts: int,
+        respx_mock: MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        client = client.with_options(max_retries=2)
+        headers = {} if should_retry is None else {"x-should-retry": should_retry}
+
+        def dropped(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, headers=headers, stream=DroppedBody(failure("failed")))
+
+        route = respx_mock.post("/v1/messages").mock(side_effect=dropped)
+
+        with pytest.raises(raised) as exc_info:
+            client.messages.create(
+                max_tokens=1024,
+                messages=[
+                    {
+                        "content": "Hello, world",
+                        "role": "user",
+                    }
+                ],
+                model="claude-opus-5-5",
+            )
+
+        assert type(exc_info.value) is raised
+        assert type(exc_info.value.__cause__) is failure
+        assert route.call_count == attempts
 
     @pytest.mark.parametrize("failures_before_success", [0, 2, 4])
     @pytest.mark.respx(base_url=base_url)
@@ -3168,6 +3230,51 @@ class TestAsyncAnthropic:
 
         assert response.retries_taken == failures_before_success
         assert int(response.http_request.headers.get("x-stainless-retry-count")) == failures_before_success
+
+    @pytest.mark.parametrize("should_retry, attempts", [(None, 3), ("true", 3), ("false", 1)])
+    @pytest.mark.parametrize(
+        "failure, raised",
+        [
+            (httpx2.ReadError, APIConnectionError),
+            (httpx2.ReadTimeout, APITimeoutError),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    async def test_dropped_response_body(
+        self,
+        async_client: AsyncAnthropic,
+        failure: Type[httpx2.TransportError],
+        raised: Type[APIConnectionError],
+        should_retry: Optional[str],
+        attempts: int,
+        respx_mock: MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        client = async_client.with_options(max_retries=2)
+        headers = {} if should_retry is None else {"x-should-retry": should_retry}
+
+        def dropped(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, headers=headers, stream=DroppedBody(failure("failed")))
+
+        route = respx_mock.post("/v1/messages").mock(side_effect=dropped)
+
+        with pytest.raises(raised) as exc_info:
+            await client.messages.create(
+                max_tokens=1024,
+                messages=[
+                    {
+                        "content": "Hello, world",
+                        "role": "user",
+                    }
+                ],
+                model="claude-opus-5-5",
+            )
+
+        assert type(exc_info.value) is raised
+        assert type(exc_info.value.__cause__) is failure
+        assert route.call_count == attempts
 
     @pytest.mark.parametrize("failures_before_success", [0, 2, 4])
     @pytest.mark.respx(base_url=base_url)

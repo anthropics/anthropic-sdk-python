@@ -35,6 +35,7 @@ from typing import (
     cast,
     overload,
 )
+from weakref import WeakSet
 from typing_extensions import Literal, final, override, get_origin
 
 import anyio
@@ -1039,6 +1040,24 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         log.debug("Not retrying")
         return False
 
+    def _should_retry_failure(self, response: httpx2.Response | None) -> bool:
+        """Whether to retry an attempt that failed in transport.
+
+        `response` is set when its headers had arrived before the failure.
+        """
+        if response is not None and response.headers.get("x-should-retry") == "false":
+            log.debug("Not retrying as header `x-should-retry` is set to `false`")
+            return False
+
+        return True
+
+    def _transport_error(self, error: APIConnectionError, response: httpx2.Response | None) -> APIConnectionError:
+        """`error`, recorded for the retry policy when `response` says not to retry it."""
+        if not self._should_retry_failure(response):
+            errors_not_to_retry.add(error)
+
+        return error
+
     def _should_retry_exception(self, err: BaseException) -> tuple[bool, httpx2.Response | None]:
         """Whether an exception raised by a request attempt should be retried.
 
@@ -1060,7 +1079,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             if isinstance(current, APIStatusError):
                 return self._should_retry(current.response), current.response
             if isinstance(current, APIConnectionError):
-                return True, None
+                return current not in errors_not_to_retry, None
             current = current.__cause__
         return False, None
 
@@ -1528,22 +1547,21 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             call.sending(request, options)
             if call.propagation:
                 inject_trace_headers(call.span, request.headers)
+        response: httpx2.Response | None = None
         try:
-            response = self._client.send(
-                request,
-                stream=stream or self._should_stream_response_body(request=request),
-                **kwargs,
-            )
+            response = self._client.send(request, stream=True, **kwargs)
+            if not (stream or self._should_stream_response_body(request=request)):
+                self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise self._make_timeout_error(request, err) from err
+            raise self._transport_error(self._make_timeout_error(request, err), response) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise self._make_connection_error(request, err) from err
+            raise self._transport_error(self._make_connection_error(request, err), response) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
@@ -1557,6 +1575,14 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
 
         return response, options
+
+    def _read(self, response: httpx2.Response) -> None:
+        """Read the body the way `send` does when it is not asked to stream."""
+        try:
+            response.read()
+        except BaseException:
+            response.close()
+            raise
 
     def _copy_and_prepare(self, options: FinalRequestOptions) -> FinalRequestOptions:
         """A copy of `options` with `extra_body` merged into the body, and the body and query prepared.
@@ -2326,22 +2352,21 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             call.sending(request, options)
             if call.propagation:
                 inject_trace_headers(call.span, request.headers)
+        response: httpx2.Response | None = None
         try:
-            response = await self._client.send(
-                request,
-                stream=stream or self._should_stream_response_body(request=request),
-                **kwargs,
-            )
+            response = await self._client.send(request, stream=True, **kwargs)
+            if not (stream or self._should_stream_response_body(request=request)):
+                await self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise self._make_timeout_error(request, err) from err
+            raise self._transport_error(self._make_timeout_error(request, err), response) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise self._make_connection_error(request, err) from err
+            raise self._transport_error(self._make_connection_error(request, err), response) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
@@ -2355,6 +2380,14 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
 
         return response, options
+
+    async def _read(self, response: httpx2.Response) -> None:
+        """Read the body the way `send` does when it is not asked to stream."""
+        try:
+            await response.aread()
+        except BaseException:
+            await response.aclose()
+            raise
 
     async def _copy_and_prepare(self, options: FinalRequestOptions) -> FinalRequestOptions:
         """A copy of `options` with `extra_body` merged into the body, and the body and query prepared.
@@ -2973,3 +3006,8 @@ def _expects_response_wrapper(cast_to: Any) -> bool:
     """Whether the given `cast_to` asks for the `APIResponse` wrapper itself."""
     origin = get_origin(cast_to) or cast_to
     return inspect.isclass(origin) and issubclass(origin, BaseAPIResponse)
+
+
+# Only the error reaches the retry policy, so this records the ones whose response said not to retry.
+# Held weakly, so an entry lasts as long as its error.
+errors_not_to_retry: WeakSet[APIConnectionError] = WeakSet()
