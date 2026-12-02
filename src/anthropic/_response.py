@@ -28,7 +28,14 @@ from ._types import NoneType
 from ._utils import is_given, extract_type_arg, is_annotated_type, is_type_alias_type, extract_type_var_from_base
 from ._models import BaseModel, is_basemodel, add_response_ids
 from ._constants import RAW_RESPONSE_HEADER, OVERRIDE_CAST_TO_HEADER
-from ._streaming import Stream, AsyncStream, is_stream_class_type, extract_stream_chunk_type
+from ._streaming import (
+    Stream,
+    AsyncStream,
+    iter_response_bytes,
+    is_stream_class_type,
+    async_iter_response_bytes,
+    extract_stream_chunk_type,
+)
 from ._exceptions import AnthropicError, APIResponseValidationError
 from ._utils._typing import is_union_type
 from ._decoders.jsonl import JSONLDecoder, AsyncJSONLDecoder
@@ -145,7 +152,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[JSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.iter_bytes(chunk_size=64),
+                        raw_iterator=iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),
@@ -155,7 +162,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[AsyncJSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.aiter_bytes(chunk_size=64),
+                        raw_iterator=async_iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),

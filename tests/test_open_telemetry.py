@@ -1128,10 +1128,11 @@ class TestCallSpans:
         client = make_client(spans, _strict_response_validation=False)
 
         results = client.messages.batches.results("msgbatch_1")
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             for _ in results:
                 pass
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.batches.results")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"

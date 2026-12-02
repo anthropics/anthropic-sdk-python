@@ -22,6 +22,7 @@ from .utils import (
     Body,
     Held,
     AsyncHeld,
+    FailingBody,
     collect,
     requester,
     async_collect,
@@ -214,24 +215,6 @@ async def test_special_new_line_character(
     assert sse.json() == {"content": "foo"}
 
     await assert_empty_iter(iterator)
-
-
-class FailingBody(Body):
-    """A response body that fails with `error` after its first chunk."""
-
-    def __init__(self, error: Exception) -> None:
-        super().__init__()
-        self.error = error
-
-    @override
-    def __iter__(self) -> Iterator[bytes]:
-        yield self.chunks[0]
-        raise self.error
-
-    @override
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield self.chunks[0]
-        raise self.error
 
 
 READ_FAILURES: dict[str, tuple[type[Exception], type[APIConnectionError], str]] = {
