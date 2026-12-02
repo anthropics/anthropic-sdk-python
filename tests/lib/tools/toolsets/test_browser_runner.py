@@ -500,9 +500,10 @@ async def test_a_tools_list_edited_in_place_is_sent_when_the_message_thread_is_c
     respx_mock: MockRouter, client: Anthropic, async_client: AsyncAnthropic, flavour: str
 ) -> None:
     respx_mock.post("/v1/messages").mock(return_value=_message({"type": "text", "text": "Working."}, stop="pause_turn"))
-    make: Any = (client if flavour == "sync" else async_client).beta.messages.tool_runner
+    make: Any = (client if flavour == "sync" else async_client).beta.messages.thread
     mine = FakeBrowser() if flavour == "sync" else AsyncFakeBrowser()
-    runner = make(model="claude-test", max_tokens=64, messages=[{"role": "user", "content": "hi"}], tools=[mine])
+    thread = make(model="claude-test", max_tokens=64, messages=[{"role": "user", "content": "hi"}], tools=[mine])
+    runner = thread.tool_runner()
     raw: dict[str, Any] = {"type": "custom", "name": "raw", "input_schema": {"type": "object"}}
     tools: list[Any] = [mine]
 
@@ -523,7 +524,7 @@ async def test_a_tools_list_edited_in_place_is_sent_when_the_message_thread_is_c
 
 @needs_runner
 @pytest.mark.parametrize("flavour", ["sync", "async"])
-@pytest.mark.parametrize("thread", [False, None], ids=["unthreaded", "threaded"])
+@pytest.mark.parametrize("thread", [False, None], ids=["thread_false", "default"])
 async def test_tools_passed_as_a_one_shot_iterable_reach_every_request(
     respx_mock: MockRouter, client: Anthropic, async_client: AsyncAnthropic, flavour: str, thread: bool | None
 ) -> None:
@@ -544,13 +545,12 @@ async def test_tools_passed_as_a_one_shot_iterable_reach_every_request(
     if flavour == "async":
         await done
     sent = [mine.to_dict(), raw]
-    # The server holds the `tools` of a message thread, so the request that continues it leaves them out.
-    assert [request.get("tools") for request in _requests(respx_mock)] == [sent, sent if thread is False else None]
+    assert [request.get("tools") for request in _requests(respx_mock)] == [sent, sent]
 
 
 @needs_runner
 @pytest.mark.parametrize("flavour", ["sync", "async"])
-@pytest.mark.parametrize("thread", [False, None], ids=["unthreaded", "threaded"])
+@pytest.mark.parametrize("thread", [False, None], ids=["thread_false", "default"])
 async def test_messages_passed_as_a_one_shot_iterable_reach_every_request(
     respx_mock: MockRouter, client: Anthropic, async_client: AsyncAnthropic, flavour: str, thread: bool | None
 ) -> None:
@@ -568,9 +568,7 @@ async def test_messages_passed_as_a_one_shot_iterable_reach_every_request(
     done = runner.until_done()
     if flavour == "async":
         await done
-    # The server holds the messages of a message thread, so the request that resumes the paused turn sends none.
-    later = [first] if thread is False else []
-    assert [request["messages"][:1] for request in _requests(respx_mock)] == [[first], later]
+    assert [request["messages"][:1] for request in _requests(respx_mock)] == [[first], [first]]
 
 
 def _with_tools(*tools: Any) -> Any:

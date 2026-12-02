@@ -649,21 +649,11 @@ _loop_bodies = {
 LOOP_BODIES = pytest.mark.parametrize("body", list(_loop_bodies.values()), ids=list(_loop_bodies))
 
 
-def assert_sends_conversation(
-    request: dict[str, Any], mode: dict[str, Any], conversation: list[BetaMessageParam]
-) -> None:
+def assert_sends_conversation(request: dict[str, Any], conversation: list[BetaMessageParam]) -> None:
     """Assert that `request`, which follows the `toolu_a` reply `msg_a` to the weather question, shows the model
-    `conversation`. With default settings it leaves out the question and the reply when `conversation` starts with
-    them, and sends all of any other."""
-    if mode:
-        assert "thread" not in request
-        assert request["messages"] == conversation
-    elif conversation[:2] == [WEATHER_QUESTION, tool_use("toolu_a")]:
-        assert request["thread"] == continue_from("msg_a")
-        assert request["messages"] == conversation[2:]
-    else:
-        assert request["thread"] == CREATE
-        assert request["messages"] == conversation
+    `conversation` with no `thread` field, as a runner that is not built from an explicit thread sends it."""
+    assert "thread" not in request
+    assert request["messages"] == conversation
 
 
 def two_tool_uses_response(id: str) -> httpx2.Response:

@@ -275,7 +275,9 @@ class TestThreadToolRunner:
             locations.append(location)
             return "Sunny"
 
-        runner = make_runner(system="Be brief.", tools=[beta_tool(record_location, name="get_weather")])
+        thread = make_thread(system="Be brief.", tools=[beta_tool(record_location, name="get_weather")])
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         next(runner)
         runner.set_messages_params(lambda params: {**params, "system": "Be very brief."})
@@ -295,7 +297,13 @@ class TestThreadToolRunner:
             compaction_response("msg_b"),
             message_response("msg_c", "Sunny."),
         )
-        runner = make_runner(betas=["compact-2026-09-04"])
+        thread = make_thread(
+            tools=[beta_tool(get_weather)],
+            betas=["compact-2026-09-04"],
+            unsupported_request_behavior="continue_unthreaded",
+        )
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         next(runner)
         runner.compact_before_next_turn()
@@ -717,11 +725,26 @@ class TestThreadToolRunner:
         runner.until_done()
 
         continued = request_bodies(respx_mock)[1]
-        assert (continued["thread"], continued["max_tokens"]) == (continue_from("msg_a"), MAX_TOKENS)
+        assert (continued.get("thread"), continued["max_tokens"]) == (None, MAX_TOKENS)
 
-    def test_runner_with_thread_none_threads_as_by_default(self, respx_mock: MockRouter) -> None:
+    def test_runner_with_thread_none_runs_unthreaded_as_by_default(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"))
 
         make_runner(thread=None).until_done()
 
-        assert request_threads(respx_mock) == [CREATE]
+        assert request_threads(respx_mock) == [None]
+
+    @RESPONSE_KINDS
+    def test_runner_sends_the_full_history_after_a_tool_call_by_default(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(respx_mock, respond("msg_a", tool_use_id="toolu_a"), respond("msg_b", "Sunny."))
+
+        make_runner(stream=stream).until_done()
+
+        created, continued = request_bodies(respx_mock)
+        assert (created.get("thread"), created["messages"]) == (None, [WEATHER_QUESTION])
+        assert (continued.get("thread"), continued["messages"]) == (
+            None,
+            [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")],
+        )

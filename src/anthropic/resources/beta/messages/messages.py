@@ -1870,8 +1870,9 @@ class Messages(SyncAPIResource):
     ) -> BetaStreamingToolRunner[ResponseFormatT] | BetaToolRunner[ResponseFormatT]:
         """Run the tools the model calls until it stops asking for them, yielding each assistant message.
 
-        The loop runs over a message thread by default, so each turn sends only new messages. Pass `thread=False` to
-        send the full history every turn.
+        The loop sends the full history every turn, so it works against any server. To run
+        it over a message thread instead — each turn sending only the new messages — build
+        it from `client.beta.messages.thread(...)` and call `thread.tool_runner()`.
 
         Args:
           run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes, instead of
@@ -4232,8 +4233,9 @@ class AsyncMessages(AsyncAPIResource):
     ) -> BetaAsyncToolRunner[ResponseFormatT] | BetaAsyncStreamingToolRunner[ResponseFormatT]:
         """Run the tools the model calls until it stops asking for them, yielding each assistant message.
 
-        The loop runs over a message thread by default, so each turn sends only new messages. Pass `thread=False` to
-        send the full history every turn.
+        The loop sends the full history every turn, so it works against any server. To run
+        it over a message thread instead — each turn sending only the new messages — build
+        it from `client.beta.messages.thread(...)` and call `thread.tool_runner()`.
 
         Args:
           run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes, instead of
