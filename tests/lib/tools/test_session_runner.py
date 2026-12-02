@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import os
 import sys
+import json
 import time
+import asyncio
 import logging
 import itertools
 import threading
 import importlib.util
 from typing import Any, cast
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import replace
-from collections.abc import Callable, Awaitable, AsyncIterable, AsyncIterator
+from collections.abc import Callable, Sequence, Awaitable, AsyncIterable, AsyncIterator
 
 import anyio
 import httpx2
@@ -2206,3 +2208,132 @@ def test_tool_events_track_generated_api_types() -> None:
 def test_public_name_is_exported_from_the_environments_package(name: str) -> None:
     assert name in environments.__all__
     assert hasattr(environments, name)
+
+
+# ---------- break / early close -------------------------------------------
+
+
+def _sse(events: list[dict[str, Any]]) -> str:
+    return "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events)
+
+
+def _mock_transport(stream_events: list[dict[str, Any]]) -> httpx2.MockTransport:
+    """Serve offline session + empty history + scripted SSE stream events."""
+    events_path = "/v1/sessions/sesn_test/events"
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET", request
+        if request.url.path == "/v1/sessions/sesn_test":
+            return httpx2.Response(200, json={"id": "sesn_test", "status": "running"})
+        if request.url.path == events_path + "/stream":
+            return httpx2.Response(200, text=_sse(stream_events), headers={"content-type": "text/event-stream"})
+        assert request.url.path == events_path, request
+        return httpx2.Response(200, json={"data": []})
+
+    return httpx2.MockTransport(respond)
+
+
+def _mock_runner(stream_events: list[dict[str, Any]], *, tools: Sequence[Any] = ()) -> SessionToolRunner:
+    client = AsyncAnthropic(
+        api_key="test-key",
+        base_url="https://example.test",
+        http_client=httpx2.AsyncClient(transport=_mock_transport(stream_events)),
+    )
+    return client.beta.sessions.events.tool_runner("sesn_test", tools=tools, max_idle=None)
+
+
+_UNREGISTERED_CALL: dict[str, Any] = {
+    "type": "agent.custom_tool_use",
+    "id": "sevt_1",
+    "processed_at": "2026-01-01T00:00:00Z",
+    "name": "unregistered",
+    "input": {},
+}
+
+_REQUIRES_ACTION_IDLE: dict[str, Any] = {
+    "type": "session.status_idle",
+    "id": "sevt_2",
+    "processed_at": "2026-01-01T00:00:01Z",
+    "stop_reason": {"type": "requires_action", "event_ids": ["sevt_1"]},
+}
+
+
+@pytest.mark.asyncio()
+async def test_break_out_of_loop_does_not_cancel_caller() -> None:
+    """A plain `break` after the first call stops the runner without cancelling
+    the consumer's task: the next caller await must complete normally."""
+    runner = _mock_runner([_UNREGISTERED_CALL, _REQUIRES_ACTION_IDLE])
+
+    async for call in runner:
+        assert call.tool_use_id == "sevt_1"
+        break
+
+    # A finalizer that exits the runner's cancel scope on the consumer's task
+    # would raise CancelledError here.
+    await anyio.sleep(0.05)
+
+
+@pytest.mark.asyncio()
+async def test_explicit_aclose_does_not_raise() -> None:
+    """Closing the iterator in the same task (`contextlib.aclosing`) shuts the
+    runner down cleanly, with no `BaseExceptionGroup` from the task group."""
+    runner = _mock_runner([_UNREGISTERED_CALL, _REQUIRES_ACTION_IDLE])
+
+    async with aclosing(aiter(runner)) as calls:
+        async for call in calls:
+            assert call.tool_use_id == "sevt_1"
+            break
+
+
+@pytest.mark.asyncio()
+async def test_consume_to_exhaustion_after_break_setup_completes() -> None:
+    """Control: a `session.status_terminated` after the call, consumed to
+    exhaustion, completes normally."""
+    terminated = {"type": "session.status_terminated"}
+    runner = _mock_runner([_UNREGISTERED_CALL, _REQUIRES_ACTION_IDLE, terminated])
+
+    seen = [call.tool_use_id async for call in runner]
+
+    assert seen == ["sevt_1"]
+
+
+@pytest.mark.asyncio()
+async def test_explicit_aclose_with_cancelled_future_in_tool_aclose() -> None:
+    """A tool whose `aclose()` awaits an already-cancelled `asyncio.Future`
+    must not cancel the caller or abort cleanup of subsequent tools."""
+
+    @beta_async_tool
+    async def cancelled_close_tool() -> str:
+        """Tool whose aclose awaits an already-cancelled future."""
+        return "ok"
+
+    async def _cancelled_aclose() -> None:
+        fut = asyncio.get_running_loop().create_future()
+        fut.cancel()
+        await fut
+
+    cancelled_close_tool.aclose = _cancelled_aclose  # type: ignore[attr-defined]
+
+    other_closed = False
+
+    @beta_async_tool
+    async def other_tool() -> str:
+        """Second tool whose close must still run."""
+        return "ok"
+
+    def _other_close() -> None:
+        nonlocal other_closed
+        other_closed = True
+
+    other_tool.close = _other_close  # type: ignore[attr-defined]
+
+    runner = _mock_runner([_UNREGISTERED_CALL, _REQUIRES_ACTION_IDLE], tools=[cancelled_close_tool, other_tool])
+
+    with anyio.fail_after(10):
+        async with aclosing(aiter(runner)) as calls:
+            async for call in calls:
+                assert call.tool_use_id == "sevt_1"
+                break
+
+    assert other_closed
+    await anyio.sleep(0.05)

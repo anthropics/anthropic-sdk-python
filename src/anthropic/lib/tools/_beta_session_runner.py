@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import json
 import math
+import asyncio
 import logging
 import functools
 import itertools
 import contextlib
-from typing import TYPE_CHECKING, Union, Literal, cast
+from typing import TYPE_CHECKING, Any, Union, Literal, cast
 from dataclasses import dataclass
-from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, AsyncIterator
+from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, Coroutine, AsyncIterator
 
 import anyio
+import sniffio
 from anyio.abc import TaskGroup
 from anyio.lowlevel import checkpoint
 from anyio.streams.memory import MemoryObjectSendStream
@@ -371,24 +373,75 @@ class SessionToolRunner:
         # Unbounded, so that a slow consumer never delays a tool.
         send, receive = anyio.create_memory_object_stream[DispatchedToolCall](math.inf)
         exit_stacks = ThreadExitStacks(self.session_id)
-        refusal = None
+        # The task group and cancel scope live in a runner-owned task (`_drive`),
+        # never on the consumer's task: a plain `break` finalizes `__aiter__` in
+        # a different task, where exiting a consumer-owned scope cancels the
+        # caller and raises `RuntimeError`.
+        engine_done = anyio.Event()
+        engine_error: list[BaseException] = []
+        refusal: list[Exception] = []
+        consumer_done = anyio.Event()
+        drive_scope: list[anyio.CancelScope] = []
+        _spawn_detached(
+            self._drive(send, receive, exit_stacks, engine_done, engine_error, refusal, consumer_done, drive_scope)
+        )
         try:
-            with send, receive:
-                async with anyio.create_task_group() as tg:
-                    run = SessionRun(runner=self, results=send, exit_stacks=exit_stacks, tasks=tg)
-                    tg.start_soon(run.read_until_stop)
-                    # Closing the iterator is a normal exit, which the task group would report as a failure.
-                    with contextlib.suppress(GeneratorExit):
-                        yield receive
-                        refusal = run.refusal
-                    tg.cancel_scope.cancel()
+            yield receive
         finally:
+            if drive_scope:
+                drive_scope[0].cancel()
+            consumer_done.set()
             with anyio.CancelScope(shield=True):
-                await exit_stacks.close_all()
-                for tool in self.tools:
-                    await aclose_runnable_tool(tool)
-        if refusal is not None:
-            raise refusal
+                await engine_done.wait()
+                with contextlib.suppress(Exception):
+                    await receive.aclose()
+            if engine_error:
+                raise engine_error[0]
+        if refusal:
+            raise refusal[0]
+
+    async def _drive(
+        self,
+        send: MemoryObjectSendStream[DispatchedToolCall],
+        receive: anyio.streams.memory.MemoryObjectReceiveStream[DispatchedToolCall],
+        exit_stacks: ThreadExitStacks,
+        engine_done: anyio.Event,
+        engine_error: list[BaseException],
+        refusal: list[Exception],
+        consumer_done: anyio.Event,
+        drive_scope: list[anyio.CancelScope],
+    ) -> None:
+        """Run the session loop in a task the runner owns."""
+        try:
+            try:
+                with anyio.CancelScope():
+                    with send:
+                        async with anyio.create_task_group() as tg:
+                            drive_scope.append(tg.cancel_scope)
+                            run = SessionRun(runner=self, results=send, exit_stacks=exit_stacks, tasks=tg)
+
+                            async def _read() -> None:
+                                try:
+                                    await run.read_until_stop()
+                                except BaseException:
+                                    with contextlib.suppress(Exception):
+                                        receive.close()
+                                    raise
+
+                            tg.start_soon(_read)
+                            await consumer_done.wait()
+                            tg.cancel_scope.cancel()
+                        if run.refusal is not None:
+                            refusal.append(run.refusal)
+            except BaseException as e:
+                engine_error.append(e)
+            finally:
+                with anyio.CancelScope(shield=True):
+                    await exit_stacks.close_all()
+                    for tool in self.tools:
+                        await aclose_runnable_tool(tool)
+        finally:
+            engine_done.set()
 
     def _events_for(self, conversation_id: str | None) -> AsyncEvents:
         """The events resource that sends the result of a tool call whose span has `conversation_id`.
@@ -666,18 +719,19 @@ class SessionRun:
         sent: tuple[DispatchedToolResultParams, bool] | None,
     ) -> None:
         result, posted = sent or (None, False)
-        self._results.send_nowait(
-            DispatchedToolCall(
-                event=call,
-                result=result,
-                tool_use_id=call.id,
-                name=call.name,
-                is_error=result is not None and result.get("is_error") is True,
-                posted=posted,
-                confirmation=confirmation,
+        with contextlib.suppress(anyio.BrokenResourceError):
+            self._results.send_nowait(
+                DispatchedToolCall(
+                    event=call,
+                    result=result,
+                    tool_use_id=call.id,
+                    name=call.name,
+                    is_error=result is not None and result.get("is_error") is True,
+                    posted=posted,
+                    confirmation=confirmation,
+                )
             )
-        )
-        self._tasks.start_soon(self._runner._on_yield)
+            self._tasks.start_soon(self._runner._on_yield)
 
 
 class SessionView:
@@ -1045,6 +1099,21 @@ def request_timeout(attempt: int) -> float:
 def check_max_concurrent_calls(value: int | None) -> None:
     if value is not None and value < 1:
         raise ValueError(f"max_concurrent_calls must be at least 1, or None for no limit (got {value})")
+
+
+async def _run_coroutine(coro: Coroutine[object, object, None]) -> None:
+    await coro
+
+
+def _spawn_detached(coro: Coroutine[object, object, None]) -> None:
+    """Start `coro` as a task that does not share the caller's cancel scope."""
+    if sniffio.current_async_library() == "trio":
+        import importlib
+
+        trio = cast(Any, importlib.import_module("trio"))
+        trio.lowlevel.spawn_system_task(_run_coroutine, coro)
+    else:
+        asyncio.get_running_loop().create_task(coro)
 
 
 @contextlib.asynccontextmanager

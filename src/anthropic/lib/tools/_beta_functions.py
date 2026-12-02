@@ -331,7 +331,7 @@ async def aclose_runnable_tool(tool: object) -> None:
             result = closer()
             if isawaitable(result):
                 await result
-        except Exception as e:
+        except BaseException as e:
             log.warning("tool.close failed tool=%s error=%s", getattr(tool, "name", "?"), e)
 
     cm = getattr(tool, "_context_manager", None)
@@ -342,7 +342,7 @@ async def aclose_runnable_tool(tool: object) -> None:
                 await aexit(None, None, None)
             else:
                 cm.__exit__(None, None, None)
-        except Exception as e:
+        except BaseException as e:
             log.warning("tool context-manager cleanup failed tool=%s error=%s", getattr(tool, "name", "?"), e)
 
 
