@@ -3,6 +3,7 @@ import pickle
 import asyncio
 import contextvars
 from typing import Any, List, cast
+from typing_extensions import override
 
 import httpx2
 import pytest
@@ -178,6 +179,39 @@ class TestSyncParse:
             "description": "Where to ship",
         }
 
+    @pytest.mark.parametrize("beta", [False, True])
+    def test_parse_gives_each_call_a_schema_of_its_own(self, respx_mock: MockRouter, beta: bool) -> None:
+        schemas: List[Any] = []
+
+        class Parcel(BaseModel):
+            note: str | None = Field(json_schema_extra={"description": {"language": "en"}})
+
+        class Client(Anthropic):
+            @override
+            def post(self, *args: Any, **kwargs: Any) -> Any:
+                schemas.append(kwargs["body"]["output_config"]["format"]["schema"])
+                return cast(Any, super().post(*args, **kwargs))
+
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": '{"note": null}'}]})
+        )
+        client = Client(api_key="my-anthropic-api-key")
+
+        def parse() -> bytes:
+            (client.beta.messages if beta else client.messages).parse(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Any note?"}],
+                max_tokens=1024,
+                output_format=Parcel,
+            )
+            return respx_mock.calls.last.request.content
+
+        sent = parse()
+        schemas[0]["properties"]["note"]["anyOf"][0].clear()
+        schemas[0]["properties"]["note"]["description"].clear()
+
+        assert parse() == sent
+
 
 @pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
 class TestAsyncParse:
@@ -308,6 +342,39 @@ class TestAsyncParse:
             "$ref": "#/$defs/Address",
             "description": "Where to ship",
         }
+
+    @pytest.mark.parametrize("beta", [False, True])
+    async def test_parse_gives_each_call_a_schema_of_its_own(self, respx_mock: MockRouter, beta: bool) -> None:
+        schemas: List[Any] = []
+
+        class Parcel(BaseModel):
+            note: str | None = Field(json_schema_extra={"description": {"language": "en"}})
+
+        class Client(AsyncAnthropic):
+            @override
+            async def post(self, *args: Any, **kwargs: Any) -> Any:
+                schemas.append(kwargs["body"]["output_config"]["format"]["schema"])
+                return await super().post(*args, **kwargs)
+
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": '{"note": null}'}]})
+        )
+        client = Client(api_key="my-anthropic-api-key")
+
+        async def parse() -> bytes:
+            await (client.beta.messages if beta else client.messages).parse(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Any note?"}],
+                max_tokens=1024,
+                output_format=Parcel,
+            )
+            return respx_mock.calls.last.request.content
+
+        sent = await parse()
+        schemas[0]["properties"]["note"]["anyOf"][0].clear()
+        schemas[0]["properties"]["note"]["description"].clear()
+
+        assert await parse() == sent
 
 
 @pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
