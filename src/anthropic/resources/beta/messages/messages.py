@@ -1703,7 +1703,7 @@ class Messages(SyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedBetaMessage[ResponseFormatT]], BetaMessage),
+            cast_to=cast("Type[ParsedBetaMessage[ResponseFormatT]]", BetaMessage),
             stream=False,
         )
 
@@ -4065,7 +4065,7 @@ class AsyncMessages(AsyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedBetaMessage[ResponseFormatT]], BetaMessage),
+            cast_to=cast("Type[ParsedBetaMessage[ResponseFormatT]]", BetaMessage),
             stream=False,
         )
 

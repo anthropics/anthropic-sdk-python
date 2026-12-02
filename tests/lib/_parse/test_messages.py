@@ -1,4 +1,7 @@
 import json
+import pickle
+import asyncio
+import contextvars
 from typing import Any, List, cast
 
 import httpx2
@@ -8,6 +11,10 @@ from pydantic import Field, BaseModel
 from inline_snapshot import external, snapshot
 
 from anthropic import Anthropic, AsyncAnthropic, _compat
+from anthropic.types import ParsedMessage
+from anthropic.types.beta.parsed_beta_message import ParsedBetaMessage
+
+from ..streaming.helpers import get_response, to_async_iter
 
 
 class OrderItem(BaseModel):
@@ -113,6 +120,42 @@ class TestSyncParse:
         assert request_body["speed"] == "fast"
 
     @pytest.mark.parametrize("beta", [False, True])
+    def test_parse_and_stream_create_no_message_class(
+        self, client: Anthropic, respx_mock: MockRouter, beta: bool
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[
+                httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": '{"city": "Paris"}'}]}),
+                httpx2.Response(200, content=get_response("basic_response.txt")),
+            ]
+        )
+        messages = client.beta.messages if beta else client.messages
+        message_class = ParsedBetaMessage if beta else ParsedMessage
+        subclasses = message_class.__subclasses__()
+
+        def parse_then_stream() -> object:
+            message = messages.parse(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Which city?"}],
+                max_tokens=1024,
+                output_format=Address,
+            )
+            with messages.stream(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Say hello there!"}],
+                max_tokens=1024,
+            ) as stream:
+                stream.until_done()
+            return message
+
+        # pydantic caches the classes it creates per context, so a new context, like a new thread, starts without any
+        message = contextvars.Context().run(parse_then_stream)
+
+        assert type(message) is message_class
+        assert message_class.__subclasses__() == subclasses
+        assert pickle.loads(pickle.dumps(message)) == message
+
+    @pytest.mark.parametrize("beta", [False, True])
     def test_parse_sends_nested_model_field_description(
         self, client: Anthropic, respx_mock: MockRouter, beta: bool
     ) -> None:
@@ -206,6 +249,42 @@ class TestAsyncParse:
 
         request_body = json.loads(respx_mock.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    async def test_parse_and_stream_create_no_message_class(
+        self, async_client: AsyncAnthropic, respx_mock: MockRouter, beta: bool
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[
+                httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": '{"city": "Paris"}'}]}),
+                httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt"))),
+            ]
+        )
+        messages = async_client.beta.messages if beta else async_client.messages
+        message_class = ParsedBetaMessage if beta else ParsedMessage
+        subclasses = message_class.__subclasses__()
+
+        async def parse_then_stream() -> object:
+            message = await messages.parse(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Which city?"}],
+                max_tokens=1024,
+                output_format=Address,
+            )
+            async with messages.stream(
+                model="claude-sonnet-5-5",
+                messages=[{"role": "user", "content": "Say hello there!"}],
+                max_tokens=1024,
+            ) as stream:
+                await stream.until_done()
+            return message
+
+        # pydantic caches the classes it creates per context, and a task runs in a copy of the context that creates it
+        message = await contextvars.Context().run(asyncio.ensure_future, parse_then_stream())
+
+        assert type(message) is message_class
+        assert message_class.__subclasses__() == subclasses
+        assert pickle.loads(pickle.dumps(message)) == message
 
     @pytest.mark.parametrize("beta", [False, True])
     async def test_parse_sends_nested_model_field_description(
