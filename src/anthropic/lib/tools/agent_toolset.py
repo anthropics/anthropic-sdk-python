@@ -1032,6 +1032,10 @@ def beta_edit_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
         except ValueError as e:
             raise ToolError(f"edit: {e}") from e
         _reject_read_only(ctx, target, op="edit", file_path=file_path)
+        # An empty string matches between every character, so `replace_all` would interleave
+        # `new_string` through the whole file.
+        if not old_string:
+            raise ToolError("edit: old_string must not be empty")
         try:
             # stat() before any open(): the size cap stops a multi-GB file from
             # OOM'ing the runner, and is_file() rejects FIFOs/devices/dirs
