@@ -1,8 +1,27 @@
+from __future__ import annotations
+
 import os
 import logging
+from typing import Mapping
 
 logger: logging.Logger = logging.getLogger("anthropic")
 httpx_logger: logging.Logger = logging.getLogger("httpx2")
+
+SENSITIVE_HEADERS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "api-key",
+        "x-api-key",
+        "x-amz-security-token",
+        "cookie",
+        "set-cookie",
+    }
+)
+
+
+def redact_headers(headers: Mapping[str, object]) -> dict[str, object]:
+    return {name: "***" if name.lower() in SENSITIVE_HEADERS else value for name, value in headers.items()}
 
 
 def _basic_config() -> None:
