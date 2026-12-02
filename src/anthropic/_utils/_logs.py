@@ -21,7 +21,7 @@ SENSITIVE_HEADERS = frozenset(
 
 
 def redact_headers(headers: Mapping[str, object]) -> dict[str, object]:
-    return {name: "***" if name.lower() in SENSITIVE_HEADERS else value for name, value in headers.items()}
+    return {name: "<REDACTED>" if name.lower() in SENSITIVE_HEADERS else value for name, value in headers.items()}
 
 
 def _basic_config() -> None:

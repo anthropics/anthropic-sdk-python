@@ -32,5 +32,5 @@ def test_credentials_in_request_headers_are_not_logged(name: str, caplog: pytest
     assert request.headers[name] == "request-secret"
     assert "Request options" in caplog.text
     assert "request-secret" not in caplog.text
-    assert f"'{name}': '***'" in caplog.text
+    assert f"'{name}': '<REDACTED>'" in caplog.text
     assert "'X-Foo': 'bar'" in caplog.text
