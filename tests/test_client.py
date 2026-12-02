@@ -1802,6 +1802,22 @@ class TestAnthropic:
 
         assert str(exc_info.value) == f"Request to example.com timed out{after}"
 
+    def test_timeout_error_message_when_a_request_hook_replaces_the_extensions(self, client: Anthropic) -> None:
+        def replace_extensions(request: httpx2.Request) -> None:
+            request.extensions = {}
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.Client(
+                    transport=transport_that_raises(httpx2.ReadTimeout("timed out")),
+                    event_hooks={"request": [replace_extensions]},
+                ),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Request to example.com timed out"
+
     def test_timeout_error_message_for_a_server_that_never_answers(self, client: Anthropic) -> None:
         with socket.create_server(("127.0.0.1", 0)) as server:
             port = server.getsockname()[1]
@@ -3549,6 +3565,24 @@ class TestAsyncAnthropic:
             ).get("/foo", cast_to=httpx2.Response)
 
         assert str(exc_info.value) == f"Request to example.com timed out{after}"
+
+    async def test_timeout_error_message_when_a_request_hook_replaces_the_extensions(
+        self, async_client: AsyncAnthropic
+    ) -> None:
+        async def replace_extensions(request: httpx2.Request) -> None:
+            request.extensions = {}
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.AsyncClient(
+                    transport=transport_that_raises(httpx2.ReadTimeout("timed out")),
+                    event_hooks={"request": [replace_extensions]},
+                ),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Request to example.com timed out"
 
     async def test_timeout_error_message_for_a_server_that_never_answers(self, async_client: AsyncAnthropic) -> None:
         with socket.create_server(("127.0.0.1", 0)) as server:

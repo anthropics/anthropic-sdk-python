@@ -575,7 +575,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             httpx2.WriteTimeout: "write",
             httpx2.PoolTimeout: "pool",
         }
-        timeout: float | None = request.extensions["timeout"][phases.get(type(cause), "read")]
+        timeout: float | None = request.extensions.get("timeout", {}).get(phases.get(type(cause), "read"))
         # the operating system can give up on a connection before the client's own timeout runs out
         if any(isinstance(error, OSError) and error.errno == errno.ETIMEDOUT for error in self._error_chain(cause)):
             timeout = None
