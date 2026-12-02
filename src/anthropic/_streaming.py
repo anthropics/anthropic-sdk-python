@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from ._client import Anthropic, AsyncAnthropic
     from ._models import FinalRequestOptions
     from ._tracing import StreamObserver
+    from ._base_client import BaseClient
 
 
 _T = TypeVar("_T")
@@ -42,7 +43,7 @@ class Stream(Generic[_T]):
         self._cast_to = cast_to
         self._client = client
         self._options = options
-        self._decoder = client._make_sse_decoder(options)
+        self._decoder = get_sse_decoder(response, client=client, options=options)
 
     @cached_property
     def _iterator(self) -> Iterator[_T]:
@@ -170,7 +171,7 @@ class AsyncStream(Generic[_T]):
         self._cast_to = cast_to
         self._client = client
         self._options = options
-        self._decoder = client._make_sse_decoder(options)
+        self._decoder = get_sse_decoder(response, client=client, options=options)
 
     @cached_property
     def _iterator(self) -> AsyncIterator[_T]:
@@ -278,6 +279,15 @@ class AsyncStream(Generic[_T]):
         if (observer := self._observer) is not None:
             observer.end("closed")
         await self.response.aclose()
+
+
+def get_sse_decoder(
+    response: httpx2.Response, *, client: BaseClient[Any, Any], options: FinalRequestOptions | None
+) -> SSEBytesDecoder:
+    # Middleware can normalize a platform's binary stream into SSE on this response only.
+    if response.extensions.get("anthropic.sse"):
+        return SSEDecoder()
+    return client._make_sse_decoder(options)
 
 
 class ServerSentEvent:

@@ -25,7 +25,7 @@ from ..._utils import is_dict
 from ..._models import BaseModel
 from ..._request import APIRequest
 from ..._response import APIResponse, AsyncAPIResponse
-from ..._streaming import Stream, AsyncStream, ServerSentEvent
+from ..._streaming import ServerSentEvent, get_sse_decoder
 from ..._exceptions import AnthropicError
 from ..._middleware import CallNext, Middleware, AsyncCallNext
 from ..._base_client import build_headers, merge_headers
@@ -525,7 +525,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 primary_id=None,
                 seam_frames=[],
             )
-            outcome = yield from _drive_hop(stream_a, reader)
+            outcome = yield from _drive_hop(response, reader)
             if outcome.refused is None:
                 return  # non-refusal or not-retryable: pure pass-through.
             stream_a.close()
@@ -606,7 +606,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                     primary_id=chain.primary_id,
                     seam_frames=chain.pending_seam_frames(),
                 )
-                outcome = yield from _drive_hop(hop_response, reader)
+                outcome = yield from _drive_hop(res_b, reader)
                 if outcome.opened:
                     chain.mark_opened()
                 if outcome.refused is None:
@@ -649,7 +649,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 primary_id=None,
                 seam_frames=[],
             )
-            async for frame in _drive_hop_async(stream_a, reader):
+            async for frame in _drive_hop_async(response, reader):
                 yield frame
             outcome = reader.finish()
             if outcome.refused is None:
@@ -722,7 +722,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                     primary_id=chain.primary_id,
                     seam_frames=chain.pending_seam_frames(),
                 )
-                async for frame in _drive_hop_async(hop_response, reader):
+                async for frame in _drive_hop_async(res_b, reader):
                     yield frame
                 outcome = reader.finish()
                 if outcome.opened:
@@ -1032,9 +1032,10 @@ class _HopReader:
         )
 
 
-def _drive_hop(response: httpx2.Response, reader: _HopReader) -> Generator[bytes, None, _HopOutcome]:
+def _drive_hop(response: APIResponse[Any], reader: _HopReader) -> Generator[bytes, None, _HopOutcome]:
     """Feed one hop's SSE events through `reader`, yielding the frames to forward."""
-    for sse in Stream.raw_events(response):
+    decoder = get_sse_decoder(response.http_response, client=response._client, options=response._options)
+    for sse in decoder.iter_bytes(response.http_response.iter_bytes()):
         for frame in reader.feed(sse):
             yield frame
         if reader.outcome is not None:
@@ -1044,13 +1045,14 @@ def _drive_hop(response: httpx2.Response, reader: _HopReader) -> Generator[bytes
     return reader.finish()
 
 
-async def _drive_hop_async(response: httpx2.Response, reader: _HopReader) -> AsyncIterator[bytes]:
+async def _drive_hop_async(response: AsyncAPIResponse[Any], reader: _HopReader) -> AsyncIterator[bytes]:
     """Feed one hop's SSE events through `reader`, yielding the frames to forward.
 
     The outcome is read from `reader.finish()` afterwards — async generators
     cannot return a value.
     """
-    async for sse in AsyncStream.raw_events(response):
+    decoder = get_sse_decoder(response.http_response, client=response._client, options=response._options)
+    async for sse in decoder.aiter_bytes(response.http_response.aiter_bytes()):
         for frame in reader.feed(sse):
             yield frame
         if reader.outcome is not None:
@@ -1683,11 +1685,13 @@ def _spliced_http_response(
     for header in ("content-encoding", "content-length"):
         if header in headers:
             del headers[header]
+    headers["content-type"] = "text/event-stream"
     return httpx2.Response(
         status_code=original.status_code,
         headers=headers,
         stream=stream,
         request=original.request,
+        extensions={"anthropic.sse": True},
     )
 
 
