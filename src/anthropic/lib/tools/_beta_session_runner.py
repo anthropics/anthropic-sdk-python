@@ -167,8 +167,9 @@ class DispatchedToolCall:
     `agent.tool_use` call, `user.custom_tool_result` for an
     `agent.custom_tool_use` call. The content is `result["content"]`.
 
-    If the API refused the tool's result, the runner posts a short error result
-    in its place. This is that error result when the API accepted it.
+    If the API refused the tool's result, the runner posts an error result with
+    the error's message in its place. This is that error result when the API
+    accepted it.
 
     `None` when the tool did not run: the runner does not own the tool name, or
     the call was denied (see `confirmation`)."""
@@ -1024,8 +1025,7 @@ class ResultPoster:
 
         # The call stays open after a refusal, so it needs a result.
         if isinstance(failure, APIStatusError) and failure.status_code in (400, 413):
-            reason = f"{failure.status_code} {failure.api_message or failure.message}"
-            text = f"The API refused the result of tool {self._call.name!r}: {reason}"
+            text = f"The API refused the result of tool {self._call.name!r}: {failure.message}"
             error_result = _build_result_event(self._call, [{"type": "text", "text": text}], True)
             if await self._send(error_result) is None:
                 return error_result, True

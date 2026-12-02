@@ -1224,11 +1224,11 @@ def test_post_refused_for_another_reason_is_not_repeated_and_the_next_call_runs(
     "call, message",
     invalid_content=(
         Call("a", "bash", output="error_image"),
-        "The API refused the result of tool 'bash': 400 Invalid content",
+        "The API refused the result of tool 'bash': 400 Invalid content (path: /v1/sessions/sesn_1/events, type: error)",
     ),
     too_large=(
         Call("a", "lookup", custom=True, output="huge"),
-        "The API refused the result of tool 'lookup': 413 Request is too large",
+        "The API refused the result of tool 'lookup': 413 Request is too large (path: /v1/sessions/sesn_1/events, type: error)",
     ),
 )
 def test_refused_result_is_replaced_with_an_error_result(call: Call, message: str) -> None:
@@ -1240,15 +1240,26 @@ def test_refused_result_is_replaced_with_an_error_result(call: Call, message: st
     assert (dispatched.result, dispatched.is_error, dispatched.posted) == (accepted.events[0], True, True)
 
 
-def test_error_result_has_the_body_of_a_refusal_that_is_not_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    def from_a_proxy(status: int, _message: str) -> httpx2.Response:
-        return httpx2.Response(status, text="Too large")
+@cases(
+    "body, message",
+    text=("Too large", "413 Too large (path: /v1/sessions/sesn_1/events)"),
+    other_json=('{"message":"Too large"}', '413 {"message":"Too large"} (path: /v1/sessions/sesn_1/events)'),
+    empty=("", "413 status code (no body) (path: /v1/sessions/sesn_1/events)"),
+    details=(
+        '{"error":{"type":"request_too_large","message":"Too large","details":{"error_code":"example","limit":5}}}',
+        "413 Too large (error_code: example, path: /v1/sessions/sesn_1/events, type: request_too_large)"
+        '\n\n{\n  "error_code": "example",\n  "limit": 5\n}',
+    ),
+)
+def test_error_result_has_the_message_of_the_refusal(monkeypatch: pytest.MonkeyPatch, body: str, message: str) -> None:
+    def with_body(status: int, _message: str) -> httpx2.Response:
+        return httpx2.Response(status, text=body)
 
-    monkeypatch.setattr(_fake_sessions_api, "error", from_a_proxy)
+    monkeypatch.setattr(_fake_sessions_api, "error", with_body)
 
     trace = run([*requiring_action(A), (0, "fail", "send", 413)])
 
-    assert trace.texts_sent("a")[-1] == "The API refused the result of tool 'bash': 413 Too large"
+    assert trace.texts_sent("a")[-1] == f"The API refused the result of tool 'bash': {message}"
 
 
 def test_error_result_is_sent_at_once_and_retried_with_the_backoff_of_a_second_failure() -> None:
