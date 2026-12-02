@@ -195,6 +195,18 @@ def test_aliases() -> None:
     assert cast(Any, m.my_field) == {"hello": False}
 
 
+def test_construct_does_not_keep_consumed_alias_as_extra() -> None:
+    class Model(BaseModel):
+        my_field: int = Field(alias="myField")
+
+    model = Model.construct(myField=1, extra="preserved")
+    assert model.to_dict(use_api_names=False) == {"my_field": 1, "extra": "preserved"}
+    assert json.loads(model.to_json(), object_pairs_hook=list) == [("myField", 1), ("extra", "preserved")]
+
+    model.my_field = 2
+    assert model.to_dict() == {"myField": 2, "extra": "preserved"}
+
+
 def test_repr() -> None:
     model = BasicModel(foo="bar")
     assert str(model) == "BasicModel(foo='bar')"
