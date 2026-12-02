@@ -40,6 +40,9 @@ from .request_body_encoding_invalid_error import RequestBodyEncodingInvalidError
 from .organization_type_not_supported_error import (
     OrganizationTypeNotSupportedError as OrganizationTypeNotSupportedError,
 )
+from .organization_url_fetch_disabled_error import (
+    OrganizationURLFetchDisabledError as OrganizationURLFetchDisabledError,
+)
 from .workspace_human_review_disabled_error import (
     WorkspaceHumanReviewDisabledError as WorkspaceHumanReviewDisabledError,
 )
@@ -84,6 +87,9 @@ from .linked_organization_spend_limit_reached_error import (
 )
 from .organization_type_not_supported_error_details import (
     OrganizationTypeNotSupportedErrorDetails as OrganizationTypeNotSupportedErrorDetails,
+)
+from .organization_url_fetch_disabled_error_details import (
+    OrganizationURLFetchDisabledErrorDetails as OrganizationURLFetchDisabledErrorDetails,
 )
 from .workspace_human_review_disabled_error_details import (
     WorkspaceHumanReviewDisabledErrorDetails as WorkspaceHumanReviewDisabledErrorDetails,

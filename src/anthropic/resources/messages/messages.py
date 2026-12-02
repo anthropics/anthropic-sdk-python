@@ -419,6 +419,8 @@ class Messages(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -791,6 +793,8 @@ class Messages(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -1162,6 +1166,8 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -1801,6 +1807,8 @@ class Messages(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -2231,6 +2239,8 @@ class AsyncMessages(AsyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -2603,6 +2613,8 @@ class AsyncMessages(AsyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -2974,6 +2986,8 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -3611,6 +3625,8 @@ class AsyncMessages(AsyncAPIResource):
           CompactionToolChangesMismatchError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 

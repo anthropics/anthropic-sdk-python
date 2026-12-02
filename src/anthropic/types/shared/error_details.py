@@ -54,6 +54,7 @@ from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerif
 from ..available_tools_limit_exceeded_error_details import AvailableToolsLimitExceededErrorDetails
 from ..beta.beta_environment_archived_error_details import BetaEnvironmentArchivedErrorDetails
 from .organization_type_not_supported_error_details import OrganizationTypeNotSupportedErrorDetails
+from .organization_url_fetch_disabled_error_details import OrganizationURLFetchDisabledErrorDetails
 from .workspace_human_review_disabled_error_details import WorkspaceHumanReviewDisabledErrorDetails
 from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFoundErrorDetails
 from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
@@ -216,6 +217,7 @@ ErrorDetails: TypeAlias = Annotated[
         CompactionToolChangesMismatchErrorDetails,
         ImageDimensionsTooLargeErrorDetails,
         OrganizationOnHoldErrorDetails,
+        OrganizationURLFetchDisabledErrorDetails,
         RequestBodyEncodingInvalidErrorDetails,
         RequestBodyEncodingUnsupportedErrorDetails,
         ThreadAlreadyContinuedErrorDetails,

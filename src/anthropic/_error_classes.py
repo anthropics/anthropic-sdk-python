@@ -105,6 +105,7 @@ from .types.organization.storage_profile_mismatch_error import StorageProfileMis
 from .types.beta_organization_not_enrolled_in_beta_error import BetaOrganizationNotEnrolledInBetaError
 from .types.organization.cannot_remove_last_member_error import CannotRemoveLastMemberError
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
+from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
 from .types.shared.workspace_human_review_disabled_error import WorkspaceHumanReviewDisabledError
 from .types.beta.organization.beta_skill_name_taken_error import BetaSkillNameTakenError
 from .types.organization.org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError
@@ -262,6 +263,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "organization_not_enrolled_in_beta"): BetaOrganizationNotEnrolledInBetaError,
     (400, "organization_on_hold"): OrganizationOnHoldError,
     (400, "organization_type_not_supported"): OrganizationTypeNotSupportedError,
+    (400, "organization_url_fetch_disabled"): OrganizationURLFetchDisabledError,
     (400, "parent_organization_required"): ParentOrganizationRequiredError,
     (400, "provider_not_allowed"): BetaProviderNotAllowedError,
     (400, "rbac_group_grants_owner_access"): RBACGroupGrantsOwnerAccessError,
