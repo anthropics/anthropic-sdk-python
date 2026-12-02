@@ -20,7 +20,7 @@ import anyio.to_thread
 import anyio.from_thread
 from pytest import param
 
-from anthropic import NotGiven, NotFoundError, AsyncAnthropic, not_given, beta_async_tool
+from anthropic import NotGiven, NotFoundError, AnthropicError, AsyncAnthropic, not_given, beta_async_tool
 from anthropic.lib import environments
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
@@ -1547,11 +1547,11 @@ UNPOSTABLE = [{"type": "image", "source": object()}]
 
 @cases(
     "steps, output, error, order",
-    reading=([(1, "close_stream", "bug")], "ok", ZeroDivisionError, ["closed"]),
+    reading=([(1, "close_stream", "bug")], "ok", AnthropicError, ["closed"]),
     reading_while_a_call_runs=(
         [*requiring_action(A), (1, "close_stream", "bug")],
         "ok",
-        ZeroDivisionError,
+        AnthropicError,
         ["ran", "closed"],
     ),
     posting=(requiring_action(A), UNPOSTABLE, TypeError, ["ran", "closed"]),

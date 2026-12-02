@@ -26,7 +26,7 @@ import httpx2
 import pytest
 from anyio.lowlevel import checkpoint
 
-from anthropic import APIStatusError, AsyncAnthropic
+from anthropic import AnthropicError, APIStatusError, AsyncAnthropic
 from anthropic.lib.tools import ToolError, BetaBuiltinFunctionTool, BetaAsyncBuiltinFunctionTool
 from anthropic.types.beta import BetaToolParam
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
@@ -231,7 +231,7 @@ class Connection(httpx2.AsyncByteStream):
             if item == "reset":
                 raise httpx2.ReadError("connection reset")
             if item == "bug":
-                raise ZeroDivisionError
+                raise AnthropicError("bug")
             if isinstance(item, str):
                 yield b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"failed"}}\n\n'
                 return

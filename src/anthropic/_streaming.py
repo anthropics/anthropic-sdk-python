@@ -13,6 +13,7 @@ import httpx2
 
 from ._utils import extract_type_var_from_base
 from ._compat import cached_property
+from ._exceptions import AnthropicError
 
 if TYPE_CHECKING:
     from ._client import Anthropic, AsyncAnthropic
@@ -67,8 +68,25 @@ class Stream(Generic[_T]):
                 observer.item(item)
             yield item
 
+    def _iter_bytes(self) -> Iterator[bytes]:
+        chunks = self.response.iter_bytes()
+        while True:
+            # Covers the read alone, so that only a failure to read the body becomes a connection error.
+            try:
+                chunk = next(chunks, None)
+            except AnthropicError:
+                raise
+            except httpx2.TimeoutException as err:
+                raise self._client._make_timeout_error(self.response.request, err) from err
+            except Exception as err:
+                raise self._client._make_connection_error(self.response.request, err) from err
+
+            if chunk is None:
+                return
+            yield chunk
+
     def _iter_events(self) -> Iterator[ServerSentEvent]:
-        yield from self._decoder.iter_bytes(self.response.iter_bytes())
+        yield from self._decoder.iter_bytes(self._iter_bytes())
 
     @staticmethod
     def raw_events(response: httpx2.Response) -> Iterator[ServerSentEvent]:
@@ -195,8 +213,25 @@ class AsyncStream(Generic[_T]):
                 observer.item(item)
             yield item
 
+    async def _iter_bytes(self) -> AsyncIterator[bytes]:
+        chunks = self.response.aiter_bytes()
+        while True:
+            # Covers the read alone, so that only a failure to read the body becomes a connection error.
+            try:
+                chunk = await anext(chunks, None)
+            except AnthropicError:
+                raise
+            except httpx2.TimeoutException as err:
+                raise self._client._make_timeout_error(self.response.request, err) from err
+            except Exception as err:
+                raise self._client._make_connection_error(self.response.request, err) from err
+
+            if chunk is None:
+                return
+            yield chunk
+
     async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
-        async for sse in self._decoder.aiter_bytes(self.response.aiter_bytes()):
+        async for sse in self._decoder.aiter_bytes(self._iter_bytes()):
             yield sse
 
     @staticmethod

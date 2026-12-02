@@ -10,7 +10,7 @@ import pytest
 import pydantic
 from respx import MockRouter
 
-from anthropic import APIError, AnthropicError, BadRequestError, InternalServerError
+from anthropic import APIError, AnthropicError, BadRequestError, APIConnectionError, InternalServerError
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import beta_async_tool
 from anthropic.types.beta import BetaToolParam, BetaMessageParam, BetaTextBlockParam, BetaBillingPolicyParam
@@ -834,7 +834,7 @@ class TestAsyncMessageThread:
         thread = make_async_thread()
 
         async with thread.stream(user("Count")) as stream:
-            with pytest.raises(error) if error else nullcontext():
+            with pytest.raises(APIConnectionError) if error else nullcontext():
                 await stream.until_done()
             await thread.send(user("Just the total"))
 
@@ -1286,12 +1286,13 @@ class TestAsyncMessageThread:
         thread = make_async_thread(tools=[beta_async_tool(async_get_weather, name="get_weather")])
         thread.append(WEATHER_QUESTION)
         runner = thread.tool_runner(stream=True)
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             async for stream in runner:
                 await stream.until_done()
 
         await thread.send(user("Are you there?"))
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         later = request_bodies(respx_mock)[1]
         assert (later["thread"], later["messages"]) == (
             CREATE,

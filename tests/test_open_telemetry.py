@@ -5780,10 +5780,11 @@ class TestContent:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, stream=Dropped(), headers=headers))
         client = make_client(spans, open_telemetry=spans.option(traces={"content_mode": "content"}))
 
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             with client.messages.stream(**REQUEST) as stream:
                 stream.until_done()
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.create")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"
