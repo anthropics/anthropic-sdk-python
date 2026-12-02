@@ -589,7 +589,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return merge_url
 
-    def _make_sse_decoder(self) -> SSEDecoder | SSEBytesDecoder:
+    def _make_sse_decoder(
+        self,
+        options: FinalRequestOptions | None = None,  # noqa: ARG002
+    ) -> SSEDecoder | SSEBytesDecoder:
         return SSEDecoder()
 
     def _build_request(
@@ -691,7 +694,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             kwargs.pop("data", None)
 
         # TODO: report this error to httpx
-        return self._client.build_request(  # pyright: ignore[reportUnknownMemberType]
+        request = self._client.build_request(  # pyright: ignore[reportUnknownMemberType]
             headers=headers,
             timeout=self.timeout if isinstance(options.timeout, NotGiven) else options.timeout,
             method=options.method,
@@ -703,6 +706,11 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             params=self.qs.stringify(cast(Mapping[str, Any], params)) if params else None,
             **kwargs,
         )
+        if params and b"+" in request.url.query:
+            # httpx writes a space as `+` and a plus as `%2B`
+            request.url = request.url.copy_with(query=request.url.query.replace(b"+", b"%20"))
+
+        return request
 
     def _serialize_multipartform(self, data: Mapping[object, object]) -> dict[str, object]:
         items = self.qs.stringify_items(
@@ -1021,7 +1029,11 @@ class _DefaultHttpxClient(httpx2.Client):
             if TCP_KEEPIDLE is not None:
                 socket_options.append((socket.IPPROTO_TCP, TCP_KEEPIDLE, 60))
 
-            proxy_map = {key: None if url is None else Proxy(url=url) for key, url in get_environment_proxies().items()}
+            proxy_map: dict[str, URL | str | Proxy | None] = {}
+            if (proxy := kwargs.pop("proxy", None)) is not None:
+                proxy_map["all://"] = proxy
+            elif kwargs.get("trust_env", True):
+                proxy_map.update(get_environment_proxies())
 
             transport_kwargs = {
                 arg: kwargs[arg] for arg in ("verify", "cert", "trust_env", "http1", "http2", "limits") if arg in kwargs
@@ -1778,7 +1790,11 @@ class _DefaultAsyncHttpxClient(httpx2.AsyncClient):
             if TCP_KEEPIDLE is not None:
                 socket_options.append((socket.IPPROTO_TCP, TCP_KEEPIDLE, 60))
 
-            proxy_map = {key: None if url is None else Proxy(url=url) for key, url in get_environment_proxies().items()}
+            proxy_map: dict[str, URL | str | Proxy | None] = {}
+            if (proxy := kwargs.pop("proxy", None)) is not None:
+                proxy_map["all://"] = proxy
+            elif kwargs.get("trust_env", True):
+                proxy_map.update(get_environment_proxies())
 
             transport_kwargs = {
                 arg: kwargs[arg] for arg in ("verify", "cert", "trust_env", "http1", "http2", "limits") if arg in kwargs

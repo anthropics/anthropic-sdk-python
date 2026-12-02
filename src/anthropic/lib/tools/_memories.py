@@ -14,9 +14,11 @@ import logging
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 from pathlib import Path
+from contextlib import suppress
 from dataclasses import field, dataclass
 
 import anyio
+import anyio.lowlevel
 
 from ._file_store import FileStore, FileStoreError, LocalFileStore
 from ..._exceptions import APIStatusError
@@ -138,6 +140,8 @@ class _AttachedStore:
     #: `{rel_path → sha}` of content sent whose outcome is unknown — recorded before the
     #: request, dropped after a successful response, else settled by the next listing.
     sent_shas: dict[str, str] = field(default_factory=dict[str, str])
+    #: Paths that were missing after a call was stopped. They are pulled again, never deleted.
+    to_restore: set[str] = field(default_factory=set[str])
 
 
 @dataclass
@@ -189,7 +193,8 @@ class SessionMemoryStores:
       `DELETE_CORROBORATION_SECONDS`, re-checks the file and the
       marker, and each sync sends a bounded number — the rest wait.
       `sync_deletions="log_only"` runs the same checks and only logs;
-      `"disabled"` turns server deletes off;
+      `"disabled"` turns server deletes off. A file that `restore_missing`
+      found missing is pulled again instead;
     - a memory deleted on the server is deleted on disk — unless the file
       holds an un-pushed edit, making it the only copy: a writable store
       re-creates the memory, a read-only store keeps the file unsynced;
@@ -322,17 +327,15 @@ class SessionMemoryStores:
                     store.files.root().path,
                 )
                 self._stores.append(store)
-            except Exception as e:
-                # A half-downloaded folder self-destructs; `dispose` leaves
+            except BaseException as e:
+                # A half-downloaded folder self-destructs, also on a cancel; `dispose` leaves
                 # a refused pre-existing directory exactly as found.
                 if store is not None:
-                    try:
+                    with anyio.CancelScope(shield=True), suppress(OSError):
                         await store.files.dispose()
-                    except OSError:
-                        pass
                 # Every store must land: a session missing a folder its system
                 # prompt names runs with amnesia and syncs nothing back.
-                if isinstance(e, SessionMemoryError):
+                if isinstance(e, SessionMemoryError) or not isinstance(e, Exception):
                     raise
                 raise SessionMemoryError(
                     f"failed to download memory store memory_store_id={resource.memory_store_id}: {e}"
@@ -351,6 +354,17 @@ class SessionMemoryStores:
         self._finished = True
         await self._sync_all(final=True)
 
+    async def restore_missing(self) -> None:
+        """Have the files that are missing now pulled again instead of deleted. Never raises.
+
+        A call that was stopped can have moved files away and not put them back.
+        """
+        for store in self._stores:
+            local = set[str]()
+            with suppress(Exception):
+                local = await store.files.ls()
+            store.to_restore |= {*store.baseline, *store.sent_shas} - local
+
     async def _sync_all(self, *, final: bool) -> None:
         async with anyio.create_task_group() as tg:
             for store in self._stores:
@@ -358,10 +372,16 @@ class SessionMemoryStores:
         self._last_sync = monotonic()
 
     async def _scan_marker(self, store: _AttachedStore) -> _MarkerScan:
-        local = await store.files.hashtree()
-        marker = local.pop(MARKER_PATH, None)
-        if marker == _marker_sha(store.memory_store_id):
-            return _MarkerScan(files=local, marker_ok=True, distrust_reason=None)
+        # Only a scan that started after a path was recorded can show that the file is back.
+        recorded, store.to_restore = store.to_restore, set()
+        try:
+            local = await store.files.hashtree()
+            marker = local.pop(MARKER_PATH, None)
+            if marker == _marker_sha(store.memory_store_id):
+                recorded -= local.keys()
+                return _MarkerScan(files=local, marker_ok=True, distrust_reason=None)
+        finally:
+            store.to_restore |= recorded
         return _MarkerScan(
             files=local,
             marker_ok=False,
@@ -399,7 +419,6 @@ class SessionMemoryStores:
                 waive_window=final,
             )
             pulls: list[tuple[str, BetaManagedAgentsMemory]] = []
-            baseline: dict[str, str] = {}
             for rel in sorted({*remote, *local, *store.baseline}):
                 remote_item = remote.get(rel)
                 local_sha = local.get(rel)
@@ -412,13 +431,16 @@ class SessionMemoryStores:
                     and remote_item is not None
                     and remote_item.content_sha256 == base_sha
                     and not store.read_only
+                    and rel not in store.to_restore
                 ):
                     sha = await self._corroborated_delete(store, rel, remote_item, base_sha, deletes=deletes)
                 else:
                     sha = await self._sync_path(store, rel, remote_item, local_sha, pulls=pulls)
+                # Recorded at once, so that an upload of an interrupted sync does not read as a remote edit.
                 if sha is not None:
-                    baseline[rel] = sha
-            store.baseline = baseline
+                    store.baseline[rel] = sha
+                else:
+                    store.baseline.pop(rel, None)
             # The content pass: everything above moved only shas.
             await self._pull_all(store, pulls)
             if deletes.suppressed:
@@ -452,7 +474,7 @@ class SessionMemoryStores:
     async def flush_writes(self) -> None:
         """Upload new and changed files; send no deletes and pull nothing.
 
-        The push-only rescue pass for a session ending on an error or cancel —
+        The push-only pass for a session that goes idle or ends on an error or cancel —
         best-effort, bounded by the caller. Each store uploads a bounded number
         of files at a time; a store cut off part-way logs how many changed
         files it had not uploaded. Skips read-only stores, refused files, files
@@ -607,6 +629,7 @@ class SessionMemoryStores:
         store.sent_shas.clear()
         # The disk was just rebuilt, so earlier absence observations mean nothing.
         store.pending_deletes.clear()
+        store.to_restore.clear()
         await store.files.put(MARKER_PATH, f"version {_MARKER_VERSION}\n{store.memory_store_id}")
         async for item in self._list_memories(store.memory_store_id, view="full"):
             rel = item.path.lstrip("/")
@@ -677,6 +700,7 @@ class SessionMemoryStores:
                     rel,
                     store.memory_store_id,
                 )
+            if remote_changed or rel in store.to_restore:
                 store.pending_deletes.pop(rel, None)
                 pulls.append((rel, remote))
             return base_sha
@@ -771,6 +795,7 @@ class SessionMemoryStores:
                     return
                 if await self._write(store, rel, item.content or ""):
                     store.baseline[rel] = item.content_sha256
+                    store.to_restore.discard(rel)
 
         async with anyio.create_task_group() as tg:
             for rel, listed in pulls:
@@ -809,18 +834,22 @@ class SessionMemoryStores:
             if data is None:
                 return None
             store.sent_shas[rel] = hashlib.sha256(data).hexdigest()
-            if existing is None:
-                item = await self._client.beta.memory_stores.memories.create(
-                    store.memory_store_id, path="/" + rel, content=data.decode("utf-8")
-                )
-            else:
-                item = await self._client.beta.memory_stores.memories.update(
-                    existing.id,
-                    memory_store_id=store.memory_store_id,
-                    content=data.decode("utf-8"),
-                    precondition={"type": "content_sha256", "content_sha256": existing.content_sha256},
-                )
+            # A cancelled request can still be saved after the next listing, and would then read as a remote edit.
+            time_left = anyio.current_effective_deadline() - anyio.current_time()
+            with anyio.fail_after(min(time_left, MEMORY_FLUSH_TIMEOUT), shield=True):
+                if existing is None:
+                    item = await self._client.beta.memory_stores.memories.create(
+                        store.memory_store_id, path="/" + rel, content=data.decode("utf-8")
+                    )
+                else:
+                    item = await self._client.beta.memory_stores.memories.update(
+                        existing.id,
+                        memory_store_id=store.memory_store_id,
+                        content=data.decode("utf-8"),
+                        precondition={"type": "content_sha256", "content_sha256": existing.content_sha256},
+                    )
         except Exception as e:
+            await anyio.lowlevel.checkpoint_if_cancelled()
             status = e.status_code if isinstance(e, APIStatusError) else None
             if existing is not None and status == 404:
                 # Deleted remotely since the listing, so this file is now the only copy.

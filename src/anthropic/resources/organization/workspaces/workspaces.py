@@ -112,12 +112,13 @@ class Workspaces(SyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -149,6 +150,8 @@ class Workspaces(SyncAPIResource):
           SandboxEgressRestrictedError:
 
           ExternalKeyChangedError:
+
+          WorkspaceCreatedIncompleteError:
         """
         return self._post(
             "/v1/organizations/workspaces",
@@ -243,12 +246,13 @@ class Workspaces(SyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
 
           name: Name of the Workspace.
 
@@ -259,7 +263,8 @@ class Workspaces(SyncAPIResource):
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
               (sending the same ID again changes nothing); only deleting the user profile
-              clears it. The default Workspace can't have a user profile.
+              clears it. It can't be set on a Workspace whose External Key isn't bound to this
+              user profile. The default Workspace can't have a user profile.
 
           extra_headers: Send extra headers
 
@@ -276,6 +281,10 @@ class Workspaces(SyncAPIResource):
 
           KeyProfileMismatchError:
 
+          StorageProfileMismatchError:
+
+          UserProfileClearedError:
+
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
@@ -283,6 +292,8 @@ class Workspaces(SyncAPIResource):
           SandboxEgressRestrictedError:
 
           ExternalKeyChangedError:
+
+          ChangeOutcomeUnknownError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -401,6 +412,8 @@ class Workspaces(SyncAPIResource):
 
         Raises:
           SandboxEgressRestrictedError:
+
+          StorageAttachedDuringArchiveError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -484,12 +497,13 @@ class AsyncWorkspaces(AsyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -521,6 +535,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           SandboxEgressRestrictedError:
 
           ExternalKeyChangedError:
+
+          WorkspaceCreatedIncompleteError:
         """
         return await self._post(
             "/v1/organizations/workspaces",
@@ -615,12 +631,13 @@ class AsyncWorkspaces(AsyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
 
           name: Name of the Workspace.
 
@@ -631,7 +648,8 @@ class AsyncWorkspaces(AsyncAPIResource):
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
               (sending the same ID again changes nothing); only deleting the user profile
-              clears it. The default Workspace can't have a user profile.
+              clears it. It can't be set on a Workspace whose External Key isn't bound to this
+              user profile. The default Workspace can't have a user profile.
 
           extra_headers: Send extra headers
 
@@ -648,6 +666,10 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           KeyProfileMismatchError:
 
+          StorageProfileMismatchError:
+
+          UserProfileClearedError:
+
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
@@ -655,6 +677,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           SandboxEgressRestrictedError:
 
           ExternalKeyChangedError:
+
+          ChangeOutcomeUnknownError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -773,6 +797,8 @@ class AsyncWorkspaces(AsyncAPIResource):
 
         Raises:
           SandboxEgressRestrictedError:
+
+          StorageAttachedDuringArchiveError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")

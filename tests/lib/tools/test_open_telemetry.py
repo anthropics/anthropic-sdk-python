@@ -19,26 +19,36 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from anthropic import Anthropic, AsyncAnthropic, RateLimitError, beta_tool, beta_async_tool
 from anthropic._types import OpenTelemetryTraces, OpenTelemetryOptions
 from anthropic._compat import PYDANTIC_V1
-from anthropic._tracing import resolve_open_telemetry
 from anthropic.lib.tools import (
     BetaToolRunner,
     BetaStreamingToolRunner,
-    _beta_session_runner as session_runner_mod,
 )
 from anthropic._streaming import AsyncStream
 from anthropic.types.beta import BetaToolParam, BetaTextBlockParam, BetaSearchResultBlockParam
-from anthropic.lib._tracing import OpenTelemetryConfig
 from anthropic.lib._tracing._utils import to_json
 from anthropic.types.beta.sessions import BetaManagedAgentsSessionEvent, BetaManagedAgentsStreamSessionEvents
 from anthropic.lib._tracing._content import CONTENT_LIMIT, fit_content, set_content_attributes
 from anthropic.lib._tracing._attributes import AttributeName
 from anthropic.lib.tools._beta_functions import BetaBuiltinFunctionTool
-from anthropic.lib.tools._beta_session_runner import SessionToolRunner
 from anthropic.types.beta.parsed_beta_message import ParsedBetaMessage
 from anthropic.types.beta.beta_tool_result_block_param import Content as BetaContent
 
+from . import _fake_sessions_api as fake_sessions_api
 from .toolsets._stubs import EchoBrowserToolset, AsyncEchoBrowserToolset
-from .test_session_runner import FakeAsyncEvents, _FakeTool, _tool_use, _FakeClient, _terminated, _custom_tool_use
+from ._fake_sessions_api import (
+    CHILD,
+    PRIMARY,
+    Call,
+    Step,
+    Tool,
+    Trace,
+    cases,
+    raising,
+    running,
+    returning,
+    once_cancelled,
+    requiring_action,
+)
 from ...test_open_telemetry import TRACING_FAILURES, utf8_size, type_names, failing_tracing
 
 base_url = "http://127.0.0.1:4010"
@@ -2127,148 +2137,101 @@ class TestToolRunnerSpans:
         assert spans.finished == ()
 
 
-def session_event(type: str, id: str, **fields: Any) -> dict[str, Any]:
-    return {"type": type, "id": id, "processed_at": "2026-01-01T00:00:00Z", **fields}
+def run_session(steps: list[Step], option: OpenTelemetryOptions, **kwargs: Any) -> Trace:
+    return fake_sessions_api.run(steps, until=10, client_options={"open_telemetry": option}, **kwargs)
 
 
-PRIMARY_THREAD_RUNS: Final = [
-    session_event("session.status_running", "sevt_1"),
-    session_event("session.thread_status_running", "sevt_2", session_thread_id="sthr_primary", agent_name="assistant"),
-    session_event("user.message", "sevt_3", content=[{"type": "text", "text": "Hello"}]),
-]
-TERMINATED: Final = session_event("session.status_terminated", "sevt_9")
-
-
-async def echo(x: int = 0) -> str:
-    """Gives `x` back."""
-    return str(x)
-
-
-def session_api(
-    respx_mock: MockRouter,
-    spans: Spans,
-    *,
-    history: list[dict[str, Any]] | None,
-    live: list[dict[str, Any]],
-    **options: Any,
-) -> AsyncAnthropic:
-    """A client for the session `sesn_1`, whose event history is `history` and whose event stream gives `live`.
-
-    Reading the history fails when `history` is `None`.
-    """
-    body = b"".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode() for event in live)
-    respx_mock.get("/v1/sessions/sesn_1/events/stream").mock(
-        return_value=httpx2.Response(200, content=body, headers={"content-type": "text/event-stream"})
-    )
-    respx_mock.get("/v1/sessions/sesn_1/events").mock(
-        return_value=httpx2.Response(400, json={"type": "error", "error": {"type": "invalid_request_error"}})
-        if history is None
-        else httpx2.Response(200, json={"data": history, "next_page": None})
-    )
-    respx_mock.post("/v1/sessions/sesn_1/events").mock(return_value=httpx2.Response(200, json={"data": []}))
-    return AsyncAnthropic(base_url=base_url, api_key="key", open_telemetry=spans.option(**options))
+BOTH_KINDS_OF_CALL: Final = pytest.mark.parametrize(
+    "custom, span_name",
+    [(False, "anthropic.tool_use bash"), (True, "anthropic.custom_tool_use bash")],
+    ids=["agent_tool", "custom_tool"],
+)
+TOOL_AND_SEND_SPANS: Final = pytest.mark.parametrize(
+    "span_name", ["anthropic.tool_use bash", "anthropic.sessions.events.send"], ids=["tool", "send"]
+)
+CONTENT: Final[Any] = {"content_mode": "content"}
+ALLOW_A: Final[list[Step]] = [(2, "confirm", "a", "allow"), (2, "process_input")]
 
 
 class TestSessionToolRunnerSpans:
-    async def test_tool_span(self, spans: Spans, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    @BOTH_KINDS_OF_CALL
+    def test_call_runs_in_a_span_of_its_kind(self, spans: Spans, custom: bool, span_name: str) -> None:
+        run_session(requiring_action(Call("sevt_a", "bash", custom=custom)), spans.option())
 
-        async def echo(input: dict[str, Any]) -> str:
-            return f"got {input.get('x')}"
-
-        async def weather(_input: dict[str, Any]) -> str:
-            return "sunny"
-
-        member = _tool_use("sevt_1", "echo", {"x": 42})
-        cast(Any, member).toolset_name = "computer"
-        events = FakeAsyncEvents(
-            stream_events=[
-                member,
-                _custom_tool_use("sevt_2", "get_weather", {}, session_thread_id="sthr_1"),
-                _terminated(),
-            ]
-        )
-        client = _FakeClient(events)
-        cast(Any, client)._tracer = spans.provider.get_tracer("com.anthropic.sdk.python")
-        cast(Any, client)._otel = OpenTelemetryConfig(
-            resolve_open_telemetry({"traces": {"content_mode": "content"}, "conversation_id": "c"}),
-            provider_name="anthropic",
-        )
-
-        tracer = spans.provider.get_tracer("app")
-        with tracer.start_as_current_span("app") as app:
-            runner = SessionToolRunner(
-                cast(Any, client),
-                "sesn_1",
-                tools=cast(Any, [_FakeTool("echo", echo), _FakeTool("get_weather", weather)]),
-                max_idle=None,
-            )
-            items = [item async for item in runner]
-
-        assert len(items) == 2
-        # An agent-toolset tool (`agent.tool_use`) runs in an anthropic.tool_use span, an
-        # application-defined tool (`agent.custom_tool_use`) in an anthropic.custom_tool_use span.
-        custom = spans.one("anthropic.custom_tool_use get_weather")
-        assert custom.status.status_code == StatusCode.OK
-        assert attributes(custom)["gen_ai.tool.call.id"] == "sevt_2"
-        tool = spans.one("anthropic.tool_use echo")
-        assert tool.kind == SpanKind.INTERNAL
-        assert tool.status.status_code == StatusCode.OK
-        assert parent_id(tool) == span_id(app)
-        assert attributes(tool)["gen_ai.tool.call.id"] == "sevt_1"
-        assert json.loads(attributes(tool)["gen_ai.tool.call.arguments"]) == {"x": 42}
-        # The content of the `user.tool_result` event, and of the `user.custom_tool_result` event.
-        assert json.loads(attributes(tool)["anthropic.tool_result.content"]) == [{"type": "text", "text": "got 42"}]
-        assert json.loads(attributes(custom)["anthropic.tool_result.content"]) == [{"type": "text", "text": "sunny"}]
-        # Both have the conversation ID that the application set, which comes before an event's thread, and the
-        # runner's Session. Only the event of a thread other than the primary one names its thread.
-        for span in (custom, tool):
-            assert "gen_ai.tool.call.result" not in attributes(span)
-            assert attributes(span)["gen_ai.conversation.id"] == "c"
-            assert attributes(span)["anthropic.session.id"] == "sesn_1"
-        assert attributes(custom)["anthropic.session.thread.id"] == "sthr_1"
-        assert "anthropic.session.thread.id" not in attributes(tool)
-        # Only the event that has a `toolset_name` gives its span one.
-        assert attributes(tool)["anthropic.toolset.name"] == "computer"
-        assert "anthropic.toolset.name" not in attributes(custom)
-        # Neither stand-in tool has a description.
-        assert "gen_ai.tool.description" not in attributes(custom)
-        assert "gen_ai.tool.description" not in attributes(tool)
+        span = spans.one(span_name)
+        assert span.kind == SpanKind.INTERNAL
+        assert span.status.status_code == StatusCode.OK
+        assert attributes(span)["gen_ai.tool.call.id"] == "sevt_a"
+        assert attributes(span)["anthropic.session.id"] == "sesn_1"
         assert spans.named("anthropic.messages.tool_runner") == []
-        assert events.stream_headers == [None]
 
-    @TRACING_FAILURES
-    async def test_tracing_that_fails_leaves_the_runner_as_it_is(
-        self, failure: str, monkeypatch: pytest.MonkeyPatch
+    @TOOL_AND_SEND_SPANS
+    def test_span_is_a_child_of_the_applications_span(self, spans: Spans, span_name: str) -> None:
+        with spans.provider.get_tracer("app").start_as_current_span("app") as app:
+            run_session(requiring_action(Call("a", "bash")), spans.option())
+
+        assert parent_id(spans.one(span_name)) == span_id(app)
+
+    @cases(
+        "call, name, recorded",
+        thread=(Call("a", thread=CHILD), "anthropic.session.thread.id", CHILD),
+        no_thread=(Call("a"), "anthropic.session.thread.id", None),
+        toolset=(Call("a", extra={"toolset_name": "computer"}), "anthropic.toolset.name", "computer"),
+        no_toolset=(Call("a"), "anthropic.toolset.name", None),
+    )
+    def test_span_has_an_attribute_only_when_the_event_has_it(
+        self, spans: Spans, call: Call, name: str, recorded: str | None
     ) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        run_session(requiring_action(call), spans.option())
 
-        async def echo(input: dict[str, Any]) -> str:
-            return f"got {input.get('x')}"
+        assert attributes(spans.one("anthropic.tool_use bash")).get(name) == recorded
 
-        events = FakeAsyncEvents(stream_events=[_tool_use("sevt_1", "echo", {"x": 42}), _terminated()])
-        client = _FakeClient(events)
-        provider = failing_tracing(failure).get("tracer_provider")
-        assert provider is not None
-        cast(Any, client)._tracer = provider.get_tracer("com.anthropic.sdk.python")
-        cast(Any, client)._otel = OpenTelemetryConfig(
-            resolve_open_telemetry({"traces": {"content_mode": "content"}}), provider_name="anthropic"
-        )
-
-        runner = SessionToolRunner(
-            cast(Any, client), "sesn_1", tools=cast(Any, [_FakeTool("echo", echo)]), max_idle=None
-        )
-        [item] = [item async for item in runner]
-
-        assert item.is_error is False
-        [sent] = events.send_calls
-        assert sent["events"][0]["content"] == [{"type": "text", "text": "got 42"}]
-
-    async def test_block_sent_as_its_json_is_recorded_by_its_type(
-        self, spans: Spans, monkeypatch: pytest.MonkeyPatch
+    @BOTH_KINDS_OF_CALL
+    def test_tools_description_and_no_arguments_are_recorded_without_content_mode(
+        self, spans: Spans, custom: bool, span_name: str
     ) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        tool = beta_async_tool(async_get_weather, name="bash", description="Reads the weather.")
+        call = Call("a", "bash", custom=custom, extra={"input": {"city": "SF"}})
 
+        run_session(requiring_action(call), spans.option(traces={"content_mode": "metadata_only"}), tools=[tool])
+
+        assert attributes(spans.one(span_name))["gen_ai.tool.description"] == "Reads the weather."
+        assert "gen_ai.tool.call.arguments" not in attributes(spans.one(span_name))
+
+    @BOTH_KINDS_OF_CALL
+    def test_arguments_and_the_content_of_the_result_event_are_recorded_in_content_mode(
+        self, spans: Spans, custom: bool, span_name: str
+    ) -> None:
+        async def double(input: dict[str, int]) -> str:
+            return str(input["x"] * 2)
+
+        call = Call("a", "bash", custom=custom, extra={"input": {"x": 21}})
+
+        run_session(requiring_action(call), spans.option(traces=CONTENT), tools=[Tool("bash", double)])
+
+        recorded = attributes(spans.one(span_name))
+        assert json.loads(recorded["gen_ai.tool.call.arguments"]) == {"x": 21}
+        assert json.loads(recorded["anthropic.tool_result.content"]) == [{"type": "text", "text": "42"}]
+        assert "gen_ai.tool.call.result" not in recorded
+
+    def test_arguments_are_recorded_as_the_tool_left_them(self, spans: Spans) -> None:
+        async def clear(input: dict[str, Any]) -> None:
+            input.clear()
+
+        call = Call("a", "bash", extra={"input": {"x": 1}})
+
+        run_session(requiring_action(call), spans.option(traces=CONTENT), tools=[Tool("bash", clear)])
+
+        assert attributes(spans.one("anthropic.tool_use bash"))["gen_ai.tool.call.arguments"] == "{}"
+
+    @pytest.mark.parametrize("output", [None, "", [], [{"type": "text", "text": "", "citations": []}]])
+    def test_empty_output_is_recorded_as_the_text_that_is_sent(self, spans: Spans, output: object) -> None:
+        run_session(requiring_action(Call("a")), spans.option(traces=CONTENT), tools=[Tool("bash", returning(output))])
+
+        content = attributes(spans.one("anthropic.tool_use bash"))["anthropic.tool_result.content"]
+        assert json.loads(content) == [{"type": "text", "text": "(no output)"}]
+
+    def test_block_sent_as_its_json_is_recorded_by_its_type(self, spans: Spans) -> None:
         browser_state = {
             "type": "browser_state",
             "screenshot": {"type": "base64", "media_type": "image/png", "data": "aGVsbG8="},
@@ -2276,34 +2239,11 @@ class TestSessionToolRunnerSpans:
         }
         tool_reference = {"type": "tool_reference", "tool_name": "get_weather"}
 
-        async def browse(_input: dict[str, Any]) -> list[dict[str, Any]]:
-            return [{"type": "text", "text": "Opened the page."}, browser_state, tool_reference]
+        browse = returning([{"type": "text", "text": "Opened the page."}, browser_state, tool_reference])
+        call = Call("a", "browse", custom=True)
 
-        events = FakeAsyncEvents(stream_events=[_custom_tool_use("sevt_1", "browse", {}), _terminated()])
-        client = _FakeClient(events)
-        cast(Any, client)._tracer = spans.provider.get_tracer("com.anthropic.sdk.python")
-        cast(Any, client)._otel = OpenTelemetryConfig(
-            resolve_open_telemetry({"traces": {"content_mode": "content"}}), provider_name="anthropic"
-        )
+        run_session(requiring_action(call), spans.option(traces=CONTENT), tools=[Tool("browse", browse)])
 
-        runner = SessionToolRunner(
-            cast(Any, client), "sesn_1", tools=cast(Any, [_FakeTool("browse", browse)]), max_idle=None
-        )
-        (item,) = [item async for item in runner]
-
-        # The result event cannot hold these blocks, so it has each as the text of its JSON.
-        result = {
-            "type": "user.custom_tool_result",
-            "custom_tool_use_id": "sevt_1",
-            "is_error": False,
-            "content": [
-                {"type": "text", "text": "Opened the page."},
-                {"type": "text", "text": json.dumps(browser_state)},
-                {"type": "text", "text": json.dumps(tool_reference)},
-            ],
-        }
-        assert [call["events"] for call in events.send_calls] == [[result]]
-        assert item.result == result
         # A span keeps a text block whole, so it has these blocks by their own types, not as their JSON.
         content = attributes(spans.one("anthropic.custom_tool_use browse"))["anthropic.tool_result.content"]
         assert json.loads(content) == [
@@ -2314,266 +2254,98 @@ class TestSessionToolRunnerSpans:
         assert "aGVsbG8=" not in content
         assert "encrypted_0" not in content
 
-    async def test_conversation_id_is_the_events_thread_when_the_application_set_none(
-        self, spans: Spans, monkeypatch: pytest.MonkeyPatch
+    @cases(
+        "tools, status",
+        stops=(None, StatusCode.UNSET),
+        raises=([Tool("bash", once_cancelled(raising(RuntimeError("killed"))))], StatusCode.UNSET),
+        returns=([Tool("bash", once_cancelled(returning("partial")))], StatusCode.OK),
+    )
+    def test_span_of_a_cancelled_tool_has_no_status_unless_it_returns(
+        self, spans: Spans, tools: list[Tool] | None, status: StatusCode
     ) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        run_session([*requiring_action(Call("a", seconds=5)), (1, "interrupt")], spans.option(), tools=tools)
 
-        async def echo(_input: dict[str, Any]) -> str:
-            return "ok"
+        assert spans.one("anthropic.tool_use bash").status.status_code == status
 
-        events = FakeAsyncEvents(
-            stream_events=[
-                _tool_use("sevt_1", "echo", {}),
-                _custom_tool_use("sevt_2", "get_weather", {}, session_thread_id="sthr_1"),
-                _terminated(),
-            ]
-        )
-        client = _FakeClient(events)
-        cast(Any, client)._tracer = spans.provider.get_tracer("com.anthropic.sdk.python")
-        cast(Any, client)._otel = OpenTelemetryConfig(
-            resolve_open_telemetry({"traces": {"content_mode": "metadata_only"}}), provider_name="anthropic"
-        )
+    @pytest.mark.parametrize("call", [Call("a", output="raise"), Call("a", seconds=500)], ids=["raised", "timed_out"])
+    def test_span_of_a_failed_tool_has_the_error_status(self, spans: Spans, call: Call) -> None:
+        fake_sessions_api.run(requiring_action(call), client_options={"open_telemetry": spans.option()})
 
-        runner = SessionToolRunner(
-            cast(Any, client),
-            "sesn_1",
-            tools=cast(Any, [_FakeTool("echo", echo), _FakeTool("get_weather", echo)]),
-            max_idle=None,
-        )
-        assert len([item async for item in runner]) == 2
+        assert spans.one("anthropic.tool_use bash").status.status_code == StatusCode.ERROR
 
-        # The platform's spans have the thread ID as their conversation ID.
-        in_thread = spans.one("anthropic.custom_tool_use get_weather")
-        assert attributes(in_thread)["gen_ai.conversation.id"] == "sthr_1"
-        assert attributes(in_thread)["anthropic.session.thread.id"] == "sthr_1"
-        # An event of the primary thread names no thread, and the Session's ID is no conversation ID.
-        primary = spans.one("anthropic.tool_use echo")
-        assert "gen_ai.conversation.id" not in attributes(primary)
-        assert attributes(primary)["anthropic.session.id"] == "sesn_1"
-
-    @pytest.mark.respx(base_url=base_url)
-    async def test_request_that_sends_a_tools_result_has_the_tools_conversation_id(
-        self, spans: Spans, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+    @TOOL_AND_SEND_SPANS
+    @cases(
+        "steps, applications, recorded",
+        primary_in_history=(requiring_action(Call("a")), None, PRIMARY),
+        primary_on_the_stream=(requiring_action(Call("a"), at=1), None, PRIMARY),
+        subagent_in_history=(requiring_action(Call("a", thread=CHILD)), None, CHILD),
+        subagent_on_the_stream=(requiring_action(Call("a", thread=CHILD), at=1), None, CHILD),
+        applications_before_primary=(requiring_action(Call("a")), "c", "c"),
+        applications_before_subagent=(requiring_action(Call("a", thread=CHILD)), "c", "c"),
+        first_thread_event_and_not_the_latest=(
+            [*running(CHILD), (0, "emit_calls", Call("a")), (0, "require_action"), (0, "end_turn", CHILD)],
+            None,
+            PRIMARY,
+        ),
+        idle_when_the_stream_lost_the_start=(
+            [(1, "lose"), *requiring_action(Call("a", permission="ask"), at=1), *ALLOW_A],
+            None,
+            PRIMARY,
+        ),
+        primary_not_known_yet=([(1, "lose"), *requiring_action(Call("a", seconds=1), at=1)], None, None),
+    )
+    def test_conversation_id_is_the_applications_or_else_the_calls_thread(
+        self, spans: Spans, steps: list[Step], applications: str | None, recorded: str | None, span_name: str
     ) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-        respx_mock.post("/v1/sessions/sesn_1/events").mock(return_value=httpx2.Response(200, json={"data": []}))
+        run_session(steps, spans.option(conversation_id=applications))
 
-        async def echo(_input: dict[str, Any]) -> str:
-            return "ok"
+        assert attributes(spans.one(span_name)).get("gen_ai.conversation.id") == recorded
 
-        async def sends(**options: Any) -> list[ReadableSpan]:
-            """The spans of the requests that send the result of a tool call of the primary thread, and then of
-            one of the thread `sthr_1`. The client sends them; the events that the runner reads are stand-ins.
-            """
-            events = FakeAsyncEvents(
-                stream_events=[
-                    _tool_use("sevt_1", "echo", {}),
-                    _custom_tool_use("sevt_2", "get_weather", {}, session_thread_id="sthr_1"),
-                    _terminated(),
-                ]
-            )
-            client = AsyncAnthropic(base_url=base_url, api_key="key", open_telemetry=spans.option(**options))
-            monkeypatch.setattr(client.beta.sessions.events, "stream", events.stream)
-            monkeypatch.setattr(client.beta.sessions.events, "list", events.list)
-            spans.exporter.clear()
-            runner = SessionToolRunner(
-                client,
-                "sesn_1",
-                tools=cast(Any, [_FakeTool("echo", echo), _FakeTool("get_weather", echo)]),
-                max_idle=None,
-            )
-            assert [item.posted async for item in runner] == [True, True]
-            return spans.named("anthropic.sessions.events.send")
-
-        # The application set no conversation ID: the request has the thread ID, as the tool's span has. An
-        # event of the primary thread names no thread.
-        primary, in_thread = await sends()
-        assert "gen_ai.conversation.id" not in attributes(primary)
-        assert attributes(in_thread)["gen_ai.conversation.id"] == "sthr_1"
-        assert attributes(spans.one("anthropic.custom_tool_use get_weather"))["gen_ai.conversation.id"] == "sthr_1"
-
-        # The conversation ID that the application set comes before an event's thread.
-        for send in await sends(conversation_id="c"):
-            assert attributes(send)["gen_ai.conversation.id"] == "c"
-
-    @pytest.mark.respx(base_url=base_url)
-    @pytest.mark.parametrize("status_events_in", ["history", "live_stream"])
-    async def test_primary_threads_tool_has_the_thread_id_that_the_sessions_log_gives(
-        self, spans: Spans, respx_mock: MockRouter, status_events_in: str
+    @pytest.mark.parametrize("environment_key", [None, "env_key"], ids=["clients_credentials", "environment_key"])
+    def test_results_of_two_threads_are_each_sent_in_their_own_conversation(
+        self, spans: Spans, environment_key: str | None
     ) -> None:
-        # What the platform writes when a session first runs, before the first tool call of its primary thread.
-        log = [*PRIMARY_THREAD_RUNS, session_event("agent.custom_tool_use", "sevt_4", name="echo", input={"x": 1})]
-        history = log if status_events_in == "history" else []
-        live = [TERMINATED] if status_events_in == "history" else [*log, TERMINATED]
-        client = session_api(respx_mock, spans, history=history, live=live)
+        steps = [*running(CHILD), (0, "emit_calls", Call("a")), (1, "emit_calls", Call("b", thread=CHILD))]
 
-        runner = client.beta.sessions.events.tool_runner("sesn_1", tools=[beta_async_tool(echo)], max_idle=None)
-        assert [item.posted async for item in runner] == [True]
+        run_session(steps, spans.option(), environment_key=environment_key)
 
-        tool = spans.one("anthropic.custom_tool_use echo")
-        assert attributes(tool)["gen_ai.conversation.id"] == "sthr_primary"
-        assert attributes(spans.one("anthropic.sessions.events.send"))["gen_ai.conversation.id"] == "sthr_primary"
-        # The event names no thread, so neither does its span.
-        assert "anthropic.session.thread.id" not in attributes(tool)
-        assert attributes(tool)["anthropic.session.id"] == "sesn_1"
-        # Learning the thread costs no request: the runner reads the stream and the history, and sends the result.
-        requests: list[httpx2.Request] = [call.request for call in cast(Any, respx_mock.calls)]
-        assert [(request.method, request.url.path, request.url.query) for request in requests] == [
-            ("GET", "/v1/sessions/sesn_1/events/stream", b""),
-            ("GET", "/v1/sessions/sesn_1/events", b"limit=1000"),
-            ("POST", "/v1/sessions/sesn_1/events", b""),
-        ]
+        in_primary, in_child = spans.named("anthropic.sessions.events.send")
+        assert attributes(in_primary)["gen_ai.conversation.id"] == PRIMARY
+        assert attributes(in_child)["gen_ai.conversation.id"] == CHILD
 
-    @pytest.mark.respx(base_url=base_url)
-    async def test_later_thread_events_do_not_replace_the_primary_thread(
-        self, spans: Spans, respx_mock: MockRouter
+    @pytest.mark.parametrize("environment_key", [None, "env_key"], ids=["clients_credentials", "environment_key"])
+    @pytest.mark.parametrize("propagation", [True, False])
+    def test_request_that_sends_a_tools_result_follows_the_clients_other_options(
+        self, propagation: bool, environment_key: str | None, spans: Spans
     ) -> None:
-        child = {"session_thread_id": "sthr_child", "agent_name": "researcher"}
-        history = [
-            *PRIMARY_THREAD_RUNS,
-            session_event("session.thread_created", "sevt_4", **child),
-            session_event("session.thread_status_running", "sevt_5", **child),
-            session_event("agent.custom_tool_use", "sevt_6", name="echo", input={}, session_thread_id="sthr_child"),
-        ]
-        live = [
-            session_event("session.thread_status_idle", "sevt_7", stop_reason={"type": "end_turn"}, **child),
-            session_event("agent.custom_tool_use", "sevt_8", name="echo", input={}),
-            TERMINATED,
-        ]
-        client = session_api(respx_mock, spans, history=history, live=live)
+        option = spans.option(propagation=propagation)
 
-        runner = client.beta.sessions.events.tool_runner("sesn_1", tools=[beta_async_tool(echo)], max_idle=None)
-        assert [item.tool_use_id async for item in runner] == ["sevt_6", "sevt_8"]
+        session = run_session(requiring_action(Call("a", thread=CHILD)), option, environment_key=environment_key)
 
-        in_child, in_primary = spans.named("anthropic.custom_tool_use echo")
-        assert attributes(in_child)["gen_ai.conversation.id"] == "sthr_child"
-        assert attributes(in_child)["anthropic.session.thread.id"] == "sthr_child"
-        assert attributes(in_primary)["gen_ai.conversation.id"] == "sthr_primary"
-        assert "anthropic.session.thread.id" not in attributes(in_primary)
-        sends = spans.named("anthropic.sessions.events.send")
-        assert [attributes(send)["gen_ai.conversation.id"] for send in sends] == ["sthr_child", "sthr_primary"]
+        [*_, send] = session.requests
+        assert ("traceparent" in send.http.headers) == propagation
 
-    @pytest.mark.respx(base_url=base_url)
-    async def test_request_that_sends_a_tools_result_has_the_environment_keys_credentials_alone(
-        self, spans: Spans, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("thread", [PRIMARY, CHILD])
+    def test_request_that_sends_a_tools_result_has_the_environment_keys_credentials_alone(
+        self, spans: Spans, thread: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # A custom header goes before a client's own credentials, and each new client reads these again.
         monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Authorization: Bearer env-secret\nX-Api-Key: env-api-key")
         monkeypatch.setenv("ANTHROPIC_API_KEY", "env-account-key")
-        history = [
-            *PRIMARY_THREAD_RUNS,
-            session_event("agent.custom_tool_use", "sevt_4", name="echo", input={}),
-            session_event("agent.custom_tool_use", "sevt_5", name="echo", input={}, session_thread_id="sthr_child"),
-        ]
-        client = session_api(respx_mock, spans, history=history, live=[TERMINATED])
 
-        runner = client.beta.sessions.events.tool_runner(
-            "sesn_1", tools=[beta_async_tool(echo)], environment_key="env_key", max_idle=None
-        )
-        assert [item.posted async for item in runner] == [True, True]
+        session = run_session(requiring_action(Call("a", thread=thread)), spans.option(), environment_key="env_key")
 
-        sends = spans.named("anthropic.sessions.events.send")
-        assert [attributes(send)["gen_ai.conversation.id"] for send in sends] == ["sthr_primary", "sthr_child"]
-        requests: list[httpx2.Request] = [call.request for call in cast(Any, respx_mock.calls)]
-        assert [request.method for request in requests] == ["GET", "GET", "POST", "POST"]
-        for request in requests:
-            assert request.headers["authorization"] == "Bearer env_key"
-            assert "x-api-key" not in request.headers
+        assert set(session.headers("authorization")) == {"Bearer env_key"}
+        assert set(session.headers("x-api-key")) == {None}
 
-    @pytest.mark.parametrize("environment_key", [None, "env_key"], ids=["clients_credentials", "environment_key"])
-    @pytest.mark.respx(base_url=base_url)
-    async def test_client_that_sends_a_threads_results_has_the_clients_other_options(
-        self, environment_key: str | None, spans: Spans, respx_mock: MockRouter
-    ) -> None:
-        history = [
-            *PRIMARY_THREAD_RUNS,
-            session_event("agent.custom_tool_use", "sevt_4", name="echo", input={}, session_thread_id="sthr_child"),
-        ]
-        traces: OpenTelemetryTraces = {"content_mode": "content", "max_content_bytes": 4096}
-        client = session_api(respx_mock, spans, history=history, live=[TERMINATED], traces=traces)
+    @TRACING_FAILURES
+    def test_tracing_that_fails_leaves_the_runner_as_it_is(self, failure: str) -> None:
+        option: OpenTelemetryOptions = {**failing_tracing(failure), "traces": {"content_mode": "content"}}
 
-        runner = client.beta.sessions.events.tool_runner(
-            "sesn_1", tools=[beta_async_tool(echo)], environment_key=environment_key, max_idle=None
-        )
-        assert [item.posted async for item in runner] == [True]
+        session = run_session(requiring_action(Call("a")), option)
 
-        # The copy is given a whole option, which replaces the client's: the client's own with the thread's ID.
-        sender: AsyncAnthropic = cast(Any, runner)._events_by_conversation["sthr_child"]._client
-        assert sender is not client
-        assert sender.open_telemetry == {**client.open_telemetry, "conversation_id": "sthr_child"}
-        assert sender.open_telemetry.get("traces") == {"enabled": True, **traces}
-        # Its span goes to the client's tracer provider.
-        send = spans.one("anthropic.sessions.events.send")
-        assert attributes(send)["gen_ai.conversation.id"] == "sthr_child"
-
-    @pytest.mark.respx(base_url=base_url)
-    async def test_applications_conversation_id_comes_before_the_primary_thread(
-        self, spans: Spans, respx_mock: MockRouter
-    ) -> None:
-        history = [*PRIMARY_THREAD_RUNS, session_event("agent.custom_tool_use", "sevt_4", name="echo", input={})]
-        client = session_api(respx_mock, spans, history=history, live=[TERMINATED], conversation_id="c")
-
-        runner = client.beta.sessions.events.tool_runner("sesn_1", tools=[beta_async_tool(echo)], max_idle=None)
-        assert [item.posted async for item in runner] == [True]
-
-        assert attributes(spans.one("anthropic.custom_tool_use echo"))["gen_ai.conversation.id"] == "c"
-        assert attributes(spans.one("anthropic.sessions.events.send"))["gen_ai.conversation.id"] == "c"
-
-    @pytest.mark.respx(base_url=base_url)
-    async def test_live_stream_alone_does_not_tell_the_primary_thread(
-        self, spans: Spans, respx_mock: MockRouter
-    ) -> None:
-        # Without the history, the first thread event that the stream gives may be that of another thread.
-        live = [
-            session_event("session.thread_status_running", "sevt_5", session_thread_id="sthr_child", agent_name="a"),
-            session_event("agent.custom_tool_use", "sevt_6", name="echo", input={}),
-            TERMINATED,
-        ]
-        client = session_api(respx_mock, spans, history=None, live=live)
-
-        runner = client.beta.sessions.events.tool_runner("sesn_1", tools=[beta_async_tool(echo)], max_idle=None)
-        assert [item.posted async for item in runner] == [True]
-
-        assert "gen_ai.conversation.id" not in attributes(spans.one("anthropic.custom_tool_use echo"))
-        assert "gen_ai.conversation.id" not in attributes(spans.one("anthropic.sessions.events.send"))
-
-    async def test_tool_description(self, spans: Spans, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(session_runner_mod, "_scoped_client", lambda client, _key: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-
-        events = FakeAsyncEvents(
-            stream_events=[
-                _tool_use("sevt_1", "read", {"city": "SF"}),
-                _custom_tool_use("sevt_2", "get_weather", {"city": "SF"}),
-                _terminated(),
-            ]
-        )
-        client = _FakeClient(events)
-        cast(Any, client)._tracer = spans.provider.get_tracer("com.anthropic.sdk.python")
-        cast(Any, client)._otel = OpenTelemetryConfig(
-            resolve_open_telemetry({"traces": {"content_mode": "metadata_only"}}), provider_name="anthropic"
-        )
-
-        runner = SessionToolRunner(
-            cast(Any, client),
-            "sesn_1",
-            tools=[
-                beta_async_tool(async_get_weather, name="read", description="Reads the weather."),
-                beta_async_tool(async_get_weather, name="get_weather"),
-            ],
-            max_idle=None,
-        )
-        assert len([item async for item in runner]) == 2
-
-        # The description is metadata, so both spans have it without content mode.
-        agent_tool = spans.one("anthropic.tool_use read")
-        assert attributes(agent_tool)["gen_ai.tool.description"] == "Reads the weather."
-        assert "gen_ai.tool.call.arguments" not in attributes(agent_tool)
-        custom = spans.one("anthropic.custom_tool_use get_weather")
-        assert attributes(custom)["gen_ai.tool.description"] == "The weather in a city."
-        # The application set no conversation ID on this runner.
-        assert "gen_ai.conversation.id" not in attributes(custom)
-        assert attributes(custom)["anthropic.session.id"] == "sesn_1"
+        [call] = session.calls
+        assert (call.is_error, call.posted) == (False, True)
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
@@ -2593,7 +2365,7 @@ def test_thread_status_event_types_all_tell_the_primary_thread(events: Any) -> N
         tell_the_primary_thread
     ), (
         "A Session's event log can have a new type of `session.thread_status_*` event. "
-        "`SessionToolRunner._note_primary_thread` (src/anthropic/lib/tools/_beta_session_runner.py) takes the "
+        "`SessionView.apply` (src/anthropic/lib/tools/_beta_session_runner.py) takes the "
         "session's primary thread from the first such event of the log, and passes over a type that it does not "
         "know. Name the new type there. Then list it in this test."
     )

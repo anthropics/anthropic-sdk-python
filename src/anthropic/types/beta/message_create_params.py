@@ -16,6 +16,7 @@ from .beta_tool_union_param import BetaToolUnionParam
 from .beta_diagnostics_param import BetaDiagnosticsParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
 from .beta_message_thread_param import BetaMessageThreadParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
@@ -129,6 +130,23 @@ class MessageCreateParamsBase(TypedDict, total=False):
     details and options.
     """
 
+    billing_policy: Optional[BetaBillingPolicyParam]
+    """Declares which organization is billed for this request.
+
+    `{"type": "billing_policy", "bill_to": "user_profile"}` bills the customer
+    behind the user profile named in the `anthropic-user-profile-id` header, instead
+    of your organization. If that customer has not linked an Anthropic organization
+    to the profile, or has not allowed your organization to bill it, the request is
+    rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
+    (the default), to be billed as usual.
+
+    Message Batches does not currently support billing the customer behind a user
+    profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+    batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+    `invalid_request_error`, nobody is billed for it, and the batch's other requests
+    run as usual.
+    """
+
     cache_control: Optional[BetaCacheControlEphemeralParam]
     """
     Top-level cache control automatically applies a cache_control marker to the last
@@ -229,8 +247,8 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """
@@ -385,19 +403,30 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
 
 Container: TypeAlias = Union[BetaContainerParams, str]
+"""Container identifier for reuse across requests."""
 
 FallbackCreditToken: TypeAlias = Union[str, BetaFallbackCreditTokenParam]
+"""The `fallback_credit_token` from a prior refusal's `stop_details`.
 
+When a preceding request was refused and returned a `fallback_credit_token`,
+pass that code here on the retry to have the retry's cache-creation tokens
+for the prefix that was warm on the refused model billed at the cache-read
+rate. Must be redeemed by the same organization and workspace, with the same
+request body (optionally extended by one appended `assistant` message whose
+content is the partial text — with any trailing whitespace stripped from
+the final text block — and paired server-tool blocks streamed before the
+refusal; the appended-assistant form is not available for requests with
+`output_format` set or forced `tool_choice`), on an eligible fallback
+model, on the same platform,
+and within 5 minutes of the refusal; a mismatch is a 400. A token minted
+mid-server-tool-loop whose partial content was continuable may only be
+redeemed with the appended-assistant form — if an exact-body retry is
+rejected with a 400 saying the token must be redeemed by continuing the
+partial response, retry with the appended-assistant form instead.
 
-class ParseMessageCreateParamsBase(MessageCreateParamsBase, Generic[ResponseFormatT]):
-    output_format: type[ResponseFormatT]  # type: ignore[misc]
-
-
-class OutputFormat(TypedDict, total=False):
-    schema: Required[object]
-    """The JSON schema of the format"""
-
-    type: Required[Literal["json_schema"]]
+When the appended-assistant form is used on a model that otherwise disallows
+assistant-turn prefill, this token also authorizes that one prefill.
+"""
 
 
 class MessageCreateParamsNonStreaming(MessageCreateParamsBase, total=False):
@@ -429,3 +458,14 @@ class MessageCreateParamsStreaming(MessageCreateParamsBase):
 
 
 MessageCreateParams = Union[MessageCreateParamsNonStreaming, MessageCreateParamsStreaming]
+
+
+class ParseMessageCreateParamsBase(MessageCreateParamsBase, Generic[ResponseFormatT]):
+    output_format: type[ResponseFormatT]  # type: ignore[misc]
+
+
+class OutputFormat(TypedDict, total=False):
+    schema: Required[object]
+    """The JSON schema of the format"""
+
+    type: Required[Literal["json_schema"]]

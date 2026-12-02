@@ -138,6 +138,8 @@ class Versions(SyncAPIResource):
 
           BetaUnsupportedCharsetError:
 
+          SandboxEgressRestrictedError:
+
           BetaSkillNameTakenError:
 
           BetaRegistrationPendingError:
@@ -225,7 +227,8 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -319,7 +322,8 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
@@ -384,9 +388,9 @@ class Versions(SyncAPIResource):
     ) -> BinaryAPIResponse:
         """Download one version's `.zip` archive, exactly as stored.
 
-        Each download of a
-        Plugin from a member's personal plugin marketplace is recorded on the Compliance
-        API activity feed.
+        Downloads of Plugins
+        from members' personal plugin marketplaces can be recorded on the Compliance API
+        activity feed.
 
         The response body is the archive (`Content-Type: application/zip`), sent as an
         attachment whose filename is derived from the Plugin's name; name saved files
@@ -402,9 +406,12 @@ class Versions(SyncAPIResource):
         show, and a `read:org_audit` or `read:compliance_org_data` key created for all
         of your parent organization's linked organizations can do this in any
         organization under it that has access to this API, by passing `organization_id`.
-        Each such download records a `claude_plugin_archive_accessed` event on the
-        Compliance API activity feed, identifying the key, the plugin, the version, and
-        the member. Downloads of organization-owned plugins are not recorded.
+        The Compliance API activity feed can record such a download as a
+        `claude_plugin_archive_accessed` event, which identifies the key, the plugin,
+        the version, and the member. It does so only while activity events are captured
+        for the plugin's organization, and a record is not guaranteed even then. The
+        files are served whether or not the download is recorded. Downloads of
+        organization-owned plugins are not recorded.
 
         Every request must include the beta header
         `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
@@ -424,7 +431,8 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -441,6 +449,8 @@ class Versions(SyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
@@ -576,6 +586,8 @@ class AsyncVersions(AsyncAPIResource):
 
           BetaUnsupportedCharsetError:
 
+          SandboxEgressRestrictedError:
+
           BetaSkillNameTakenError:
 
           BetaRegistrationPendingError:
@@ -663,7 +675,8 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -757,7 +770,8 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
@@ -822,9 +836,9 @@ class AsyncVersions(AsyncAPIResource):
     ) -> AsyncBinaryAPIResponse:
         """Download one version's `.zip` archive, exactly as stored.
 
-        Each download of a
-        Plugin from a member's personal plugin marketplace is recorded on the Compliance
-        API activity feed.
+        Downloads of Plugins
+        from members' personal plugin marketplaces can be recorded on the Compliance API
+        activity feed.
 
         The response body is the archive (`Content-Type: application/zip`), sent as an
         attachment whose filename is derived from the Plugin's name; name saved files
@@ -840,9 +854,12 @@ class AsyncVersions(AsyncAPIResource):
         show, and a `read:org_audit` or `read:compliance_org_data` key created for all
         of your parent organization's linked organizations can do this in any
         organization under it that has access to this API, by passing `organization_id`.
-        Each such download records a `claude_plugin_archive_accessed` event on the
-        Compliance API activity feed, identifying the key, the plugin, the version, and
-        the member. Downloads of organization-owned plugins are not recorded.
+        The Compliance API activity feed can record such a download as a
+        `claude_plugin_archive_accessed` event, which identifies the key, the plugin,
+        the version, and the member. It does so only while activity events are captured
+        for the plugin's organization, and a record is not guaranteed even then. The
+        files are served whether or not the download is recorded. Downloads of
+        organization-owned plugins are not recorded.
 
         Every request must include the beta header
         `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
@@ -862,7 +879,8 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -879,6 +897,8 @@ class AsyncVersions(AsyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")

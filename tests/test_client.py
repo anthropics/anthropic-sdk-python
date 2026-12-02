@@ -5,6 +5,7 @@ import os
 import sys
 import copy
 import json
+import socket
 import asyncio
 import inspect
 import dataclasses
@@ -19,12 +20,12 @@ import pytest
 from respx import MockRouter
 from pydantic import ValidationError
 
-from anthropic import Anthropic, AsyncAnthropic, APIResponseValidationError
+from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
 from anthropic._types import Omit, Timeout, NotGiven, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions
 from anthropic._streaming import Stream, AsyncStream
-from anthropic._exceptions import APIStatusError, APITimeoutError, APIResponseValidationError
+from anthropic._exceptions import APIStatusError, APITimeoutError, APIConnectionError, APIResponseValidationError
 from anthropic._base_client import (
     DEFAULT_TIMEOUT,
     HTTPX_DEFAULT_TIMEOUT,
@@ -127,6 +128,43 @@ def test_make_status_error_sync_async_parity(status_code: int) -> None:
     assert type(sync_err) is type(async_err), (
         f"sync returned {type(sync_err).__name__}, async returned {type(async_err).__name__}"
     )
+
+
+@pytest.mark.parametrize("client_cls", [DefaultHttpxClient, DefaultAsyncHttpxClient])
+@pytest.mark.parametrize(
+    ("kwargs", "env", "expected_proxy_host"),
+    [
+        ({}, {"HTTPS_PROXY": "http://env.proxy"}, b"env.proxy"),
+        ({}, {"HTTPS_PROXY": "http://env.proxy", "NO_PROXY": "api.anthropic.com"}, None),
+        ({"trust_env": True}, {"HTTPS_PROXY": "http://env.proxy"}, b"env.proxy"),
+        ({"trust_env": False}, {"HTTPS_PROXY": "http://env.proxy"}, None),
+        ({"proxy": "http://arg.proxy"}, {}, b"arg.proxy"),
+        ({"proxy": "http://arg.proxy"}, {"HTTPS_PROXY": "http://env.proxy"}, b"arg.proxy"),
+        ({"proxy": "http://arg.proxy"}, {"ALL_PROXY": "http://env.proxy"}, b"arg.proxy"),
+        ({"proxy": "http://arg.proxy"}, {"NO_PROXY": "api.anthropic.com"}, b"arg.proxy"),
+        ({"proxy": "http://arg.proxy", "mounts": {"all://": None}}, {}, None),
+    ],
+    ids=str,
+)
+def test_default_client_proxy_arguments_beat_environment(
+    client_cls: type[httpx2.Client] | type[httpx2.AsyncClient],
+    kwargs: dict[str, Any],
+    env: dict[str, str],
+    expected_proxy_host: bytes | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    transport = client_cls(**kwargs)._transport_for_url(httpx2.URL("https://api.anthropic.com"))
+    assert isinstance(transport, (httpx2.HTTPTransport, httpx2.AsyncHTTPTransport))
+
+    proxy_url = getattr(transport._pool, "_proxy_url", None)
+    assert (None if proxy_url is None else proxy_url.host) == expected_proxy_host
+    assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, True) in (transport._pool._socket_options or ())
 
 
 class TestAnthropic:
@@ -962,6 +1000,23 @@ class TestAnthropic:
         )
         params = dict(request.url.params)
         assert params == {"foo": "2"}
+
+    def test_request_query_spaces(self, client: Anthropic) -> None:
+        request = client._build_request(
+            FinalRequestOptions(
+                method="get",
+                url="/foo",
+                **make_request_options(
+                    query={"foo": "a b+c"},
+                    extra_query={"bar": "d e"},
+                ),
+            ),
+        )
+        assert request.url.query == b"foo=a%20b%2Bc&bar=d%20e"
+
+        # a query in a URL that the caller wrote is sent as it is
+        request = client._build_request(FinalRequestOptions(method="get", url="/foo?bar=a+b"))
+        assert request.url.query == b"bar=a+b"
 
     def test_multipart_repeating_array(self, client: Anthropic) -> None:
         request = client._build_request(
@@ -2401,6 +2456,23 @@ class TestAsyncAnthropic:
         params = dict(request.url.params)
         assert params == {"foo": "2"}
 
+    def test_request_query_spaces(self, client: Anthropic) -> None:
+        request = client._build_request(
+            FinalRequestOptions(
+                method="get",
+                url="/foo",
+                **make_request_options(
+                    query={"foo": "a b+c"},
+                    extra_query={"bar": "d e"},
+                ),
+            ),
+        )
+        assert request.url.query == b"foo=a%20b%2Bc&bar=d%20e"
+
+        # a query in a URL that the caller wrote is sent as it is
+        request = client._build_request(FinalRequestOptions(method="get", url="/foo?bar=a+b"))
+        assert request.url.query == b"bar=a+b"
+
     def test_multipart_repeating_array(self, async_client: AsyncAnthropic) -> None:
         request = async_client._build_request(
             FinalRequestOptions.construct(
@@ -2983,6 +3055,21 @@ class TestAsyncAnthropic:
             http2=False,
             limits=httpx2.Limits(max_connections=100, max_keepalive_connections=20),
         )
+
+    async def test_aiohttp_refused_connection_is_not_a_timeout(self, async_client: AsyncAnthropic) -> None:
+        with socket.socket() as socket_that_never_listens:
+            socket_that_never_listens.bind(("127.0.0.1", 0))
+            port = socket_that_never_listens.getsockname()[1]
+
+            async with DefaultAioHttpClient() as http_client:
+                client = async_client.with_options(
+                    base_url=f"http://127.0.0.1:{port}", http_client=http_client, max_retries=0
+                )
+
+                with pytest.raises(APIConnectionError) as exc_info:
+                    await client.get("/foo", cast_to=httpx2.Response)
+
+        assert not isinstance(exc_info.value, APITimeoutError)
 
     @pytest.mark.respx(base_url=base_url)
     async def test_follow_redirects(self, respx_mock: MockRouter, async_client: AsyncAnthropic) -> None:

@@ -33,7 +33,7 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -96,7 +96,7 @@ class TestServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -161,7 +161,7 @@ class TestServiceAccounts:
             workspace_id="workspace_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
@@ -203,7 +203,7 @@ class TestServiceAccounts:
     def test_method_add(self, client: Anthropic) -> None:
         service_account = client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         )
@@ -213,9 +213,9 @@ class TestServiceAccounts:
     def test_method_add_with_all_params(self, client: Anthropic) -> None:
         service_account = client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -224,7 +224,7 @@ class TestServiceAccounts:
     def test_raw_response_add(self, client: Anthropic) -> None:
         response = client.beta.organization.workspaces.service_accounts.with_raw_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         )
@@ -238,7 +238,7 @@ class TestServiceAccounts:
     def test_streaming_response_add(self, client: Anthropic) -> None:
         with client.beta.organization.workspaces.service_accounts.with_streaming_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         ) as response:
@@ -255,7 +255,7 @@ class TestServiceAccounts:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `workspace_id` but received ''"):
             client.beta.organization.workspaces.service_accounts.with_raw_response.add(
                 workspace_id="",
-                service_account_id="service_account_id",
+                service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
                 workspace_role="workspace_admin",
             )
 
@@ -273,7 +273,7 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
@@ -340,7 +340,7 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -403,7 +403,7 @@ class TestAsyncServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -468,7 +468,7 @@ class TestAsyncServiceAccounts:
             workspace_id="workspace_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
@@ -510,7 +510,7 @@ class TestAsyncServiceAccounts:
     async def test_method_add(self, async_client: AsyncAnthropic) -> None:
         service_account = await async_client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         )
@@ -520,9 +520,9 @@ class TestAsyncServiceAccounts:
     async def test_method_add_with_all_params(self, async_client: AsyncAnthropic) -> None:
         service_account = await async_client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
@@ -531,7 +531,7 @@ class TestAsyncServiceAccounts:
     async def test_raw_response_add(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.workspaces.service_accounts.with_raw_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         )
@@ -545,7 +545,7 @@ class TestAsyncServiceAccounts:
     async def test_streaming_response_add(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.workspaces.service_accounts.with_streaming_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
             extra_query={"beta": "true"},
         ) as response:
@@ -562,7 +562,7 @@ class TestAsyncServiceAccounts:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `workspace_id` but received ''"):
             await async_client.beta.organization.workspaces.service_accounts.with_raw_response.add(
                 workspace_id="",
-                service_account_id="service_account_id",
+                service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
                 workspace_role="workspace_admin",
             )
 
@@ -580,7 +580,7 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
