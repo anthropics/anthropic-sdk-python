@@ -282,7 +282,8 @@ class WorkloadIdentityCredentials:
                 },
             )
         except httpx2.HTTPError as err:
-            raise WorkloadIdentityError(f"Failed to reach token endpoint {url}: {err}") from _strip_traceback(err)
+            shown = "(the URL is left out because it may hold a password)" if "@" in url else url
+            raise WorkloadIdentityError(f"Failed to reach token endpoint {shown}: {err}") from _strip_traceback(err)
 
         request_id = _request_id(resp)
 
