@@ -759,8 +759,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             headers.pop("Content-Type", None)
             kwargs.pop("data", None)
 
-        # TODO: report this error to httpx
-        request = self._client.build_request(  # pyright: ignore[reportUnknownMemberType]
+        request = self._client.build_request(
             headers=headers,
             timeout=self.timeout if isinstance(options.timeout, NotGiven) else options.timeout,
             method=options.method,
@@ -780,7 +779,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
     def _serialize_multipartform(self, data: Mapping[object, object]) -> dict[str, object]:
         items = self.qs.stringify_items(
-            # TODO: type ignore is required as stringify_items is well typed but we can't be
+            # the type ignore is required as `stringify_items` is well typed but we can't be
             # well typed without heavy validation.
             data,  # type: ignore
             array_format="brackets",

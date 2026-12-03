@@ -320,7 +320,6 @@ class TestAnthropic:
 
         with pytest.raises(
             ValueError,
-            # TODO: update
             match="`default_query` and `set_default_query` arguments are mutually exclusive",
         ):
             client.copy(set_default_query={}, default_query={"foo": "Bar"})
@@ -2064,7 +2063,6 @@ class TestAsyncAnthropic:
 
         with pytest.raises(
             ValueError,
-            # TODO: update
             match="`default_query` and `set_default_query` arguments are mutually exclusive",
         ):
             client.copy(set_default_query={}, default_query={"foo": "Bar"})

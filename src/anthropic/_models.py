@@ -585,7 +585,6 @@ def _construct_field(value: object, field: FieldInfo, key: str) -> object:
 
 def _get_extra_fields_type(cls: type[pydantic.BaseModel]) -> type | None:
     if PYDANTIC_V1:
-        # TODO
         return None
 
     schema = _get_own_core_schema(cls)
@@ -1003,7 +1002,7 @@ if not PYDANTIC_V1:
     def _validate_non_model_type(*, type_: type[_T], value: object) -> _T:
         return TypeAdapter(type_).validate_python(value)
 
-elif not TYPE_CHECKING:  # TODO: condition is weird
+elif not TYPE_CHECKING:
     from pydantic.typing import display_as_type
 
     class RootModel(GenericModel, Generic[_T]):
