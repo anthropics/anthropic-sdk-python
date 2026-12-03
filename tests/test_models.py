@@ -901,6 +901,24 @@ def test_discriminated_unions_pep604_uses_cache() -> None:
     assert DISCRIMINATOR_CACHE.get(CacheKey) is discriminator
 
 
+def test_plain_union_ignores_discriminator_of_equal_union() -> None:
+    class A(BaseModel):
+        type: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    value = {"type": "b", "data": "foo"}
+    construct_type(value=value, type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]))
+
+    m = construct_type(value=value, type_=cast(Any, Union[A, B]))
+    assert isinstance(m, A)
+
+
 def test_pep604_union_field_invalid_data() -> None:
     class A(BaseModel):
         kind: Literal["a"]

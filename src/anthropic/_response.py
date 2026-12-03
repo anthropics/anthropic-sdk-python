@@ -141,6 +141,8 @@ class BaseAPIResponse(Generic[R]):
         if is_type_alias_type(cast_to):
             cast_to = cast_to.__value__  # type: ignore[unreachable]
 
+        annotated_cast_to = cast_to
+
         # unwrap `Annotated[T, ...]` -> `T`
         if cast_to and is_annotated_type(cast_to):
             cast_to = extract_type_arg(cast_to, 0)
@@ -204,7 +206,7 @@ class BaseAPIResponse(Generic[R]):
             return cast(
                 R,
                 stream_cls(
-                    cast_to=cast_to,
+                    cast_to=annotated_cast_to,
                     response=self.http_response,
                     client=cast(Any, self._client),
                     options=self._options,
@@ -277,7 +279,7 @@ class BaseAPIResponse(Generic[R]):
                 else:
                     return self._client._process_response_data(
                         data=data,
-                        cast_to=cast_to,  # type: ignore
+                        cast_to=annotated_cast_to,  # type: ignore
                         response=response,
                     )
 
@@ -297,7 +299,7 @@ class BaseAPIResponse(Generic[R]):
 
         return self._client._process_response_data(
             data=data,
-            cast_to=cast_to,  # type: ignore
+            cast_to=annotated_cast_to,  # type: ignore
             response=response,
         )
 

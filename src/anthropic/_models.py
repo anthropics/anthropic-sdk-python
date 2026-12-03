@@ -869,11 +869,6 @@ class DiscriminatorDetails:
 
 
 def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any, ...]) -> DiscriminatorDetails | None:
-    key = _discriminator_cache_key(union)
-    cached = DISCRIMINATOR_CACHE.get(key)
-    if cached is not None:
-        return cached
-
     discriminator_field_name: str | None = None
 
     for annotation in meta_annotations:
@@ -883,6 +878,11 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
 
     if not discriminator_field_name:
         return None
+
+    key = _discriminator_cache_key(union)
+    cached = DISCRIMINATOR_CACHE.get(key)
+    if cached is not None:
+        return cached
 
     mapping: dict[str, type] = {}
     discriminator_alias: str | None = None
