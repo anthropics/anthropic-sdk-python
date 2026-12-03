@@ -1002,7 +1002,7 @@ async def test_client_beta_headers_are_lifted(
                 max_tokens=16, messages=[{"role": "user", "content": "Hello"}], model="test-model"
             )
 
-    [call] = route.calls
+    [call] = cast("list[MockRequestCall]", route.calls)
     expected = None if source == "unset" else ["first-beta", "second-beta"]
     assert json.loads(call.request.content).get("anthropic_beta") == expected
     assert call.request.headers.get("anthropic-beta") == (None if source == "unset" else "first-beta,second-beta")
@@ -1055,7 +1055,7 @@ async def test_client_beta_header_precedence(
                 extra_body=body,
             )
 
-    [call] = route.calls
+    [call] = cast("list[MockRequestCall]", route.calls)
     assert json.loads(call.request.content).get("anthropic_beta") == expected
     assert call.request.headers.get("anthropic-beta") == expected_header
 
@@ -1085,7 +1085,7 @@ async def test_betas_parameter_overrides_client_beta_header(sync: bool, respx_mo
                 betas=["request-beta"],
             )
 
-    [call] = route.calls
+    [call] = cast("list[MockRequestCall]", route.calls)
     assert json.loads(call.request.content)["anthropic_beta"] == ["request-beta"]
     assert call.request.headers.get_list("anthropic-beta") == ["request-beta"]
 
