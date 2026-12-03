@@ -9,7 +9,7 @@ import httpx2
 from .._env import with_environment_headers
 from ._auth import load_auth, refresh_auth
 from ._beta import Beta, AsyncBeta
-from ..._types import Omit, NotGiven, OpenTelemetryClientOption, not_given
+from ..._types import Omit, Headers, NotGiven, OpenTelemetryClientOption, not_given
 from ..._utils import is_dict, asyncify, is_given, path_template, get_async_library
 from ..._client import _keep_client_header_params
 from ..._compat import model_copy, typed_cached_property
@@ -24,6 +24,7 @@ from ..._base_client import (
     BaseClient,
     SyncAPIClient,
     AsyncAPIClient,
+    build_headers,
 )
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
@@ -33,6 +34,12 @@ if TYPE_CHECKING:
 
 _HttpxClientT = TypeVar("_HttpxClientT", bound=Union[httpx2.Client, httpx2.AsyncClient])
 _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStream[Any]])
+
+# Vertex rejects `"2023-06-01"` in the body `anthropic_version` field and treats it as a
+# version mismatch against the default `"2026-10-21"` when forwarded via `anthropic-version`.
+_HEADER_TO_BODY_VERSION = {
+    "2023-06-01": "vertex-2023-10-16",
+}
 
 
 class BaseVertexClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
@@ -133,7 +140,9 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _prepare_options(options, project_id=self.project_id, region=self.region)
+        return _prepare_options(
+            options, project_id=self.project_id, region=self.region, custom_headers=self._custom_headers
+        )
 
     @override
     def _prepare_request(self, request: httpx2.Request) -> None:
@@ -299,7 +308,9 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _prepare_options(options, project_id=self.project_id, region=self.region)
+        return _prepare_options(
+            options, project_id=self.project_id, region=self.region, custom_headers=self._custom_headers
+        )
 
     @override
     async def _prepare_request(self, request: httpx2.Request) -> None:
@@ -384,11 +395,22 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         return self.copy(middleware=[*self._middleware, *middleware])
 
 
-def _prepare_options(input_options: FinalRequestOptions, *, project_id: str | None, region: str) -> FinalRequestOptions:
+def _prepare_options(
+    input_options: FinalRequestOptions,
+    *,
+    project_id: str | None,
+    region: str,
+    custom_headers: Mapping[str, str] = {},
+) -> FinalRequestOptions:
     options = model_copy(_keep_client_header_params(input_options), deep=True)
 
     if is_dict(options.json_data):
-        options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
+        headers: Headers = options.headers if is_given(options.headers) else {}
+        header_version = build_headers(custom_headers, headers)[0].get("anthropic-version")
+        default_version = (
+            _HEADER_TO_BODY_VERSION.get(header_version, header_version) if header_version else ANTHROPIC_API_VERSION
+        )
+        options.json_data.setdefault("anthropic_version", default_version)
 
     if options.url in {"/v1/messages", "/v1/messages?beta=true"} and options.method == "post":
         if project_id is None:
