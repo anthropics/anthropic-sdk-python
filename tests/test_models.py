@@ -20,6 +20,7 @@ from anthropic._models import (
     DISCRIMINATOR_CACHE,
     _PYDANTIC_LOCKS_MODEL_REBUILD,
     BaseModel,
+    Sensitive,
     EagerIterable,
     UnionDiscriminator,
     validate_type,
@@ -214,6 +215,31 @@ def test_repr_nested_model() -> None:
     model = Parent(name="Robert", child=Child(name="Foo", age=5))
     assert str(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
     assert repr(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
+
+
+@pytest.mark.parametrize("validate", [True, False], ids=["validated", "constructed"])
+def test_repr_redacts_sensitive_fields(validate: bool) -> None:
+    class Child(BaseModel):
+        token: Annotated[Optional[str], Sensitive()] = None
+
+    class Parent(BaseModel):
+        secret: Annotated[str, Sensitive()] = Field(alias="theSecret")
+        name: str
+        children: List[Child] = Field(alias="theChildren")
+
+    def build(data: Dict[str, Any]) -> Parent:
+        return parse_obj(Parent, data) if validate else Parent.construct(**data)
+
+    data = {"theSecret": "FAKE", "name": "Robert", "theChildren": [{"token": "FAKE"}, {}], "extra": 1}
+    printed = "Parent(secret=REDACTED, name='Robert', children=[Child(token=REDACTED), Child(token=REDACTED)], extra=1)"
+
+    model = build(data)
+    assert repr(model) == printed
+    assert str(model) == printed
+    assert model.secret == "FAKE"
+    assert model.to_dict() == data
+    assert model == build(data)
+    assert model != build({**data, "theSecret": "FAKE_rotated"})
 
 
 def test_optional_list() -> None:

@@ -1,7 +1,7 @@
 from typing import Dict, Optional
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ...._models import BaseModel
+from ...._models import BaseModel, Sensitive
 from .beta_session_work_data import BetaSessionWorkData
 
 __all__ = ["BetaSelfHostedWork"]
@@ -39,7 +39,7 @@ class BetaSelfHostedWork(BaseModel):
     metadata: Dict[str, str]
     """User-provided metadata key-value pairs associated with this work item"""
 
-    secret: Optional[str] = None
+    secret: Annotated[Optional[str], Sensitive()] = None
     """Credential payload used by the environment worker to execute this work item.
 
     May be populated when polling for work; null on all other retrieval paths.

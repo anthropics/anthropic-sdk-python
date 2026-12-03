@@ -290,6 +290,11 @@ class BaseModel(pydantic.BaseModel):
         # mypy complains about an invalid self arg
         return f"{self.__repr_name__()}({self.__repr_str__(', ')})"  # type: ignore[misc]
 
+    @override
+    def __repr_args__(self) -> list[tuple[str | None, Any]]:
+        sensitive = sensitive_fields(type(self))
+        return [(name, REDACTED if name in sensitive else value) for name, value in super().__repr_args__()]
+
     # Override the 'construct' method in a way that supports recursive parsing without validation.
     # Based on https://github.com/samuelcolvin/pydantic/issues/1168#issuecomment-817742836.
     @classmethod
@@ -497,6 +502,38 @@ class BaseModel(pydantic.BaseModel):
                 exclude_defaults=exclude_defaults,
                 exclude_none=exclude_none,
             )
+
+
+class Sensitive:
+    """Annotated metadata for a field that holds a secret, e.g.
+
+    ```py
+    class Webhook(BaseModel):
+        signing_secret: Annotated[str, Sensitive()]
+    ```
+
+    Printing a `Webhook` shows `signing_secret=REDACTED`, and `webhook.signing_secret` still returns the value.
+    """
+
+
+class Redacted:
+    @override
+    def __repr__(self) -> str:
+        return "REDACTED"
+
+
+REDACTED = Redacted()
+
+
+@lru_cache(maxsize=8096)
+def sensitive_fields(model: type[pydantic.BaseModel]) -> set[str]:
+    sensitive: set[str] = set()
+    for name, field in get_model_fields(model).items():
+        # pydantic v1 keeps the metadata only in the whole annotation
+        metadata = get_args(cast(type, field.annotation))[1:] if PYDANTIC_V1 else field.metadata
+        if any(isinstance(item, Sensitive) for item in metadata):
+            sensitive.add(name)
+    return sensitive
 
 
 class _EagerIterable(list[_T], Generic[_T]):
