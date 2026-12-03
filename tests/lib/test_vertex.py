@@ -18,6 +18,7 @@ from anthropic import (
     InternalServerError,
     AsyncAnthropicVertex,
     PreconditionFailedError,
+    omit,
     beta_tool,
     beta_async_tool,
 )
@@ -220,6 +221,67 @@ class TestAnthropicVertex:
 
         request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
         assert json.loads(request.content)["anthropic_version"] == "vertex-2023-10-16"
+
+    @pytest.mark.respx()
+    def test_anthropic_version_header_sets_compatible_body_version(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        respx_mock.post(TOOL_RUNNER_URL).mock(return_value=_vertex_message([], "end_turn"))
+
+        self.client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_headers={"anthropic-version": "2023-06-01"},
+        )
+        from_default_headers = AnthropicVertex(
+            region="region",
+            project_id="project",
+            access_token="my-access-token",
+            default_headers={"Anthropic-Version": "2023-06-01"},
+        )
+        from_default_headers.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+        )
+        from_default_headers.with_options(default_headers={"anthropic-version": "2026-10-21"}).messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+        )
+        from_default_headers.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_headers={"Anthropic-Version": omit},
+        )
+        from_default_headers.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_body={"anthropic_version": "2026-10-21"},
+        )
+
+        monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Anthropic-Version: 2023-06-01")
+        from_env = AnthropicVertex(region="region", project_id="project", access_token="my-access-token")
+        from_env.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert [json.loads(c.request.content)["anthropic_version"] for c in calls] == [
+            "vertex-2023-10-16",
+            "vertex-2023-10-16",
+            "2026-10-21",
+            ANTHROPIC_API_VERSION,
+            "2026-10-21",
+            "vertex-2023-10-16",
+        ]
+        assert calls[0].request.headers["anthropic-version"] == "2023-06-01"
+        assert "anthropic-version" not in calls[3].request.headers
 
     @pytest.mark.respx()
     def test_user_profile_id_is_sent_in_the_header(self, respx_mock: MockRouter) -> None:
@@ -739,6 +801,45 @@ class TestAsyncAnthropicVertex:
 
         request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
         assert json.loads(request.content)["anthropic_version"] == "vertex-2023-10-16"
+
+    @pytest.mark.respx()
+    @pytest.mark.asyncio()
+    async def test_anthropic_version_header_sets_compatible_body_version(self, respx_mock: MockRouter) -> None:
+        respx_mock.post(TOOL_RUNNER_URL).mock(return_value=_vertex_message([], "end_turn"))
+
+        await self.client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_headers={"anthropic-version": "2023-06-01"},
+        )
+        client_with_header = self.client.with_options(default_headers={"Anthropic-Version": "2023-06-01"})
+        await client_with_header.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+        )
+        await client_with_header.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_headers={"anthropic-version": "2027-01-01"},
+        )
+        await client_with_header.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-haiku-4-5@20251001",
+            extra_headers={"anthropic-version": omit},
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert [json.loads(c.request.content)["anthropic_version"] for c in calls] == [
+            "vertex-2023-10-16",
+            "vertex-2023-10-16",
+            "2027-01-01",
+            ANTHROPIC_API_VERSION,
+        ]
+        assert "anthropic-version" not in calls[3].request.headers
 
     @pytest.mark.respx()
     @pytest.mark.asyncio()
