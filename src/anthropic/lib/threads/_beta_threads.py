@@ -69,9 +69,10 @@ class BaseMessageThread(Generic[ClientT, RunnableToolT, ResponseFormatT]):
 
     @classmethod
     def _for_tool_runner(cls, client: ClientT, params: ParseMessageCreateParamsBase[ResponseFormatT]) -> Self:
-        """The thread of a tool runner that is made from the params of its requests. It sends no `thread` field on a
-        client without message threads or when `params` have `thread` as `False`, and it stops sending one when the
-        server cannot thread a request."""
+        """The thread of a tool runner that is made from the params of its requests. It sends the full history
+        every turn and no `thread` field: a runner that threaded by default would drop the conversation on any
+        server that answers a `continue` without holding the thread, and no reply says whether it did.
+        `client.beta.messages.thread(...)` is the way to run a tool loop threaded."""
         thread: object = params.get("thread")
         reject_thread_param(thread)
         return cls._from_state(
@@ -79,7 +80,7 @@ class BaseMessageThread(Generic[ClientT, RunnableToolT, ResponseFormatT]):
             ThreadState(
                 params=params,
                 options={},
-                threading=thread is not False and client._supports_message_threads,
+                threading=False,
                 unsupported_request_behavior="continue_unthreaded",
             ),
         )

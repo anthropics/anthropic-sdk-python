@@ -943,14 +943,14 @@ class TestAsyncMessageThread:
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     async def test_runner_given_no_betas_sends_the_threads_beta_and_no_other(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"))
-        runner = make_async_runner()
+        thread = make_async_thread(tools=[beta_async_tool(async_get_weather, name="get_weather")])
 
-        await runner.until_done()
+        await thread.tool_runner().until_done()
 
         assert request_betas(respx_mock) == [[THREADS_BETA]]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
-    async def test_runner_threads_by_default(self, respx_mock: MockRouter) -> None:
+    async def test_runner_sends_the_full_history_by_default(self, respx_mock: MockRouter) -> None:
         queue_responses(
             respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b", "Sunny.")
         )
@@ -959,16 +959,20 @@ class TestAsyncMessageThread:
         final = await runner.until_done()
 
         continued = request_bodies(respx_mock)[1]
-        assert request_threads(respx_mock) == [CREATE, continue_from("msg_a")]
-        assert continued["messages"] == [tool_result("toolu_a")]
-        assert request_helper_tags(respx_mock) == [["BetaToolRunner, message-thread"]] * 2
+        assert request_threads(respx_mock) == [None, None]
+        assert continued["messages"] == [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
+        assert request_helper_tags(respx_mock) == [["BetaToolRunner"]] * 2
         assert final.id == "msg_b"
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     async def test_runner_adds_and_removes_tools_on_the_thread(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, *tool_change_replies())
         added = beta_async_tool(async_lookup, name="lookup")
-        runner = make_async_runner(betas=[INLINE_TOOLS_BETA])
+        thread = make_async_thread(
+            tools=[beta_async_tool(async_get_weather, name="get_weather")], betas=[INLINE_TOOLS_BETA]
+        )
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         await anext(runner)
         runner.add_tools(added)
@@ -996,7 +1000,7 @@ class TestAsyncMessageThread:
         assert request_helper_tags(respx_mock) == [["BetaToolRunner"]]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
-    @pytest.mark.parametrize("thread", [None, False], ids=["threaded", "thread_false"])
+    @pytest.mark.parametrize("thread", [None, False], ids=["default", "thread_false"])
     async def test_runner_replies_have_the_request_and_workspace_ids_of_their_responses(
         self, respx_mock: MockRouter, thread: bool | None
     ) -> None:
@@ -1022,7 +1026,7 @@ class TestAsyncMessageThread:
             runner.set_messages_params(lambda params: {**params, "thread": thread})
         await runner.until_done()
 
-        assert request_threads(respx_mock) == [CREATE]
+        assert request_threads(respx_mock) == [None]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     async def test_runner_over_an_existing_thread_continues_it(self, respx_mock: MockRouter) -> None:
@@ -1172,7 +1176,12 @@ class TestAsyncMessageThread:
             respond("msg_e", tool_use_id="toolu_e"),
             respond("msg_f", "Sunny."),
         )
-        runner = make_async_runner(stream=stream)
+        thread = make_async_thread(
+            tools=[beta_async_tool(async_get_weather, name="get_weather")],
+            unsupported_request_behavior="continue_unthreaded",
+        )
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner(stream=stream)
 
         final = await runner.until_done()
 
@@ -1208,7 +1217,11 @@ class TestAsyncMessageThread:
             respond("msg_b", tool_use_id="toolu_b"),
             respond("msg_c", "Sunny."),
         )
-        runner = make_async_runner(stream=stream, fallbacks=FALLBACKS, betas=[FALLBACK_BETA])
+        thread = make_async_thread(
+            tools=[beta_async_tool(async_get_weather, name="get_weather")], fallbacks=FALLBACKS, betas=[FALLBACK_BETA]
+        )
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner(stream=stream)
 
         final = await runner.until_done()
 
@@ -1343,7 +1356,7 @@ class TestAsyncMessageThread:
 
         requests = request_bodies(respx_mock)
         assert len(requests) == 2
-        assert_sends_conversation(requests[1], mode, body.conversation)
+        assert_sends_conversation(requests[1], body.conversation)
         assert len(locations) == body.tool_runs
         assert final.id == "msg_b"
 
@@ -1362,7 +1375,7 @@ class TestAsyncMessageThread:
         await runner.until_done()
 
         assert_sends_conversation(
-            request_bodies(respx_mock)[1], mode, [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
+            request_bodies(respx_mock)[1], [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
         )
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
@@ -1385,7 +1398,6 @@ class TestAsyncMessageThread:
         runner = make_async_runner(tools=[beta_async_tool(get_weather)], **mode)
         added = beta_async_tool(async_lookup, name="lookup").to_dict()
 
-        # With default settings the definitions sent can change only before the first request.
         runner.set_messages_params(lambda params: {**params, "tools": [added]})
         with pytest.warns(UserWarning, match="not found in tool runner"):
             await runner.until_done()
@@ -1447,14 +1459,14 @@ class TestAsyncMessageThread:
         first, second = request_bodies(respx_mock)
         turn = [tool_use("toolu_a"), tool_result("toolu_a")]
         assert first["messages"] == [WEATHER_QUESTION, user("Be concise.")]
-        assert second.get("thread") == (None if mode else continue_from("msg_a"))
-        assert second["messages"] == ([*first["messages"], *turn] if mode else turn[1:])
+        assert second.get("thread") is None
+        assert second["messages"] == [*first["messages"], *turn]
         assert locations == ["San Francisco"]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     @NEW_SYSTEM_WITH_ANOTHER_HISTORY
     @RUNNER_MODES
-    async def test_runner_takes_a_new_system_with_another_history_only_when_it_sends_the_whole_history(
+    async def test_runner_takes_a_new_system_with_another_history(
         self, respx_mock: MockRouter, mode: dict[str, Any], change: Callable[[Any], None]
     ) -> None:
         queue_responses(respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b"))
@@ -1468,10 +1480,9 @@ class TestAsyncMessageThread:
 
         await anext(runner)
         change(runner)
-        with nullcontext() if mode else pytest.raises(AnthropicError, match="Cannot change `system`"):
-            await runner.until_done()
+        await runner.until_done()
 
-        sent = ["Be brief.", "Be very brief."] if mode else ["Be brief."]
+        sent = ["Be brief.", "Be very brief."]
         assert [body["system"] for body in request_bodies(respx_mock)] == sent
         assert len(locations) == len(sent) - 1
 
@@ -1496,7 +1507,7 @@ class TestAsyncMessageThread:
 
         assert seen == [tool.to_dict()]
         assert_sends_conversation(
-            request_bodies(respx_mock)[1], mode, [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
+            request_bodies(respx_mock)[1], [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
         )
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
@@ -1644,7 +1655,7 @@ class TestAsyncMessageThread:
         await runner.until_done()
 
         resumed = request_bodies(respx_mock)[1]
-        assert resumed.get("thread") == (None if mode else CREATE)
+        assert resumed.get("thread") is None
         assert resumed["messages"] == [WEATHER_QUESTION, user("Never mind.")]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
@@ -1656,7 +1667,9 @@ class TestAsyncMessageThread:
             locations.append(location)
             return "Sunny"
 
-        runner = make_async_runner(system="Be brief.", tools=[beta_async_tool(record_location, name="get_weather")])
+        thread = make_async_thread(system="Be brief.", tools=[beta_async_tool(record_location, name="get_weather")])
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         await anext(runner)
         runner.set_messages_params(lambda params: {**params, "system": "Be very brief."})
@@ -1677,7 +1690,13 @@ class TestAsyncMessageThread:
             compaction_response("msg_b"),
             message_response("msg_c", "Sunny."),
         )
-        runner = make_async_runner(betas=["compact-2026-09-04"])
+        thread = make_async_thread(
+            tools=[beta_async_tool(async_get_weather, name="get_weather")],
+            betas=["compact-2026-09-04"],
+            unsupported_request_behavior="continue_unthreaded",
+        )
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         await anext(runner)
         runner.compact_before_next_turn()
@@ -1685,6 +1704,22 @@ class TestAsyncMessageThread:
 
         assert request_threads(respx_mock) == [CREATE, CREATE, None, None]
         assert request_bodies(respx_mock)[3]["messages"] == [COMPACTED]
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    @ASYNC_RESPONSE_KINDS
+    async def test_runner_sends_the_full_history_after_a_tool_call_by_default(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(respx_mock, respond("msg_a", tool_use_id="toolu_a"), respond("msg_b", "Sunny."))
+
+        await make_async_runner(stream=stream).until_done()
+
+        created, continued = request_bodies(respx_mock)
+        assert (created.get("thread"), created["messages"]) == (None, [WEATHER_QUESTION])
+        assert (continued.get("thread"), continued["messages"]) == (
+            None,
+            [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")],
+        )
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     async def test_runner_keeps_a_message_appended_to_the_thread_while_it_compacts(

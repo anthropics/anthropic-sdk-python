@@ -3355,9 +3355,9 @@ def _assert_reply_params_are_left_off_the_compaction_request_only(
     assert after["tool_choice"] == tool_choice
     assert after["output_config"]["effort"] == "low"
     assert after["output_config"]["format"]["type"] == "json_schema"
-    # Every request on a message thread carries the threads beta.
+    # A runner that is not built from an explicit thread sends no threads beta.
     assert [call.request.headers.get("anthropic-beta") for call in cast("List[Any]", respx_mock.calls)] == [
-        "compact-2026-09-04,message-threads-2026-08-12"
+        "compact-2026-09-04"
     ] * 2
 
 
@@ -3606,7 +3606,7 @@ def _weather_then_browser_replies(stream: bool) -> List[httpx2.Response]:
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
-@pytest.mark.parametrize("threading", ["message_thread", "thread_false", "client_without_message_threads"])
+@pytest.mark.parametrize("threading", ["default", "thread_false", "client_without_message_threads"])
 @pytest.mark.parametrize(
     ("stream", "streaming_options"),
     [(False, {}), (True, {}), (True, {"run_tools_eagerly": True})],
@@ -3682,11 +3682,9 @@ async def test_a_runner_made_from_params_sends_the_requests_of_tool_runner(
     )
 
     assert from_params == from_tool_runner
-    assert [body.get("thread", {}).get("type") for _, _, body in from_params] == (
-        ["create", "continue", "continue"] if threading == "message_thread" else [None] * 3
-    )
+    assert [body.get("thread", {}).get("type") for _, _, body in from_params] == [None] * 3
     assert [headers["x-stainless-helper"] for _, headers, _ in from_params] == [
-        {"BetaToolRunner", "browser-toolset", *(["message-thread"] if threading == "message_thread" else [])}
+        {"BetaToolRunner", "browser-toolset"}
     ] * 3
 
 
@@ -3714,12 +3712,24 @@ async def test_a_runner_made_from_params_sends_their_tool_definitions_and_runs_i
     first, second = _sent_request_bodies(respx_mock)
     assert first["tools"] == [definition]
     assert second["messages"] == [
+        {"role": "user", "content": "What is the weather in SF?"},
+        {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_weather",
+                    "name": "get_weather",
+                    "input": {"location": "SF", "units": "f"},
+                }
+            ],
+        },
         {
             "role": "user",
             "content": [
                 {"type": "tool_result", "tool_use_id": "toolu_weather", "content": json.dumps(_get_weather("SF", "f"))}
             ],
-        }
+        },
     ]
 
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 import json
 from typing import Any, Callable
-from contextlib import nullcontext
 
 import httpx2
 import pytest
@@ -45,6 +44,7 @@ from .helpers import (
     id_headers,
     get_weather,
     make_runner,
+    make_thread,
     tool_result,
     response_ids,
     continue_from,
@@ -68,7 +68,7 @@ pytestmark = pytest.mark.respx(base_url=base_url)
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
 class TestToolRunnerThreading:
-    def test_runner_threads_by_default(self, respx_mock: MockRouter) -> None:
+    def test_runner_sends_the_full_history_by_default(self, respx_mock: MockRouter) -> None:
         queue_responses(
             respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b", "Sunny.")
         )
@@ -77,17 +77,22 @@ class TestToolRunnerThreading:
         final = runner.until_done()
 
         created, continued = request_bodies(respx_mock)
-        assert (created["thread"], created["messages"]) == (CREATE, [WEATHER_QUESTION])
-        assert (continued["thread"], continued["messages"]) == (continue_from("msg_a"), [tool_result("toolu_a")])
-        assert "tools" not in continued
-        assert request_betas(respx_mock) == [[THREADS_BETA]] * 2
-        assert request_helper_tags(respx_mock) == [["BetaToolRunner, message-thread"]] * 2
+        assert (created.get("thread"), created["messages"]) == (None, [WEATHER_QUESTION])
+        assert (continued.get("thread"), continued["messages"]) == (
+            None,
+            [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")],
+        )
+        assert "tools" in continued
+        assert request_betas(respx_mock) == [[], []]
+        assert request_helper_tags(respx_mock) == [["BetaToolRunner"]] * 2
         assert final.id == "msg_b"
 
     def test_runner_adds_and_removes_tools_on_the_thread(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, *tool_change_replies())
         added = beta_tool(lookup)
-        runner = make_runner(betas=[INLINE_TOOLS_BETA])
+        thread = make_thread(tools=[beta_tool(get_weather)], betas=[INLINE_TOOLS_BETA])
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         next(runner)
         runner.add_tools(added)
@@ -111,8 +116,10 @@ class TestToolRunnerThreading:
         queue_responses(
             respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b", "Sunny.")
         )
+        thread = make_thread(tools=[beta_tool(get_weather)], extra_headers={"anthropic-beta": CONTEXT_MANAGEMENT_BETA})
+        thread.append(WEATHER_QUESTION)
 
-        make_runner(extra_headers={"anthropic-beta": CONTEXT_MANAGEMENT_BETA}).until_done()
+        thread.tool_runner().until_done()
 
         assert request_threads(respx_mock) == [CREATE, continue_from("msg_a")]
         assert request_betas(respx_mock) == [[CONTEXT_MANAGEMENT_BETA, THREADS_BETA]] * 2
@@ -122,7 +129,9 @@ class TestToolRunnerThreading:
         self, respx_mock: MockRouter, respond: Any, stream: bool
     ) -> None:
         queue_responses(respx_mock, respond("msg_a", "Searching", stop_reason="pause_turn"), respond("msg_b"))
-        runner = make_runner(stream=stream)
+        thread = make_thread(tools=[beta_tool(get_weather)])
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner(stream=stream)
 
         final = runner.until_done()
 
@@ -137,9 +146,10 @@ class TestToolRunnerThreading:
             message_response("msg_a", tool_use_id="toolu_a"),
             message_response("msg_b", json.dumps({"forecast": "Sunny"})),
         )
-        runner = make_runner(output_format=Forecast, betas=[STRUCTURED_OUTPUTS_BETA])
+        thread = make_thread(tools=[beta_tool(get_weather)], output_format=Forecast, betas=[STRUCTURED_OUTPUTS_BETA])
+        thread.append(WEATHER_QUESTION)
 
-        final = runner.until_done()
+        final = thread.tool_runner().until_done()
 
         expected = [STRUCTURED_OUTPUTS_BETA, THREADS_BETA]
         assert request_betas(respx_mock) == [expected, expected]
@@ -147,17 +157,17 @@ class TestToolRunnerThreading:
 
     def test_non_streaming_runner_does_not_add_the_structured_outputs_beta(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"))
-        runner = make_runner()
+        thread = make_thread(tools=[beta_tool(get_weather)])
 
-        runner.until_done()
+        thread.tool_runner().until_done()
 
         assert request_betas(respx_mock) == [[THREADS_BETA]]
 
     def test_streaming_runner_does_not_add_the_structured_outputs_beta(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, stream_response("msg_a"))
-        runner = make_runner(stream=True)
+        thread = make_thread(tools=[beta_tool(get_weather)])
 
-        runner.until_done()
+        thread.tool_runner(stream=True).until_done()
 
         assert request_betas(respx_mock) == [[THREADS_BETA]]
 
@@ -168,7 +178,9 @@ class TestToolRunnerThreading:
             message_response("msg_b", tool_use_id="toolu_b"),
             message_response("msg_c", "Sunny."),
         )
-        runner = make_runner()
+        thread = make_thread(tools=[beta_tool(get_weather)], unsupported_request_behavior="continue_unthreaded")
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner()
 
         final = runner.until_done()
 
@@ -194,7 +206,9 @@ class TestToolRunnerThreading:
             respond("msg_e", tool_use_id="toolu_e"),
             respond("msg_f", "Sunny."),
         )
-        runner = make_runner(stream=stream)
+        thread = make_thread(tools=[beta_tool(get_weather)], unsupported_request_behavior="continue_unthreaded")
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner(stream=stream)
 
         final = runner.until_done()
 
@@ -229,7 +243,9 @@ class TestToolRunnerThreading:
             respond("msg_b", tool_use_id="toolu_b"),
             respond("msg_c", "Sunny."),
         )
-        runner = make_runner(stream=stream, fallbacks=FALLBACKS, betas=[FALLBACK_BETA])
+        thread = make_thread(tools=[beta_tool(get_weather)], fallbacks=FALLBACKS, betas=[FALLBACK_BETA])
+        thread.append(WEATHER_QUESTION)
+        runner = thread.tool_runner(stream=stream)
 
         final = runner.until_done()
 
@@ -273,7 +289,7 @@ class TestToolRunnerThreading:
             tool_result("toolu_a"),
         ]
 
-    @pytest.mark.parametrize("thread", [None, False], ids=["threaded", "thread_false"])
+    @pytest.mark.parametrize("thread", [None, False], ids=["default", "thread_false"])
     def test_runner_replies_have_the_request_and_workspace_ids_of_their_responses(
         self, respx_mock: MockRouter, thread: bool | None
     ) -> None:
@@ -335,9 +351,10 @@ class TestToolRunnerThreading:
             message_response("msg_b", "Sunny."),
         )
         skills: list[Any] = [{"type": "anthropic", "skill_id": "xlsx", "version": "latest"}]
-        runner = make_runner(container={"skills": skills})
+        thread = make_thread(tools=[beta_tool(get_weather)], container={"skills": skills})
+        thread.append(WEATHER_QUESTION)
 
-        runner.until_done()
+        thread.tool_runner().until_done()
 
         created, continued = request_bodies(respx_mock)
         assert created["container"] == {"skills": skills}
@@ -367,7 +384,7 @@ class TestToolRunnerThreading:
 
         requests = request_bodies(respx_mock)
         assert len(requests) == 2
-        assert_sends_conversation(requests[1], mode, body.conversation)
+        assert_sends_conversation(requests[1], body.conversation)
         assert len(locations) == body.tool_runs
         assert final.id == "msg_b"
 
@@ -386,7 +403,7 @@ class TestToolRunnerThreading:
 
         requests = request_bodies(respx_mock)
         assert len(requests) == 2
-        assert_sends_conversation(requests[1], mode, [WEATHER_QUESTION, tool_use("toolu_a"), FOGGY])
+        assert_sends_conversation(requests[1], [WEATHER_QUESTION, tool_use("toolu_a"), FOGGY])
 
     @RUNNER_MODES
     def test_runner_adds_no_result_for_a_call_the_caller_leaves_unanswered(
@@ -401,7 +418,7 @@ class TestToolRunnerThreading:
 
         sent = request_bodies(respx_mock)[1]["messages"]
         assert sent[-1] == FOGGY
-        assert roles(sent) == (["user", "assistant", "user"] if mode else ["user"])
+        assert roles(sent) == ["user", "assistant", "user"]
 
     @RUNNER_MODES
     def test_runner_gives_set_messages_params_the_history_without_the_reply(
@@ -422,7 +439,6 @@ class TestToolRunnerThreading:
 
         assert_sends_conversation(
             request_bodies(respx_mock)[2],
-            mode,
             [tool_use("toolu_a"), tool_result("toolu_a"), tool_use("toolu_b"), tool_result("toolu_b")],
         )
 
@@ -440,7 +456,7 @@ class TestToolRunnerThreading:
         runner.until_done()
 
         assert_sends_conversation(
-            request_bodies(respx_mock)[1], mode, [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
+            request_bodies(respx_mock)[1], [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
         )
 
     @RUNNER_MODES
@@ -461,7 +477,6 @@ class TestToolRunnerThreading:
 
         runner = make_runner(tools=[beta_tool(get_weather)], **mode)
 
-        # With default settings the definitions sent can change only before the first request.
         runner.set_messages_params(lambda params: {**params, "tools": [beta_tool(lookup).to_dict()]})
         with pytest.warns(UserWarning, match="not found in tool runner"):
             runner.until_done()
@@ -500,13 +515,13 @@ class TestToolRunnerThreading:
         first, second = request_bodies(respx_mock)
         turn = [tool_use("toolu_a"), tool_result("toolu_a")]
         assert first["messages"] == [WEATHER_QUESTION, user("Be concise.")]
-        assert second.get("thread") == (None if mode else continue_from("msg_a"))
-        assert second["messages"] == ([*first["messages"], *turn] if mode else turn[1:])
+        assert second.get("thread") is None
+        assert second["messages"] == [*first["messages"], *turn]
         assert locations == ["San Francisco"]
 
     @NEW_SYSTEM_WITH_ANOTHER_HISTORY
     @RUNNER_MODES
-    def test_runner_takes_a_new_system_with_another_history_only_when_it_sends_the_whole_history(
+    def test_runner_takes_a_new_system_with_another_history(
         self, respx_mock: MockRouter, mode: dict[str, Any], change: Callable[[Any], None]
     ) -> None:
         queue_responses(respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b"))
@@ -520,10 +535,9 @@ class TestToolRunnerThreading:
 
         next(runner)
         change(runner)
-        with nullcontext() if mode else pytest.raises(AnthropicError, match="Cannot change `system`"):
-            runner.until_done()
+        runner.until_done()
 
-        sent = ["Be brief.", "Be very brief."] if mode else ["Be brief."]
+        sent = ["Be brief.", "Be very brief."]
         assert [body["system"] for body in request_bodies(respx_mock)] == sent
         assert len(locations) == len(sent) - 1
 
@@ -568,7 +582,7 @@ class TestToolRunnerThreading:
 
         assert seen == [tool.to_dict()]
         assert_sends_conversation(
-            request_bodies(respx_mock)[1], mode, [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
+            request_bodies(respx_mock)[1], [WEATHER_QUESTION, tool_use("toolu_a"), tool_result("toolu_a")]
         )
 
     def test_runner_sends_the_tool_definitions_a_set_messages_params_callback_marks(
@@ -764,23 +778,18 @@ class TestToolRunnerThreading:
         runner.until_done()
 
         resumed = request_bodies(respx_mock)[1]
-        if appends_reply and not mode:
-            assert (resumed["thread"], resumed["messages"]) == (continue_from("msg_a"), [user("Never mind.")])
-        else:
-            assert resumed.get("thread") == (None if mode else CREATE)
-            assert resumed["messages"] == [
-                WEATHER_QUESTION,
-                *([assistant("Searching")] if appends_reply else []),
-                user("Never mind."),
-            ]
+        assert resumed.get("thread") is None
+        assert resumed["messages"] == [
+            WEATHER_QUESTION,
+            *([assistant("Searching")] if appends_reply else []),
+            user("Never mind."),
+        ]
 
     @pytest.mark.parametrize(
-        ("question", "thread"),
-        [(WEATHER_QUESTION, continue_from("msg_a")), (user("And in Oakland?"), CREATE)],
-        ids=["same_history", "rewritten_history"],
+        "question", [WEATHER_QUESTION, user("And in Oakland?")], ids=["same_history", "rewritten_history"]
     )
     def test_runner_recognizes_the_reply_in_a_history_built_from_the_parsed_message(
-        self, respx_mock: MockRouter, question: BetaMessageParam, thread: dict[str, Any]
+        self, respx_mock: MockRouter, question: BetaMessageParam
     ) -> None:
         reply = message_response("msg_a", tool_use_id="toolu_a").json()
         reply["content"] = [{"type": "text", "text": "Let me look."}, *reply["content"]]
@@ -794,8 +803,8 @@ class TestToolRunnerThreading:
         runner.until_done()
 
         body = request_bodies(respx_mock)[1]
-        assert body["thread"] == thread
-        assert roles(body["messages"]) == (["user"] if thread != CREATE else ["user", "assistant", "user"])
+        assert body.get("thread") is None
+        assert roles(body["messages"]) == ["user", "assistant", "user"]
 
     @pytest.mark.respx()
     def test_bedrock_runner_never_threads(self, respx_mock: MockRouter) -> None:
@@ -857,7 +866,7 @@ class TestToolRunnerThreading:
             BetaMessageThread(client, model=MODEL, max_tokens=MAX_TOKENS)  # type: ignore[arg-type]
 
     @pytest.mark.respx(base_url="https://example-resource.services.ai.azure.com/anthropic")
-    def test_foundry_runner_threads_by_default(self, respx_mock: MockRouter) -> None:
+    def test_foundry_runner_sends_the_full_history_by_default(self, respx_mock: MockRouter) -> None:
         queue_responses(
             respx_mock, message_response("msg_a", tool_use_id="toolu_a"), message_response("msg_b", "Sunny.")
         )
@@ -871,4 +880,4 @@ class TestToolRunnerThreading:
 
         runner.until_done()
 
-        assert request_threads(respx_mock) == [CREATE, continue_from("msg_a")]
+        assert request_threads(respx_mock) == [None, None]
