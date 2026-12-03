@@ -565,7 +565,6 @@ def beta_async_tool(
                     "an @asynccontextmanager tool needs an explicit input_schema= "
                     "(its parameters can't be inferred until the context manager is entered)"
                 )
-            cm = cast(Any, fn)()
             state: dict[str, Any] = {"validated": None, "entered": False}
             enter_lock = anyio.Lock()
             tool_box: list[BetaAsyncFunctionTool[AsyncFunctionT]] = []
@@ -574,6 +573,7 @@ def beta_async_tool(
                 if not state["entered"]:
                     async with enter_lock:
                         if not state["entered"]:
+                            cm = cast(Any, fn)()
                             inner = await cm.__aenter__()
                             state["validated"] = pydantic.validate_call(inner)
                             state["entered"] = True

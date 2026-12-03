@@ -68,6 +68,14 @@ from .plugins.plugins import (
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
 )
+from .external_storage import (
+    ExternalStorage,
+    AsyncExternalStorage,
+    ExternalStorageWithRawResponse,
+    AsyncExternalStorageWithRawResponse,
+    ExternalStorageWithStreamingResponse,
+    AsyncExternalStorageWithStreamingResponse,
+)
 from .analytics.analytics import (
     Analytics,
     AsyncAnalytics,
@@ -91,6 +99,14 @@ from .plugin_marketplaces import (
     AsyncPluginMarketplacesWithRawResponse,
     PluginMarketplacesWithStreamingResponse,
     AsyncPluginMarketplacesWithStreamingResponse,
+)
+from .providers.providers import (
+    Providers,
+    AsyncProviders,
+    ProvidersWithRawResponse,
+    AsyncProvidersWithRawResponse,
+    ProvidersWithStreamingResponse,
+    AsyncProvidersWithStreamingResponse,
 )
 from .claude_tag.claude_tag import (
     ClaudeTag,
@@ -123,6 +139,14 @@ from .workspaces.workspaces import (
     AsyncWorkspacesWithRawResponse,
     WorkspacesWithStreamingResponse,
     AsyncWorkspacesWithStreamingResponse,
+)
+from .claude_code.claude_code import (
+    ClaudeCode,
+    AsyncClaudeCode,
+    ClaudeCodeWithRawResponse,
+    AsyncClaudeCodeWithRawResponse,
+    ClaudeCodeWithStreamingResponse,
+    AsyncClaudeCodeWithStreamingResponse,
 )
 from .rbac_groups.rbac_groups import (
     RBACGroups,
@@ -183,6 +207,14 @@ class Organization(SyncAPIResource):
         return ServiceAccounts(self._client)
 
     @cached_property
+    def external_storage(self) -> ExternalStorage:
+        return ExternalStorage(self._client)
+
+    @cached_property
+    def providers(self) -> Providers:
+        return Providers(self._client)
+
+    @cached_property
     def users(self) -> Users:
         return Users(self._client)
 
@@ -229,6 +261,10 @@ class Organization(SyncAPIResource):
     @cached_property
     def webhooks(self) -> Webhooks:
         return Webhooks(self._client)
+
+    @cached_property
+    def claude_code(self) -> ClaudeCode:
+        return ClaudeCode(self._client)
 
     @cached_property
     def claude_tag(self) -> ClaudeTag:
@@ -304,6 +340,14 @@ class AsyncOrganization(AsyncAPIResource):
         return AsyncServiceAccounts(self._client)
 
     @cached_property
+    def external_storage(self) -> AsyncExternalStorage:
+        return AsyncExternalStorage(self._client)
+
+    @cached_property
+    def providers(self) -> AsyncProviders:
+        return AsyncProviders(self._client)
+
+    @cached_property
     def users(self) -> AsyncUsers:
         return AsyncUsers(self._client)
 
@@ -350,6 +394,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def webhooks(self) -> AsyncWebhooks:
         return AsyncWebhooks(self._client)
+
+    @cached_property
+    def claude_code(self) -> AsyncClaudeCode:
+        return AsyncClaudeCode(self._client)
 
     @cached_property
     def claude_tag(self) -> AsyncClaudeTag:
@@ -432,6 +480,14 @@ class OrganizationWithRawResponse:
         return ServiceAccountsWithRawResponse(self._organization.service_accounts)
 
     @cached_property
+    def external_storage(self) -> ExternalStorageWithRawResponse:
+        return ExternalStorageWithRawResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> ProvidersWithRawResponse:
+        return ProvidersWithRawResponse(self._organization.providers)
+
+    @cached_property
     def users(self) -> UsersWithRawResponse:
         return UsersWithRawResponse(self._organization.users)
 
@@ -480,6 +536,10 @@ class OrganizationWithRawResponse:
         return WebhooksWithRawResponse(self._organization.webhooks)
 
     @cached_property
+    def claude_code(self) -> ClaudeCodeWithRawResponse:
+        return ClaudeCodeWithRawResponse(self._organization.claude_code)
+
+    @cached_property
     def claude_tag(self) -> ClaudeTagWithRawResponse:
         return ClaudeTagWithRawResponse(self._organization.claude_tag)
 
@@ -511,6 +571,14 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def service_accounts(self) -> AsyncServiceAccountsWithRawResponse:
         return AsyncServiceAccountsWithRawResponse(self._organization.service_accounts)
+
+    @cached_property
+    def external_storage(self) -> AsyncExternalStorageWithRawResponse:
+        return AsyncExternalStorageWithRawResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithRawResponse:
+        return AsyncProvidersWithRawResponse(self._organization.providers)
 
     @cached_property
     def users(self) -> AsyncUsersWithRawResponse:
@@ -561,6 +629,10 @@ class AsyncOrganizationWithRawResponse:
         return AsyncWebhooksWithRawResponse(self._organization.webhooks)
 
     @cached_property
+    def claude_code(self) -> AsyncClaudeCodeWithRawResponse:
+        return AsyncClaudeCodeWithRawResponse(self._organization.claude_code)
+
+    @cached_property
     def claude_tag(self) -> AsyncClaudeTagWithRawResponse:
         return AsyncClaudeTagWithRawResponse(self._organization.claude_tag)
 
@@ -592,6 +664,14 @@ class OrganizationWithStreamingResponse:
     @cached_property
     def service_accounts(self) -> ServiceAccountsWithStreamingResponse:
         return ServiceAccountsWithStreamingResponse(self._organization.service_accounts)
+
+    @cached_property
+    def external_storage(self) -> ExternalStorageWithStreamingResponse:
+        return ExternalStorageWithStreamingResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> ProvidersWithStreamingResponse:
+        return ProvidersWithStreamingResponse(self._organization.providers)
 
     @cached_property
     def users(self) -> UsersWithStreamingResponse:
@@ -642,6 +722,10 @@ class OrganizationWithStreamingResponse:
         return WebhooksWithStreamingResponse(self._organization.webhooks)
 
     @cached_property
+    def claude_code(self) -> ClaudeCodeWithStreamingResponse:
+        return ClaudeCodeWithStreamingResponse(self._organization.claude_code)
+
+    @cached_property
     def claude_tag(self) -> ClaudeTagWithStreamingResponse:
         return ClaudeTagWithStreamingResponse(self._organization.claude_tag)
 
@@ -673,6 +757,14 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def service_accounts(self) -> AsyncServiceAccountsWithStreamingResponse:
         return AsyncServiceAccountsWithStreamingResponse(self._organization.service_accounts)
+
+    @cached_property
+    def external_storage(self) -> AsyncExternalStorageWithStreamingResponse:
+        return AsyncExternalStorageWithStreamingResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithStreamingResponse:
+        return AsyncProvidersWithStreamingResponse(self._organization.providers)
 
     @cached_property
     def users(self) -> AsyncUsersWithStreamingResponse:
@@ -721,6 +813,10 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def webhooks(self) -> AsyncWebhooksWithStreamingResponse:
         return AsyncWebhooksWithStreamingResponse(self._organization.webhooks)
+
+    @cached_property
+    def claude_code(self) -> AsyncClaudeCodeWithStreamingResponse:
+        return AsyncClaudeCodeWithStreamingResponse(self._organization.claude_code)
 
     @cached_property
     def claude_tag(self) -> AsyncClaudeTagWithStreamingResponse:

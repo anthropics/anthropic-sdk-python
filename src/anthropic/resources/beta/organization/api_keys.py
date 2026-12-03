@@ -120,6 +120,8 @@ class APIKeys(SyncAPIResource):
 
           WorkspaceAPIKeyLimitExceededError:
 
+          APIKeyRequesterUnconfirmedError:
+
           SandboxEgressRestrictedError:
         """
         if not api_key_id:
@@ -308,6 +310,8 @@ class AsyncAPIKeys(AsyncAPIResource):
           OrgAPIKeyLimitExceededError:
 
           WorkspaceAPIKeyLimitExceededError:
+
+          APIKeyRequesterUnconfirmedError:
 
           SandboxEgressRestrictedError:
         """

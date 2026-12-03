@@ -1,1 +1,1 @@
-fix(environments): finish async work poller cleanup during cancellation
+fix(environments): finish the async work poller tracing span when cleanup is interrupted

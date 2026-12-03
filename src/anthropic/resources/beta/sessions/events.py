@@ -592,6 +592,7 @@ class AsyncEvents(AsyncAPIResource):
         *,
         tools: Sequence[BetaAnyRunnableTool],
         max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
         environment_key: str | None = None,
         extra_headers: Headers | None = None,
     ) -> SessionToolRunner:
@@ -599,31 +600,25 @@ class AsyncEvents(AsyncAPIResource):
 
         The sessions-side counterpart to `client.beta.messages.tool_runner`:
         returns a `anthropic.lib.environments.SessionToolRunner` — an
-        async iterable that attaches to the session's event stream, reconciles
-        against the events-list endpoint, runs the matching tool from `tools`
-        for each tool-call event, posts the matching result event back, and
+        async iterable that attaches to the session, runs the matching tool from `tools`
+        for each call the session waits on, posts the matching result event back, and
         yields one `anthropic.lib.environments.DispatchedToolCall` per
-        completed call. It handles both tool-call kinds: `agent.tool_use`
+        call. It handles both tool-call kinds: `agent.tool_use`
         (built-in agent-toolset tools) answered with `user.tool_result`, and
         `agent.custom_tool_use` (custom, user-defined tools) answered with
-        `user.custom_tool_result`. A call the server gated behind user
-        confirmation (`evaluated_permission` `ask`, e.g. a tool configured
-        with the `always_ask` permission policy) is held until the matching
-        `user.tool_confirmation` event arrives — executed on `allow`,
-        never executed on `deny` (the denied call is still yielded with
-        `confirmation="deny"` so it can be observed). Internally drives
-        event-stream reconnect (with capped backoff) via an anyio task group
-        so it works under both `asyncio` and `trio`.
+        `user.custom_tool_result`. A call whose `evaluated_permission` is `ask`
+        or unrecognized waits for a `user.tool_confirmation`, and runs if the
+        first one is `allow`. A denied call is never executed, and is yielded
+        with `confirmation="deny"`. It reconnects to the event stream with
+        capped backoff and works under both `asyncio` and `trio`.
 
-        Iteration ends when the session terminates (`session.status_terminated`
-        / `session.deleted`), when the consumer breaks out of the loop, or —
-        once the session has gone idle with `stop_reason` `end_turn` —
-        `max_idle` seconds elapse with no new event (any new event but a tool
-        confirmation or a thread's termination cancels that countdown; it re-arms
-        on the next `end_turn` idle). `max_idle=None` disables that last
-        condition. If the runner fails to read the session's event history after
-        a reconnect, a termination that then arrives on the event stream cancels
-        the countdown too, until the next idle or successful read.
+        Iteration ends when the session terminates or is archived or deleted,
+        when the consumer closes the iterator, or when the session has been idle
+        with any `stop_reason` but `requires_action` for `max_idle` seconds with
+        no call left to run. `max_idle=None` disables that last condition. It
+        raises the `APIStatusError` when the API refuses one of the runner's
+        reads permanently. A running tool is cancelled when iteration ends, or
+        when the session stops accepting its result.
         The runner does **not** touch the work-item lease —
         wrap it in an `anthropic.lib.environments.EnvironmentWorker` if
         you need heartbeating / force-stop.
@@ -650,19 +645,18 @@ class AsyncEvents(AsyncAPIResource):
             events — the same `anthropic.lib.tools.BetaAsyncFunctionTool`
             shape `client.beta.messages.tool_runner` accepts.
           max_idle: Seconds to keep running after the session goes idle with
-            `stop_reason` `end_turn` before stopping; any new event but a tool
-            confirmation or a thread's termination cancels the countdown. If
-            the runner fails to read the session's event history after a reconnect,
-            a termination that then arrives on the event stream cancels it too,
-            until the next idle or successful read.
+            any `stop_reason` but `requires_action`, with no call left to run.
             Defaults to `DEFAULT_MAX_IDLE` (60s) when not given. `None` disables it.
+          max_concurrent_calls: How many calls may run at once. Calls run
+            one at a time when not given, and the calls of one session thread always do.
+            `None` sets no limit. A value below 1 raises `ValueError`.
           environment_key: The self-hosted environment key. When set, the
             runner builds a Bearer-only scoped sub-client keyed to that
-            environment for the event stream / list / send calls; leave it
+            environment for the runner's requests; leave it
             unset to authenticate those calls with the parent client's own
             credentials.
           extra_headers: Optional headers passed through per request on every
-            call the runner makes (event stream / list / send). They are
+            call the runner makes. They are
             threaded into each call's `extra_headers=` and never assigned
             onto the client, so client state is not mutated. Auth and
             `x-stainless-helper` are supplied by the runner's scoped
@@ -674,16 +668,19 @@ class AsyncEvents(AsyncAPIResource):
         # DEFAULT_MAX_IDLE resolved here rather than as a literal signature
         # default so the value can't drift from the constant; the lazy import
         # also keeps the host-only environment lib out of `import anthropic`.
-        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE, SessionToolRunner
+        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE, DEFAULT_MAX_CONCURRENT_CALLS, SessionToolRunner
 
         if not is_given(max_idle):
             max_idle = DEFAULT_MAX_IDLE
+        if not is_given(max_concurrent_calls):
+            max_concurrent_calls = DEFAULT_MAX_CONCURRENT_CALLS
 
         return SessionToolRunner(
             cast("AsyncAnthropic", self._client),
             session_id,
             tools=tools,
             max_idle=max_idle,
+            max_concurrent_calls=max_concurrent_calls,
             environment_key=environment_key,
             extra_headers=extra_headers,
         )

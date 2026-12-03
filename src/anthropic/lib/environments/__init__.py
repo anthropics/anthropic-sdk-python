@@ -9,10 +9,7 @@
   — the sessions-side counterpart to `client.beta.messages.tool_runner`:
   dispatches local tools against a session's `agent.tool_use` events.
 - `EnvironmentWorker`
-  (`client.beta.environments.work.worker(...)`) — the full composition: poll →
-  set up the workdir + download the session agent's skills → run a
-  `SessionToolRunner` while heartbeating the work-item lease → force-stop
-  on exit (unless the lease was lost to another holder) → loop. Build it with
+  (`client.beta.environments.work.worker(...)`) — the full composition of the two. Build it with
   `client.beta.environments.work.worker(...)` or
   construct it directly: `EnvironmentWorker(client, ...)`; use
   `EnvironmentWorker.handle_item` for the per-item flow when you already

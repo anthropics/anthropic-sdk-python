@@ -233,6 +233,8 @@ class Users(SyncAPIResource):
         Raises:
           CannotRemoveLastMemberError:
 
+          APIKeyRequesterUnconfirmedError:
+
           SandboxEgressRestrictedError:
 
           ConcurrentMembershipChangeError:
@@ -464,6 +466,8 @@ class AsyncUsers(AsyncAPIResource):
 
         Raises:
           CannotRemoveLastMemberError:
+
+          APIKeyRequesterUnconfirmedError:
 
           SandboxEgressRestrictedError:
 

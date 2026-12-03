@@ -30,6 +30,14 @@ from ....types.beta import (
     BetaUserProfileExternalUserDetailsParams,
 )
 from ...._base_client import AsyncPaginator, make_request_options
+from .providers.providers import (
+    Providers,
+    AsyncProviders,
+    ProvidersWithRawResponse,
+    AsyncProvidersWithRawResponse,
+    ProvidersWithStreamingResponse,
+    AsyncProvidersWithStreamingResponse,
+)
 from ....types.anthropic_beta_param import AnthropicBetaParam
 from ....types.beta.beta_user_profile import BetaUserProfile
 from ....types.beta.beta_deleted_user_profile import BetaDeletedUserProfile
@@ -40,9 +48,17 @@ __all__ = ["UserProfiles", "AsyncUserProfiles"]
 
 
 class UserProfiles(SyncAPIResource):
+    """
+    Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+    """
+
     @cached_property
     def action_urls(self) -> ActionURLs:
         return ActionURLs(self._client)
+
+    @cached_property
+    def providers(self) -> Providers:
+        return Providers(self._client)
 
     @cached_property
     def with_raw_response(self) -> UserProfilesWithRawResponse:
@@ -82,7 +98,12 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Create User Profile
+        Register one of your end customers and get the ID to send on the requests you
+        make for them.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#create-a-profile-for-each-end-customer)
+        for what to send.
 
         Args:
           access_type: How the platform uses the API for this entity. `application` (default): the
@@ -189,7 +210,11 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Get User Profile
+        Get a user profile by ID to check the details stored for it.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
+        for how to set up and manage profiles.
 
         Args:
           user_profile_id: The ID of the user profile to get (`uprof_...`).
@@ -260,7 +285,12 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Update User Profile
+        Change the details of a user profile, leaving the fields that you don't send as
+        they are.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#update-a-profile)
+        for how each field is updated.
 
         Args:
           user_profile_id: The ID of the user profile to update (`uprof_...`).
@@ -369,7 +399,11 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> SyncPageCursor[BetaUserProfile]:
         """
-        List User Profiles
+        List the user profiles in your organization, newest first by default.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
+        for how to set up and manage profiles.
 
         Args:
           limit: The maximum number of user profiles to return, from 1 to 100. Defaults to 20.
@@ -459,7 +493,11 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaDeletedUserProfile:
         """
-        Delete User Profile
+        Delete a user profile, for example when the end customer closes their account.
+
+        Stop sending the profile's ID first. See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#delete-a-profile)
+        for what happens after a delete.
 
         Args:
           user_profile_id: The ID of the user profile to delete (`uprof_...`).
@@ -524,7 +562,12 @@ class UserProfiles(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfileEnrollmentURL:
         """
-        Create Enrollment URL
+        Create a link that sends the profile's end customer to the Verification Portal
+        from Claude Platform on AWS.
+
+        On the Claude API, create an action URL instead. See
+        [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
+        for when to create the link and what the end customer sees.
 
         Args:
           user_profile_id: The ID of the user profile to create an enrollment URL for (`uprof_...`).
@@ -577,9 +620,17 @@ class UserProfiles(SyncAPIResource):
 
 
 class AsyncUserProfiles(AsyncAPIResource):
+    """
+    Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+    """
+
     @cached_property
     def action_urls(self) -> AsyncActionURLs:
         return AsyncActionURLs(self._client)
+
+    @cached_property
+    def providers(self) -> AsyncProviders:
+        return AsyncProviders(self._client)
 
     @cached_property
     def with_raw_response(self) -> AsyncUserProfilesWithRawResponse:
@@ -619,7 +670,12 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Create User Profile
+        Register one of your end customers and get the ID to send on the requests you
+        make for them.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#create-a-profile-for-each-end-customer)
+        for what to send.
 
         Args:
           access_type: How the platform uses the API for this entity. `application` (default): the
@@ -726,7 +782,11 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Get User Profile
+        Get a user profile by ID to check the details stored for it.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
+        for how to set up and manage profiles.
 
         Args:
           user_profile_id: The ID of the user profile to get (`uprof_...`).
@@ -797,7 +857,12 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfile:
         """
-        Update User Profile
+        Change the details of a user profile, leaving the fields that you don't send as
+        they are.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#update-a-profile)
+        for how each field is updated.
 
         Args:
           user_profile_id: The ID of the user profile to update (`uprof_...`).
@@ -906,7 +971,11 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> AsyncPaginator[BetaUserProfile, AsyncPageCursor[BetaUserProfile]]:
         """
-        List User Profiles
+        List the user profiles in your organization, newest first by default.
+
+        See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
+        for how to set up and manage profiles.
 
         Args:
           limit: The maximum number of user profiles to return, from 1 to 100. Defaults to 20.
@@ -996,7 +1065,11 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaDeletedUserProfile:
         """
-        Delete User Profile
+        Delete a user profile, for example when the end customer closes their account.
+
+        Stop sending the profile's ID first. See the
+        [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#delete-a-profile)
+        for what happens after a delete.
 
         Args:
           user_profile_id: The ID of the user profile to delete (`uprof_...`).
@@ -1061,7 +1134,12 @@ class AsyncUserProfiles(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfileEnrollmentURL:
         """
-        Create Enrollment URL
+        Create a link that sends the profile's end customer to the Verification Portal
+        from Claude Platform on AWS.
+
+        On the Claude API, create an action URL instead. See
+        [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
+        for when to create the link and what the end customer sees.
 
         Args:
           user_profile_id: The ID of the user profile to create an enrollment URL for (`uprof_...`).
@@ -1140,6 +1218,10 @@ class UserProfilesWithRawResponse:
     def action_urls(self) -> ActionURLsWithRawResponse:
         return ActionURLsWithRawResponse(self._user_profiles.action_urls)
 
+    @cached_property
+    def providers(self) -> ProvidersWithRawResponse:
+        return ProvidersWithRawResponse(self._user_profiles.providers)
+
 
 class AsyncUserProfilesWithRawResponse:
     def __init__(self, user_profiles: AsyncUserProfiles) -> None:
@@ -1167,6 +1249,10 @@ class AsyncUserProfilesWithRawResponse:
     @cached_property
     def action_urls(self) -> AsyncActionURLsWithRawResponse:
         return AsyncActionURLsWithRawResponse(self._user_profiles.action_urls)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithRawResponse:
+        return AsyncProvidersWithRawResponse(self._user_profiles.providers)
 
 
 class UserProfilesWithStreamingResponse:
@@ -1196,6 +1282,10 @@ class UserProfilesWithStreamingResponse:
     def action_urls(self) -> ActionURLsWithStreamingResponse:
         return ActionURLsWithStreamingResponse(self._user_profiles.action_urls)
 
+    @cached_property
+    def providers(self) -> ProvidersWithStreamingResponse:
+        return ProvidersWithStreamingResponse(self._user_profiles.providers)
+
 
 class AsyncUserProfilesWithStreamingResponse:
     def __init__(self, user_profiles: AsyncUserProfiles) -> None:
@@ -1223,3 +1313,7 @@ class AsyncUserProfilesWithStreamingResponse:
     @cached_property
     def action_urls(self) -> AsyncActionURLsWithStreamingResponse:
         return AsyncActionURLsWithStreamingResponse(self._user_profiles.action_urls)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithStreamingResponse:
+        return AsyncProvidersWithStreamingResponse(self._user_profiles.providers)

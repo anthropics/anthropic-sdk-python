@@ -194,6 +194,8 @@ class CredentialsFile:
         self._profile = profile if profile is not None else _active_profile()
         self._config_path = _config_file_path(self._profile)
         self._bound_base_url: Optional[str] = None
+        self._last_served_token: SecretStr | None = None
+        """The access token this provider returned last, which is the one a 401 rejected."""
         self._http_client = http_client
         self._owned_http_client: Optional[httpx2.Client] = None
 
@@ -548,10 +550,12 @@ class CredentialsFile:
         # Strict expiry only — TokenCache owns the advisory/mandatory refresh
         # policy. A second threshold here could trigger a refresh grant while
         # the outer cache is still serving fine.
-        # force_refresh (set by TokenCache.invalidate after a 401) bypasses
-        # the disk-freshness short-circuit so a revoked token isn't re-served.
+        # force_refresh (set by TokenCache after a 401) refreshes unless another process has
+        # already replaced the rejected token, because refreshing would revoke the new one.
         expires_at = _coerce_expires_at(creds.get("expires_at"), self._credentials_path)
-        if not force_refresh and expires_at is not None and time.time() < expires_at:
+        already_replaced = self._last_served_token is not None and access_token != self._last_served_token
+        if (not force_refresh or already_replaced) and expires_at is not None and time.time() < expires_at:
+            self._last_served_token = access_token
             return AccessToken(token=_unwrap_secret(access_token), expires_at=expires_at)
 
         body: Dict[str, Union[str, SecretStr]] = {
@@ -624,6 +628,7 @@ class CredentialsFile:
         # server-side, so silently continuing would lose it.
         self._atomic_write_credentials(creds)
 
+        self._last_served_token = new_access
         return AccessToken(token=_unwrap_secret(new_access), expires_at=new_expires_at)
 
     def _read_credentials_if_exists(self) -> Optional[Dict[str, Any]]:
@@ -655,7 +660,7 @@ class CredentialsFile:
         if self._credentials_path is None:
             return self._workload_delegate()
 
-        # force_refresh (set by TokenCache.invalidate after a 401) bypasses
+        # force_refresh (set by TokenCache after a 401) bypasses
         # the disk-cache short-circuit so a revoked token isn't re-served.
         cached = self._read_credentials_if_exists()
         if not force_refresh and cached is not None:
@@ -857,6 +862,7 @@ class InMemoryConfig(CredentialsFile):
         self._profile = "<in-memory>"
         self._config_path = self._IN_MEMORY_PATH
         self._bound_base_url: Optional[str] = None
+        self._last_served_token: SecretStr | None = None
         self._http_client = http_client
         self._owned_http_client: Optional[httpx2.Client] = None
         self._workload_delegate: Optional[WorkloadIdentityCredentials] = None

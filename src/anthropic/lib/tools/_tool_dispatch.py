@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import re
 import inspect
-from typing import Union, TypeVar, Iterable, Awaitable, cast, overload
+from typing import Union, TypeVar, Iterable, Awaitable, NamedTuple, cast, overload
+from contextlib import AsyncExitStack
+from contextvars import ContextVar
 from typing_extensions import Literal, Protocol
 
+from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
 
 from ..._utils import is_dict
@@ -57,9 +60,22 @@ __all__ = [
     "tool_error_content",
     "tool_result_content",
     "run_runnable_tool",
+    "SessionThread",
+    "current_session_thread",
     "available_tool_names",
     "tool_family",
 ]
+
+
+class SessionThread(NamedTuple):
+    id: tuple[str, str | None]
+    """The IDs of the session and of the thread, which is `None` for the primary thread."""
+
+    exit_stack: AsyncExitStack[bool | None]
+    """It closes when the thread terminates or the run ends."""
+
+
+current_session_thread: ContextVar[SessionThread | None] = ContextVar("current_session_thread", default=None)
 
 _SYNC_RUNNABLES = (BetaFunctionTool, BetaBuiltinFunctionTool, BetaRunnableToolset)
 _ASYNC_RUNNABLES = (BetaAsyncFunctionTool, BetaAsyncBuiltinFunctionTool, BetaAsyncRunnableToolset)
@@ -283,7 +299,9 @@ def tool_result_content(content: BetaFunctionToolResultType | None) -> BetaFunct
     return blocks
 
 
-async def run_runnable_tool(tool: _CallableTool, input: dict[str, object]) -> BetaFunctionToolResultType:
+async def run_runnable_tool(
+    tool: _CallableTool, input: dict[str, object], *, limiter: CapacityLimiter | None = None
+) -> BetaFunctionToolResultType:
     """Call `tool` with `input`, awaiting the result if the tool is async.
 
     Sync tools run on a worker thread. If the caller cancels (for example on a
@@ -291,7 +309,7 @@ async def run_runnable_tool(tool: _CallableTool, input: dict[str, object]) -> Be
     dropped.
     """
     if isinstance(tool, (BetaFunctionTool, BetaBuiltinFunctionTool)):
-        return await run_sync(tool.call, input, abandon_on_cancel=True)
+        return await run_sync(tool.call, input, abandon_on_cancel=True, limiter=limiter)
     result = tool.call(input)
     if inspect.isawaitable(result):
         return await result

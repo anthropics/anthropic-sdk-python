@@ -127,8 +127,9 @@ class BetaAnalyticsCostGroup(BaseModel):
     product in Slack. `chat_cowork_unified` is Chat and Cowork unified, Cowork's
     features inside claude.ai chat: chat and Cowork usage by a member who has it
     turned on is reported under this value instead of `chat` or `cowork`. It is
-    accepted as a filter only where Chat and Cowork unified is available. Some
-    unattributed usage is reported as "other".
+    accepted as a filter only where Chat and Cowork unified is available.
+    `cc_security_autopatch` is work that Claude Security runs for the organization.
+    Some unattributed usage is reported as "other".
     """
 
     rbac_group_id: Optional[str] = None
@@ -148,7 +149,7 @@ class BetaAnalyticsCostGroup(BaseModel):
     """Service tier the usage was served at.
 
     Populated only when `service_tier` is in `group_by[]`; null for usage with no
-    service tier (for example, code execution) and for Claude Enterprise usage.
+    service tier (for example, code execution).
     """
 
     session_id: Optional[str] = None
@@ -179,12 +180,13 @@ class BetaAnalyticsCostGroup(BaseModel):
     """User profile the usage was attributed to, as a tagged `uprof_` ID.
 
     Populated only when `user_profile_id` is in `group_by[]`; null for usage that
-    named no profile and for Claude Enterprise usage.
+    named no profile.
     """
 
     workspace_id: Optional[str] = None
     """
-    Workspace the usage occurred in, as a tagged workspace ID, including the
-    organization's default workspace. Populated only when `workspace_id` is in
-    `group_by[]`; null for Claude Enterprise usage.
+    Workspace the usage occurred in, as a tagged workspace ID, including a Claude
+    Platform organization's default workspace. Populated only when `workspace_id` is
+    in `group_by[]`; null for usage in a Claude Enterprise organization's default
+    workspace, which is its only workspace.
     """

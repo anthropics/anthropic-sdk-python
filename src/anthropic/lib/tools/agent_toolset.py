@@ -37,23 +37,28 @@ import re
 import uuid
 import errno
 import base64
+import codecs
 import shutil
 import signal
 import logging
+import tempfile
+import selectors
+import threading
 import subprocess
 import unicodedata
 from stat import S_ISLNK, S_ISREG
 from types import FrameType
-from typing import TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
+from typing import IO, TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
 from pathlib import Path, PurePath, PurePosixPath
+from weakref import WeakSet
 from functools import partial
-from itertools import islice
-from contextlib import suppress, contextmanager, asynccontextmanager
+from itertools import chain, islice
+from contextlib import ExitStack, AsyncExitStack, closing, suppress, contextmanager, asynccontextmanager
 from dataclasses import field, dataclass
 from collections.abc import Mapping, Callable, Iterable, Iterator, Awaitable, AsyncIterator
 
 import anyio
-import anyio.abc
+import anyio.lowlevel
 from anyio.to_thread import run_sync
 
 from ._files import read_line_range, read_text_exact, write_text_exact
@@ -69,6 +74,7 @@ from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401WriteInput,
 )
 from ._deprecations import reject_unrestricted_paths
+from ._tool_dispatch import current_session_thread
 from ._beta_functions import (
     ToolError,
     BetaContent,
@@ -95,9 +101,13 @@ __all__ = [
     "beta_grep_tool",
 ]
 
-BASH_OUTPUT_LIMIT = 100 * 1024
-BASH_DEFAULT_TIMEOUT = 120.0
+BASH_OUTPUT_LIMIT = 30_000
+BASH_DEFAULT_TIMEOUT = 295.0
+_BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024
+_BASH_EXIT_DRAIN = 0.2
 DEFAULT_MAX_FILE_BYTES = 256 * 1024
+# The API cuts a longer result without saying how to read the rest.
+_DEFAULT_MAX_READ_BYTES = 110_000
 # Default image/PDF caps for the binary `read` path (overridable on
 # `AgentToolContext`, same shape as `max_file_bytes`). The API
 # enforces a per-image limit on the *encoded* (base64) form and a total
@@ -159,7 +169,7 @@ def _default_bash_env() -> dict[str, str]:
     the scrubbed process environment plus extras must build that mapping
     themselves.
     """
-    return {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTHROPIC_")}
 
 
 def _fs_reason(e: OSError) -> str:
@@ -206,7 +216,8 @@ class AgentToolContext:
       that canonical path for the operation, so a symlink inside the workdir
       that points outside it can neither pass the check nor be followed
       afterwards — a real boundary, consistent with the memory tool, so the
-      file tools are safe to use without a sandbox.
+      file tools are safe to use without a sandbox. `read` and `grep` can
+      also read the files in which `bash` saved a long output.
     - `beta_bash_tool` runs an unrestricted `/bin/bash` regardless of
       the path policy. Confinement for it must come from the OS layer
       (e.g. a self-hosted environment runner).
@@ -238,13 +249,14 @@ class AgentToolContext:
             which both load the whole file into memory. A `read` with
             `view_range` on a larger file streams it and applies the cap to
             the selected lines instead. `not_given` (default) uses the
-            built-in 256 KiB cap; a positive int sets a custom cap; `None`
+            built-in caps, 110,000 bytes for `read` and 256 KiB for `edit`; a
+            positive int sets a custom cap for both; `None`
             disables the cap entirely. Disabling it reintroduces the OOM risk on
             a model-controlled path, so pass `None` only when the sandbox can
             absorb arbitrarily large files. The non-regular-file (FIFO/device)
             guard always applies regardless of this value. Image/PDF files,
             which `read` returns as base64 content blocks, are not subject to
-            the 256 KiB default (`max_image_base64_bytes` /
+            the default (`max_image_base64_bytes` /
             `max_pdf_bytes` govern instead), but an explicit positive cap
             binds them too.
         max_image_base64_bytes: Cap on the *base64-encoded* size of an image
@@ -286,6 +298,8 @@ class AgentToolContext:
     # syncing; the mechanism is generic to any directory.
     read_only_roots: list[Path] = field(default_factory=list[Path])
     _bash: BashSession | None = field(default=None, init=False, repr=False)
+    # Whoever started a shell keeps it alive and closes it.
+    _shells: WeakSet[BashSession] = field(default_factory=lambda: WeakSet(), init=False, repr=False, compare=False)
     # Skill directories downloaded by `setup_skills`; removed again on
     # `__aexit__` so a context doesn't leave downloaded skills behind.
     _skill_dirs: list[Path] = field(default_factory=_empty_skill_dirs, init=False, repr=False)
@@ -295,8 +309,16 @@ class AgentToolContext:
 
     async def bash(self) -> BashSession:
         if self._bash is None:
-            self._bash = await BashSession.start(self.workdir, env=self.env)
+            self._bash = await self._start_shell()
         return self._bash
+
+    async def _start_shell(self) -> BashSession:
+        shell = await BashSession.start(self.workdir, env=self.env)
+        self._shells.add(shell)
+        return shell
+
+    def _saved_output_dirs(self) -> list[Path]:
+        return [directory for shell in self._shells if (directory := shell._saved_output_dir) is not None]
 
     async def close(self) -> None:
         if self._bash is not None:
@@ -304,7 +326,7 @@ class AgentToolContext:
             self._bash = None
 
     async def setup_skills(self) -> None:
-        """Download the session agent's skills into `{workdir}/skills/<name>/`.
+        """Download the skills of the session's agent and its subagents into `{workdir}/skills/<name>/`.
 
         No-op unless `client` is set together with `session` (or
         the deprecated `session_id`). The download + safe archive
@@ -411,12 +433,19 @@ def resolve_path(ctx: AgentToolContext, p: str) -> Path:
     try:
         full = _canonicalize(candidate if candidate.is_absolute() else root / candidate)
     except OSError as e:
-        raise ValueError(f"path {p!r}: {_fs_reason(e)}") from e
+        raise ValueError(f'path "{p}": {_fs_reason(e)}') from e
     if _within(full, root) or any(_within(full, Path(r).resolve()) for r in ctx.allowed_roots):
         return full
-    if ctx.allowed_roots:
-        raise ValueError(f"path {p!r} is outside the session's working directory and its other permitted directories")
-    raise ValueError(f"path {p!r} is outside the session's working directory")
+    others = " and its other permitted directories" if ctx.allowed_roots else ""
+    raise ValueError(f'path "{p}" is outside the session\'s working directory{others}')
+
+
+def _resolve_readable_path(ctx: AgentToolContext, p: str) -> Path:
+    with suppress(OSError):
+        full = _canonicalize(Path(ctx.workdir).resolve() / p)
+        if any(_within(full, root) for root in ctx._saved_output_dirs()):
+            return full
+    return resolve_path(ctx, p)
 
 
 def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path: str) -> None:
@@ -424,11 +453,13 @@ def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path
 
     Roots resolve at check time, exactly like `allowed_roots` in
     `resolve_path` — a symlinked entry must not grant access on one
-    side while its write protection misses on the other.
+    side while its write protection misses on the other. The directories of
+    saved `bash` outputs do not, because a command can replace them.
     """
-    for root in ctx.read_only_roots:
+    resolved = ((root, Path(root).resolve()) for root in ctx.read_only_roots)
+    for root, real in (*resolved, *((root, root) for root in ctx._saved_output_dirs())):
         # Not `_within`: a refusal must not depend on letter case on Windows, and `is_relative_to` ignores it there.
-        if target.is_relative_to(Path(root).resolve()):
+        if target.is_relative_to(real):
             raise ToolError(f"{op}: {file_path} is inside read-only directory {root}")
 
 
@@ -454,45 +485,72 @@ class BashResult(NamedTuple):
     """
 
     output: str
-    """The command's combined stdout + stderr (ANSI escapes stripped, possibly
-    truncated to the last `BASH_OUTPUT_LIMIT` bytes)."""
+    """The command's stdout and then its stderr, or stderr first if it failed, without ANSI escapes.
+    After `BASH_OUTPUT_LIMIT` characters it ends with the path of a file that has all of it."""
 
     exit_code: int
-    """The command's exit status. `-1` when the exit code could not be parsed
-    from the shell sentinel (e.g. truncated output)."""
+    """The command's exit status, or the shell's when the command ended the shell."""
 
 
 class BashSession:
     """A persistent `/bin/bash` process; cwd, env and jobs survive across calls.
 
     Warning: `BashSession` is **stateful and not safe to share concurrently**.
-    Interleaved `exec` calls would race for the same stdin/stdout
-    pipes (mixed input, output read by the wrong caller, and corrupted
-    sentinel detection). Each `AgentToolContext` creates its own
-    session, so the safe pattern is *one context per session* — never a
-    single `AgentToolContext` (or hand-constructed `BashSession`) shared
-    across multiple sessions running on different self-hosted environments.
-    Holding the shared instance behind a per-call lock would serialize all
-    bash work and is almost certainly not what you want.
+    Interleaved `exec` calls would race for the same pipes, and one shell
+    shared by several sessions mixes their state. Use one `AgentToolContext`
+    per session. `beta_bash_tool` runs the calls for one shell in turn.
     """
 
-    def __init__(self, proc: anyio.abc.Process) -> None:
+    def __init__(self, proc: subprocess.Popen[bytes], *, watchdog: subprocess.Popen[bytes] | None) -> None:
         """Use `BashSession.start` to construct — `__init__` takes an
         already-spawned process and is intended for internal use."""
         self._proc = proc
+        self._reader = _BashReader(proc)
+        self._saved_output_dir: Path | None = None
+
+        self._group: int | None = proc.pid
+        """`None` once it was killed, because the id can then be reused."""
+
+        self._reaper = threading.Thread(target=self._kill_after_exit, args=(watchdog,), daemon=True)
+        self._reaper.start()
+
+        self._keeps_saved_output = True
+        """`False` once `close` was called, which can be while a command runs."""
 
     @classmethod
     async def start(cls, workdir: str | os.PathLike[str], *, env: Optional[Mapping[str, str]] = None) -> BashSession:
         base = dict(env) if env is not None else _default_bash_env()
-        proc = await anyio.open_process(
+        # Not in a thread, where a cancelled task would lose the shell. `asyncio` starts its processes the same way.
+        proc = subprocess.Popen(
             ["/bin/bash", "--noprofile", "--norc"],
+            bufsize=0,
             cwd=workdir,
-            env={**base, "PS1": "", "PS2": "", "TERM": "dumb"},
+            env={**base, "PS1": "", "PS2": "", "TERM": "dumb", "HISTFILE": ""},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE,
+            # A process group of its own, which `close` kills.
+            start_new_session=True,
         )
-        return cls(proc)
+        assert proc.stdin is not None
+        os.set_blocking(proc.stdin.fileno(), False)
+        watchdog = None
+        # `exec` reports a shell that has already ended.
+        with suppress(OSError):
+            proc.stdin.write(_BASH_SETUP)
+            # It kills the group when our process dies, which ends its input.
+            watchdog = subprocess.Popen(
+                ["/bin/bash", "--noprofile", "--norc", "-c", f"read; kill -KILL -- -{proc.pid}"],
+                cwd="/",
+                env={},
+                stdin=subprocess.PIPE,
+                # It only holds the read ends, so that no command gets SIGPIPE and goes on when our process dies.
+                stdout=proc.stdout,
+                stderr=proc.stderr,
+                # What kills our process group must not kill it.
+                start_new_session=True,
+            )
+        return cls(proc, watchdog=watchdog)
 
     @property
     def closed(self) -> bool:
@@ -502,118 +560,310 @@ class BashSession:
         `BashSession.closed` boolean — porting code between the two SDKs
         should not have to flip the sense of this check.
         """
-        return self._proc.returncode is not None
+        return self._group is None or self._proc.returncode is not None
 
     async def exec(self, cmd: str, timeout: float = BASH_DEFAULT_TIMEOUT) -> BashResult:
+        """Run `cmd` in the shell.
+
+        A timeout or a cancellation kills the shell and everything it started, and so does a command that ends the
+        shell. A session whose shell has ended still needs `close`, which removes its output file.
+
+        Raises:
+          TimeoutError: if the command ran for `timeout` seconds. The message has the output so far.
+          RuntimeError: if the shell had already ended.
+        """
         if self.closed:
             raise RuntimeError("bash session terminated; restart required")
-        assert self._proc.stdin is not None and self._proc.stdout is not None
-        stdin = self._proc.stdin
-        stdout = self._proc.stdout
         # Per-call nonce so a command that prints a fixed marker can't spoof the
-        # exit-code framing. The `''` split keeps the literal out of what we
+        # exit-code framing. The split keeps the literal out of what we
         # write to stdin — only the shell's printf reassembles it.
         sentinel = f"__ANT_CMD_{uuid.uuid4().hex}_DONE__"
-        sentinel_split = f"{sentinel[:8]}''{sentinel[8:]}"
-        # </dev/null: a stdin-reading command (`cat`, `read`) gets EOF instead
-        # of blocking on the shared pipe until the timeout.
-        wrapped = f"{{ {cmd}\n}} </dev/null 2>&1; printf '\\n{sentinel_split}%d\\n' $?\n"
-        await stdin.send(wrapped.encode())
+        report = f"\\builtin printf '\\n%s%s%d\\n' {sentinel[:8]} {sentinel[8:]}"
+        quoted = cmd.replace("'", "'\\''")
+        wrapped = (
+            # `eval` keeps most syntax errors from ending the shell, and its braces keep any of the command from running
+            # then. A final backslash needs both newlines. The assignment keeps `set -e` from failing `false && x`.
+            f"\\builtin unset __ant_status; {{ \\builtin eval '{{ :\n{quoted}\n\n}}\n__ant_status=$?'; }} "
+            # A command that reads stdin gets EOF, and one that redirects the shell's output does so for this call only.
+            # The status is 1 for a shell that ends here because it could not get its input back.
+            '</dev/null >&30 2>&31; ! \\builtin : "${__ant_status=$?}"\n'
+            # On a line of its own, because after `set -m` an interrupt drops the rest of the line. The assignment fails
+            # in bash 5.3 after `a=(1`, as would every later one. `\builtin` skips functions and aliases.
+            f'__ant_status=${{__ant_status-$?}} && {report} "$__ant_status" >&31 && {report} 0 >&30 || \\builtin exit\n'
+        ).encode()
+        # A call that is already cancelled leaves the shell alone.
+        await anyio.lowlevel.checkpoint()
 
-        buf = bytearray()
-        truncated = False
-        marker = sentinel.encode()
-
-        async def read_until_sentinel() -> None:
-            nonlocal truncated
-            while True:
-                try:
-                    chunk = await stdout.receive(4096)
-                except anyio.EndOfStream:
-                    return
-                if not chunk:
-                    return
-                buf.extend(chunk)
-                if len(buf) > BASH_OUTPUT_LIMIT:
-                    # Keep only the tail so the sentinel remains detectable and
-                    # the buffer cannot grow without bound.
-                    del buf[: len(buf) - BASH_OUTPUT_LIMIT]
-                    truncated = True
-                if marker in buf:
-                    return
-
+        output = self._reader.output = _BashOutput(sentinel)
         try:
             with anyio.fail_after(timeout):
-                await read_until_sentinel()
+                await self._send(wrapped)
+                delay = 0.0001
+                while output.exit_code is None and self._reaper.is_alive():
+                    await anyio.sleep(delay := min(delay * 2, 0.01))
         except TimeoutError as e:
-            # This call's own deadline fired. Tear down the subprocess so the
-            # timed-out command can't bleed into the next call. Shielded so the
-            # teardown still completes if an outer scope is also cancelling.
-            with anyio.CancelScope(shield=True):
-                await self.close()
-            raise TimeoutError(f"bash command timed out after {timeout}s") from e
-        except anyio.get_cancelled_exc_class():
-            # A cancellation from *any outer scope* (e.g. the session runner's
-            # `TOOL_TIMEOUT` fail_after winning a race, or a worker-wide
-            # shutdown) unwinds this call without ever raising `TimeoutError`,
-            # so the branch above never runs. Without closing here the
-            # subprocess would be left alive with the in-flight command still
-            # queued, and the NEXT exec() would read this command's stale
-            # output + old sentinel — silent cross-call corruption. Close it
-            # (shielded, since we're already cancelled) and re-raise the
-            # cancellation; never swallow it.
-            with anyio.CancelScope(shield=True):
-                await self.close()
+            await self._kill_unless_ended(output)
+            text, _ = await self._finish(output, -1, stderr_end=f"\ncommand timed out after {timeout:g}s\n")
+            raise TimeoutError(text) from e
+        except BaseException:
+            # Otherwise the next call would read this command's output.
+            await self._kill_unless_ended(output)
+            await self._finish(output, -1)
             raise
 
-        text = _ANSI.sub("", buf.decode(errors="replace"))
-        idx = text.rfind(sentinel)
-        if idx < 0:
-            return BashResult(text.strip(), -1)
-        out = text[:idx].rstrip("\n")
-        tail = text[idx + len(sentinel) :].strip()
-        try:
-            code = int(tail.splitlines()[0]) if tail else -1
-        except ValueError:
-            code = -1
-        if truncated:
-            out = "[output truncated]\n" + out
-        return BashResult(out, code)
+        if output.exit_code is not None:
+            return await self._finish(output, output.exit_code)
+        # The command ended the shell, as `exit` does.
+        await self._kill()
+        return await self._finish(output, self._proc.returncode)
 
     async def close(self) -> None:
-        if self._proc.stdin is not None:
-            with anyio.CancelScope(shield=True):
-                try:
-                    await self._proc.stdin.aclose()
-                except Exception:
-                    pass
-        if self._proc.returncode is None:
-            self._proc.kill()
-            with anyio.move_on_after(2):
-                await self._proc.wait()
+        """Kill the shell and everything it started, and remove its output file."""
+        self._keeps_saved_output = False
+        await self._kill()
         with anyio.CancelScope(shield=True):
+            await run_sync(self._remove_saved_output)
+
+    async def _send(self, data: bytes) -> None:
+        assert self._proc.stdin is not None
+        rest = memoryview(data)
+        with suppress(BrokenPipeError):
+            while not self.closed and (rest := rest[self._proc.stdin.write(rest) or 0 :]):
+                await anyio.sleep(0.001)
+
+    async def _finish(self, output: _BashOutput, exit_code: int, *, stderr_end: str = "") -> BashResult:
+        def finish() -> str:
+            self._reader.drop_output()
+            text = output.finish(exit_code, stderr_end=stderr_end, create_file=self._replace_saved_output)
+            if not self._keeps_saved_output:
+                self._remove_saved_output()
+            return text
+
+        text = ""
+        with anyio.CancelScope(shield=True):
+            text = await run_sync(finish)
+        return BashResult(text, exit_code)
+
+    async def _kill_unless_ended(self, output: _BashOutput) -> None:
+        # After SIGINT in `$(...)`, bash 5.1 and later still run the outer command, with that part empty.
+        if output.exit_code is None:
+            await self._kill()
+
+    async def _kill(self) -> None:
+        assert self._proc.stdin is not None
+        self._kill_group()
+        self._proc.stdin.close()
+        with anyio.CancelScope(shield=True):
+            await run_sync(self._reaper.join, 2)
+
+    def _kill_after_exit(self, watchdog: subprocess.Popen[bytes] | None) -> None:
+        self._proc.wait()
+        # A background job can keep the pipe open after the shell has ended.
+        self._reader.thread.join(_BASH_EXIT_DRAIN)
+        self._kill_group()
+        if watchdog:
+            with watchdog:
+                watchdog.kill()
+
+    def _kill_group(self) -> None:
+        group, self._group = self._group, None
+        if group is not None:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGKILL)
+
+    def _replace_saved_output(self) -> IO[bytes]:
+        self._remove_saved_output()
+        # Only the parent is resolved: a command can replace the new directory with a symlink to `/` at any time.
+        parent = os.path.realpath(tempfile.gettempdir())
+        directory = self._saved_output_dir = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
+        return tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+
+    def _remove_saved_output(self) -> None:
+        directory, self._saved_output_dir = self._saved_output_dir, None
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
+            # A command can have replaced it with a symlink, which `rmtree` refuses.
+            with suppress(OSError):
+                directory.unlink()
+
+
+# Commands get the pipes from 30 and 31, numbers that scripts rarely use. They are copies of 10 and 11, where the shell
+# saves 1 and 2 inside the braces, so the programs that it runs do not get them. The shell's own output drops what
+# traps and `set -xv` print around a command, and the NUL ends what it printed at its start, such as a locale warning.
+_BASH_SETUP = (
+    b"exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1; command printf '\\0' >&31\n"
+)
+
+
+class _BashReader:
+    """Also reads between commands, when a background job would block on a full pipe."""
+
+    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+        self.output: _BashOutput | None = None
+        """`None` between commands, when the output is dropped."""
+
+        self._lock = threading.Lock()
+        """Keeps `thread` from adding to an output that is finished."""
+
+        self.thread = threading.Thread(target=self._read, args=(proc.stdout, proc.stderr), daemon=True)
+        self.thread.start()
+
+    def drop_output(self) -> None:
+        with self._lock:
+            self.output = None
+
+    def _read(self, stdout: IO[bytes], stderr: IO[bytes]) -> None:
+        is_set_up = False
+        with stdout, stderr, selectors.PollSelector() as pipes:
+            pipes.register(stdout, selectors.EVENT_READ)
+            pipes.register(stderr, selectors.EVENT_READ)
+            # A process that left the shell's group survives the kill, and would get SIGPIPE from a closed pipe.
+            while pipes.get_map():
+                for pipe, _ in pipes.select():
+                    if not (chunk := os.read(pipe.fd, 65536)):
+                        pipes.unregister(pipe.fd)
+                    if pipe.fileobj is stderr and not is_set_up:
+                        is_set_up = b"\0" in chunk
+                        chunk = chunk.partition(b"\0")[2]
+                    with self._lock:
+                        if self.output is not None:
+                            (self.output.stderr if pipe.fileobj is stderr else self.output.stdout).add(chunk)
+
+
+class _BashOutput:
+    def __init__(self, sentinel: str) -> None:
+        self.stdout = _BashStream(sentinel)
+        self.stderr = _BashStream(sentinel)
+
+    @property
+    def exit_code(self) -> int | None:
+        return None if self.stdout.status is None else self.stderr.status
+
+    def finish(self, exit_code: int, *, stderr_end: str, create_file: Callable[[], IO[bytes]]) -> str:
+        with closing(self.stdout), closing(self.stderr):
+            self.stdout.finish()
+            self.stderr.finish(stderr_end)
+            # A long text loses its end, and the reason for a failure is usually in stderr.
+            first, second = (self.stdout, self.stderr) if exit_code == 0 else (self.stderr, self.stdout)
+            separator = "\n" if self.stderr.start else ""
+
+            start = first.start + separator + second.start
+            code_units = start.encode("utf-16-le")
+            if len(code_units) <= 2 * BASH_OUTPUT_LIMIT:
+                return _ANSI.sub("", start).rstrip("\n")
+
+            kept = code_units[: 2 * BASH_OUTPUT_LIMIT].decode("utf-16-le", errors="ignore")
+            cut_lines = 1 + first.line_breaks + len(separator) + second.line_breaks - kept.count("\n")
+            saved = _save_output(create_file, chain(first.texts(), [separator], second.texts()))
+            return f"{_ANSI.sub('', kept)}\n\n... [{cut_lines} lines truncated] {saved}..."
+
+
+class _BashStream:
+    def __init__(self, sentinel: str) -> None:
+        self.status: int | None = None
+
+        self.start = ""
+        """All of the text, or more than `BASH_OUTPUT_LIMIT` characters of it."""
+
+        self.line_breaks = 0
+
+        self._sentinel = sentinel
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+        self._pending = ""
+        """The latest text, which may be the start of the sentinel."""
+
+        self._rest: IO[bytes] | OSError | None = None
+        """What follows `start`, or why it was not kept."""
+
+    def add(self, chunk: bytes) -> None:
+        if self.status is not None:
+            return
+
+        self._pending += self._decoder.decode(chunk)
+        before, found, after = self._pending.partition(self._sentinel)
+        if not found:
+            keep = len("\n" + self._sentinel)
+            text, self._pending = self._pending[:-keep], self._pending[-keep:]
+            self._keep(text)
+        elif "\n" in after:
+            # A background job can print between the shell's newline and the sentinel.
+            self._pending = before.removesuffix("\n")
+            self._decoder.reset()
+            self.status = int(after.partition("\n")[0])
+
+    def finish(self, end: str = "") -> None:
+        self._keep(self._pending + self._decoder.decode(b"", final=True) + end)
+
+    def texts(self) -> Iterator[str]:
+        yield self.start
+        if isinstance(self._rest, OSError):
+            raise self._rest
+        if self._rest is not None:
+            self._rest.seek(0)
+            yield from codecs.iterdecode(iter(partial(self._rest.read, 65536), b""), "utf-8")
+
+    def close(self) -> None:
+        if self._rest is not None and not isinstance(self._rest, OSError):
+            with suppress(OSError):
+                self._rest.close()
+
+    def _keep(self, text: str) -> None:
+        self.line_breaks += text.count("\n")
+        if len(self.start) <= BASH_OUTPUT_LIMIT:
+            self.start += text
+        elif not isinstance(self._rest, OSError):
             try:
-                await self._proc.aclose()
-            except Exception:
-                pass
+                self._rest = self._rest or tempfile.TemporaryFile()
+                if self._rest.tell() < _BASH_SAVED_OUTPUT_BYTES:
+                    self._rest.write(text.encode())
+            except OSError as e:
+                self.close()
+                self._rest = e
+
+
+def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str]) -> str:
+    """Returns the sentence that names the file, which is empty if it could not be written."""
+    saved, bytes_left = "Full output", _BASH_SAVED_OUTPUT_BYTES
+    try:
+        with create_file() as file, ExitStack() as on_error:
+            on_error.callback(os.unlink, file.name)
+            for data in map(str.encode, texts):
+                # `read` refuses half a character.
+                file.write(data[:bytes_left].decode(errors="ignore").encode())
+                bytes_left -= len(data)
+                if bytes_left < 0:
+                    saved = f"First {_BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output"
+                    break
+            file.flush()
+            on_error.pop_all()
+    except OSError:
+        return ""
+    return f"{saved} saved to: {file.name} — use read with view_range to read specific portions. "
+
+
+_BASH_HOW_TO_RESTART = (
+    "Call bash with restart set to true to start a new one. It starts in the original working directory, "
+    "without the old shell's variables, activated environments and background jobs."
+)
+_BASH_SHELL_GONE = f"[The shell is gone. {_BASH_HOW_TO_RESTART}]"
+_BASH_COMMAND_NOT_RUN = f"[This command did not run, because the shell is gone. {_BASH_HOW_TO_RESTART}]"
+
+
+class _ThreadShell:
+    def __init__(self) -> None:
+        self.lock = anyio.Lock()
+        """Held for one call."""
+
+        self.session: BashSession | None = None
 
 
 def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @asynccontextmanager
     async def bash_tool() -> AsyncIterator[Callable[..., Awaitable[str]]]:
-        """Run a command in a persistent bash shell."""
-        # The bash tool owns its own persistent shell for the lifetime of the
-        # tool run. Defining it as an async context manager lets the tool runner
-        # drive this cleanup on exit, so the bash tool no longer needs
-        # AgentToolContext purely for that lifecycle — it only reads the workdir
-        # and subprocess env off `ctx`.
-        session: BashSession | None = None
-
-        async def _session() -> BashSession:
-            nonlocal session
-            if session is None:
-                session = await BashSession.start(ctx.workdir, env=ctx.env)
-            return session
+        """Run a bash command in a persistent shell. State (cwd, env vars) persists across calls."""
+        # A shell stays here after it was closed, so that later calls are refused.
+        shells: dict[tuple[str, str | None] | None, _ThreadShell] = {}
 
         # `Optional[...]` (not `| None`) because `@beta_async_tool`
         # evaluates these annotations at runtime via pydantic, and PEP 604 union
@@ -621,30 +871,44 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
         async def bash(
             command: Optional[str] = None, restart: Optional[bool] = None, timeout_ms: Optional[int] = None
         ) -> str:
-            nonlocal session
-            if restart:
-                if session is not None:
-                    await session.close()
-                    session = None
-                await _session()
-                return "bash session restarted"
-            if not command:
-                raise ToolError("bash: command is required")
-            timeout = timeout_ms / 1000.0 if timeout_ms else BASH_DEFAULT_TIMEOUT
-            try:
-                s = await _session()
-                out, code = await s.exec(command, timeout=timeout)
-            except (RuntimeError, TimeoutError) as e:
-                raise ToolError(f"bash: {e}") from e
+            timeout = BASH_DEFAULT_TIMEOUT
+            if timeout_ms is not None and timeout_ms > 0:
+                timeout = min(timeout_ms / 1000.0, timeout)
+
+            thread_id, exit_stack = current_session_thread.get() or (None, tool_exit_stack)
+            shell = shells.setdefault(thread_id, _ThreadShell())
+            async with shell.lock:
+                # The lock can pass to a call that was cancelled at the same moment.
+                await anyio.lowlevel.checkpoint_if_cancelled()
+                if restart:
+                    if shell.session is not None:
+                        await shell.session.close()
+                        shell.session = None
+                    if not command:
+                        return "bash session restarted"
+                if not command:
+                    raise ToolError("bash: command is required")
+                if shell.session is None:
+                    shell.session = await ctx._start_shell()
+                    exit_stack.push_async_callback(shell.session.close)
+                elif shell.session.closed:
+                    raise ToolError(_BASH_COMMAND_NOT_RUN)
+                try:
+                    out, code = await shell.session.exec(command, timeout=timeout)
+                except TimeoutError as e:
+                    out, code = str(e), -1
+                except RuntimeError as e:
+                    out, code = f"bash: {e}", -1
+                if shell.session.closed:
+                    out = f"{out or '(no output)'}\n{_BASH_SHELL_GONE}"
+
             if code != 0:
-                raise ToolError(out)
+                # The API refuses an error result with no content.
+                raise ToolError(out or "(no output)")
             return out
 
-        try:
+        async with AsyncExitStack() as tool_exit_stack:
             yield bash
-        finally:
-            if session is not None:
-                await session.close()
 
     # `@beta_async_tool` detects the async context manager, enters it lazily
     # on first call to obtain the `bash` callable, and drives its `__aexit__`
@@ -660,7 +924,7 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
 def _read_binary_block(target: Path, file_path: str, size: int, media_type: str, ctx: AgentToolContext) -> BetaContent:
     """Read an image/PDF as a base64 `image`/`document` content block.
 
-    The text cap does not apply here — its 256 KiB default would reject most
+    The text cap does not apply here — its default would reject most
     real images. Instead the media caps (`max_image_base64_bytes` /
     `max_pdf_bytes`, defaulting to the API's own limits) govern, checked
     against the stat size before opening (same OOM rationale as the text path)
@@ -691,7 +955,7 @@ def beta_read_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     async def read(file_path: str, view_range: Optional[List[int]] = None) -> BetaFunctionToolResultType:
         """Read a file rooted at the working directory."""
         try:
-            target = resolve_path(ctx, file_path)
+            target = _resolve_readable_path(ctx, file_path)
         except ValueError as e:
             raise ToolError(f"read: {e}") from e
         if view_range and len(view_range) != 2:
@@ -710,7 +974,7 @@ def beta_read_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
                 if view_range:
                     raise ToolError("read: view_range is not supported for image/PDF files")
                 return [_read_binary_block(target, file_path, st.st_size, media_type, ctx)]
-            limit = _resolve_max_bytes(ctx.max_file_bytes)
+            limit = _resolve_max_bytes(ctx.max_file_bytes, _DEFAULT_MAX_READ_BYTES)
             if limit is not None and st.st_size > limit:
                 if not view_range:
                     raise ToolError(
@@ -868,7 +1132,7 @@ def beta_grep_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     async def grep(pattern: str, path: Optional[str] = None) -> str:
         """Search file contents for a regular expression."""
         try:
-            search = resolve_path(ctx, path) if path else Path(ctx.workdir).resolve()
+            search = _resolve_readable_path(ctx, path) if path else Path(ctx.workdir).resolve()
         except ValueError as e:
             raise ToolError(f"grep: {e}") from e
 
