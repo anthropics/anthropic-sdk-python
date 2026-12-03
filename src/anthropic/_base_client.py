@@ -73,6 +73,7 @@ from ._types import (
     not_given,
 )
 from ._utils import (
+    SensitiveHeadersFilter,
     is_dict,
     is_list,
     asyncify,
@@ -134,6 +135,7 @@ from ._utils._httpx import get_environment_proxies
 from ._error_classes import make_status_error
 
 log: logging.Logger = logging.getLogger(__name__)
+log.addFilter(SensitiveHeadersFilter())
 
 # TODO: make base page type vars covariant
 SyncPageT = TypeVar("SyncPageT", bound="BaseSyncPage[Any]")
