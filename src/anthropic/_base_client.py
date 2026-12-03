@@ -89,6 +89,7 @@ from ._models import GenericModel, FinalRequestOptions, validate_type, construct
 from ._request import APIRequest
 from ._tracing import (
     ApiCall,
+    ApiCallResult,
     get_tracer,
     start_api_call_span,
     inject_trace_headers,
@@ -516,6 +517,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         ```
         """
         return {**self._open_telemetry, "traces": {**self._open_telemetry["traces"]}}
+
+    def _finish_api_call_span(self, span: trace.Span, result: ApiCallResult) -> None:
+        """Records the call's `result` on its span, and ends the span, or has the body of the response end it."""
+        finish_api_call_span(self, span, result)
 
     def _enforce_trailing_slash(self, url: URL) -> URL:
         if url.raw_path.endswith(b"/"):
@@ -1338,7 +1343,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
         except BaseException as err:
-            finish_api_call_span(self, span, call.result(options, error=err, cast_to=cast_to))
+            self._finish_api_call_span(span, call.result(options, error=err, cast_to=cast_to))
             raise
 
     def _request(
@@ -1383,7 +1388,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                         )
                         if call is not None:
                             call_result = call.result(options, response=response, data=result, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return result
                 else:
                     request = APIRequest(
@@ -1402,7 +1407,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                                 chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
                             )
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _StreamT], value)
                     response = chain_result.http_response
             except Exception as err:
@@ -1443,13 +1448,15 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
 
         raise RuntimeError("could not resolve response (should never happen)")
 
-    def _build_middleware_chain(self, call: ApiCall | None = None) -> CallNext | None:
+    def _build_middleware_chain(
+        self,
+        call: ApiCall | None = None,
+    ) -> CallNext | None:
         """Build the middleware invocation chain.
 
         The chain only depends on the immutable `self._middleware` tuple so it is built
         once at construction time. It is invoked once per HTTP attempt, inside the
-        SDK's retry loop, with that attempt's `APIRequest`. A traced API call builds
-        its own, whose attempts are recorded on `call`.
+        SDK's retry loop, with that attempt's `APIRequest`.
         """
         if not self._middleware:
             return None
@@ -1457,7 +1464,10 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         def base_handler(req: APIRequest) -> APIResponse[Any]:
             options = _prepare_middleware_options(req)
             response, prepared = self._attempt_request(
-                options, stream=req.stream, retries_taken=req.retries_taken, call=call
+                options,
+                stream=req.stream,
+                retries_taken=req.retries_taken,
+                call=call,
             )
             return cast(
                 "APIResponse[Any]",
@@ -1525,7 +1535,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         options it was sent with — status handling (the retry policy, raising typed
         errors for the caller) happens above, where middleware can inspect error
         responses first. Connection failures raise typed errors (`APITimeoutError`,
-        `APIConnectionError`). `call`, an API call that has a span, records the attempt.
+        `APIConnectionError`).
         """
         options = self._prepare_options(options)
 
@@ -2139,7 +2149,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
         except BaseException as err:
-            finish_api_call_span(self, span, call.result(options, error=err, cast_to=cast_to))
+            self._finish_api_call_span(span, call.result(options, error=err, cast_to=cast_to))
             raise
 
     async def _request(
@@ -2184,7 +2194,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                         )
                         if call is not None:
                             call_result = call.result(options, response=response, data=result, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return result
                 else:
                     request = APIRequest(
@@ -2203,7 +2213,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                                 chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
                             )
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _AsyncStreamT], value)
                     response = chain_result.http_response
             except Exception as err:
@@ -2244,13 +2254,15 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
 
         raise RuntimeError("could not resolve response (should never happen)")
 
-    def _build_middleware_chain(self, call: ApiCall | None = None) -> AsyncCallNext | None:
+    def _build_middleware_chain(
+        self,
+        call: ApiCall | None = None,
+    ) -> AsyncCallNext | None:
         """Build the middleware invocation chain.
 
         The chain only depends on the immutable `self._middleware` tuple so it is built
         once at construction time. It is invoked once per HTTP attempt, inside the
-        SDK's retry loop, with that attempt's `APIRequest`. A traced API call builds
-        its own, whose attempts are recorded on `call`.
+        SDK's retry loop, with that attempt's `APIRequest`.
         """
         if not self._middleware:
             return None
@@ -2258,7 +2270,10 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         async def base_handler(req: APIRequest) -> AsyncAPIResponse[Any]:
             options = _prepare_middleware_options(req)
             response, prepared = await self._attempt_request(
-                options, stream=req.stream, retries_taken=req.retries_taken, call=call
+                options,
+                stream=req.stream,
+                retries_taken=req.retries_taken,
+                call=call,
             )
             return cast(
                 "AsyncAPIResponse[Any]",
@@ -2330,7 +2345,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         options it was sent with — status handling (the retry policy, raising typed
         errors for the caller) happens above, where middleware can inspect error
         responses first. Connection failures raise typed errors (`APITimeoutError`,
-        `APIConnectionError`). `call`, an API call that has a span, records the attempt.
+        `APIConnectionError`).
         """
         options = await self._prepare_options(options)
 
