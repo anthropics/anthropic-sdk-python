@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import errno
 from typing import Any
 from pathlib import Path
 
@@ -8,7 +10,10 @@ import pytest
 from pytest import param
 
 from anthropic import AsyncAnthropic
+from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.environments import EnvironmentWorker
+from anthropic.lib.tools._memories import MARKER_PATH
+from anthropic.lib.tools._file_store import FileStore
 from anthropic.lib.tools.agent_toolset import AgentToolContext
 
 from ._fake_anthropic import created, deleted, updated
@@ -17,10 +22,14 @@ from ..test_session_runner import ENDED_TURN, about
 from ...environments._schedules import run
 from ...environments.test_poller import NO_CLIENT_RETRIES
 from ...environments.test_worker import IDS, DISPATCHED, capturing, requeued_and_claimed
-from ...environments._fake_work_api import Fault, FakeApi, secret_of
+from ...environments._fake_work_api import Fault, Trace, FakeApi, secret_of
 
 REPLACED: list[Step] = [(5, "remove_memory_file", "note.md"), (5, "write_memory_file", "new.md", "new")]
 REMOVED_LAST: Step = (45, "remove_memory_file", "note.md")
+NOT_SAVED = "not saved to memory, so the change was not made"
+NOT_CONFIRMED = "the memory store did not confirm the change, so read the file again before you retry"
+NO_ANSWER = f"{NOT_CONFIRMED}: no answer within 30 seconds"
+NEEDS_PYDANTIC_V2 = pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
 WITH_TOKEN = IDS | {"work_secret": secret_of("token_0")}
 
 
@@ -39,6 +48,28 @@ def edit(at: float, text: str = "edit") -> Step:
 
 def short_turn(at: float) -> list[Step]:
     return [(at, "start_turn"), (at, "end_turn")]
+
+
+def accepting_8_bytes(api: FakeApi) -> list[Step]:
+    api.memory.max_content_bytes = 8
+    return []
+
+
+def texts_sent(trace: Trace) -> list[list[str]]:
+    events = [json.loads(request.http.content)["events"][0] for request in trace.of("send")]
+    return [[block["text"] for block in event["content"]] for event in events]
+
+
+def errors_sent(trace: Trace) -> list[bool]:
+    return [json.loads(request.http.content)["events"][0]["is_error"] for request in trace.of("send")]
+
+
+def writing(path: Path, content: str, id: str = "a") -> Call:
+    return Call(id, "write", extra={"input": {"file_path": str(path), "content": content}})
+
+
+def reading(path: Path) -> Call:
+    return Call("read", "read", extra={"input": {"file_path": str(path)}})
 
 
 @pytest.mark.parametrize("access, read_only", [("read_write", False), ("read_only", True)])
@@ -84,6 +115,241 @@ def test_memory_is_synced_after_a_call_once_the_interval_has_passed(
 
     assert trace.times("memory_write") == about(uploads)
     assert trace.api.memory.files == {"note.md": "edit at 65"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_write_is_saved_before_its_result_and_without_a_listing(notes: Path, name: str) -> None:
+    trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"), at=2)], until=5, tools=None)
+
+    kinds = [request.kind for request in trace.of("memory_read", "memory_write", "send") if 1 < request.at < 5]
+    assert kinds == ["memory_write", "send"]
+    assert trace.api.memory.files[name] == "v2"
+    assert texts_sent(trace) == [[f"wrote 2 bytes to {notes / name}"]]
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_keeps_the_file_executable(notes: Path) -> None:
+    modes: list[int] = []
+
+    def executable(_api: FakeApi) -> list[Step]:
+        (notes / "note.md").chmod(0o755)
+        return []
+
+    def look(_api: FakeApi) -> list[Step]:
+        modes.append((notes / "note.md").stat().st_mode & 0o100)
+        return []
+
+    calls = requiring_action(writing(notes / "note.md", "v2"), at=2)
+
+    run([attached(notes), (1, executable), *calls, (4, look)], until=5, tools=None)
+
+    assert modes == [0o100]
+
+
+def test_only_the_requests_of_a_sync_get_a_short_timeout(notes: Path) -> None:
+    trace = run([attached(notes), *requiring_action(Call("a", seconds=20)), edit(5)], until=30)
+
+    first, *later = [request.http.extensions["timeout"]["read"] for request in trace.of("memory_read")]
+    assert first == 600
+    assert later and set(later) == {30}
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_outside_the_memory_folders_sends_no_memory_request(notes: Path, tmp_path: Path) -> None:
+    call = writing(tmp_path / "other.md", "v1")
+
+    trace = run([attached(notes), *requiring_action(call)], until=5, tools=None, workdir=tmp_path)
+
+    assert (tmp_path / "other.md").read_text() == "v1"
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize(
+    "tool, input, name, read",
+    [
+        ("write", {"content": "123456789"}, "new.md", "no such file or directory"),
+        ("write", {"content": "123456789"}, "note.md", "v1"),
+        ("edit", {"old_string": "v1", "new_string": "123456789"}, "note.md", "v1"),
+    ],
+)
+def test_write_that_the_store_refuses_fails_and_changes_nothing(
+    notes: Path, tool: str, input: dict[str, str], name: str, read: str
+) -> None:
+    call = Call("a", tool, extra={"input": {"file_path": str(notes / name), **input}})
+    calls = requiring_action(call, reading(notes / name))
+
+    trace = run([attached(notes), (0, accepting_8_bytes), *calls], until=5, tools=None)
+
+    assert errors_sent(trace)[0]
+    assert texts_sent(trace)[0] == [f"{tool}: {notes / name}: {NOT_SAVED}: refused"]
+    assert texts_sent(trace)[1][0].endswith(read)
+    assert len(trace.api.memory.received) == 1
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize(
+    "fault, error", [(403, f"{NOT_SAVED}: injected"), (503, f"{NOT_CONFIRMED}: injected"), ("hang", NO_ANSWER)]
+)
+def test_write_fails_when_its_upload_fails(notes: Path, fault: Fault, error: str) -> None:
+    calls = requiring_action(writing(notes / "note.md", "v2"), reading(notes / "note.md"), at=2)
+    steps = [attached(notes), (1, "fail", "a", "memory_write", fault), *calls]
+
+    trace = run(steps, until=40, tools=None, client_options=NO_CLIENT_RETRIES)
+
+    assert texts_sent(trace) == [[f"write: {notes / 'note.md'}: {error}"], ["v1"]]
+    assert trace.api.memory.files == {"note.md": "v1"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+@pytest.mark.parametrize("retried", [False, True])
+def test_write_that_was_saved_without_a_response_stays_saved(notes: Path, name: str, retried: bool) -> None:
+    calls = [writing(notes / name, "v2"), *[writing(notes / name, "v2", id="b")] * retried]
+    lost_response = (1, "fail", "a", "memory_write", "reset", 1, True)
+    steps = [attached(notes), lost_response, *requiring_action(*calls, at=2), (5, "terminate")]
+
+    trace = run(steps, until=10, tools=None, client_options=NO_CLIENT_RETRIES)
+
+    assert errors_sent(trace) == [True, *[False] * retried]
+    assert trace.api.memory.files == {"note.md": "v1", name: "v2"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_later_change_is_uploaded_over_a_write_that_was_saved_without_a_response(notes: Path, name: str) -> None:
+    lost_response = (1, "fail", "a", "memory_write", "reset", 1, True)
+    calls = requiring_action(writing(notes / name, "v2"), at=2)
+    steps = [attached(notes), lost_response, *calls, (4, "write_memory_file", name, "later"), (5, "terminate")]
+
+    trace = run(steps, until=10, tools=None, client_options=NO_CLIENT_RETRIES)
+
+    assert errors_sent(trace) == [True]
+    assert trace.api.memory.files == {"note.md": "v1", name: "later"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_write_succeeds_when_the_client_retries_an_upload_that_was_saved(notes: Path, name: str) -> None:
+    lost_response = (1, "fail", "a", "memory_write", "reset", 1, True)
+    steps = [attached(notes), lost_response, *requiring_action(writing(notes / name, "v2"), at=2)]
+
+    trace = run(steps, until=60, tools=None)
+
+    assert errors_sent(trace) == [False]
+    assert trace.api.memory.files[name] == "v2"
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_fails_when_a_sync_does_not_end(notes: Path) -> None:
+    calls = requiring_action(reading(notes / "note.md"), writing(notes / "note.md", "v2"), at=20)
+
+    trace = run([attached(notes), (5, "fail", "a", "memory_read", "hang"), *calls], until=55, tools=None)
+
+    assert texts_sent(trace)[1] == [f"write: {notes / 'note.md'}: {NO_ANSWER}"]
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_succeeds_after_a_request_of_a_sync_timed_out(notes: Path) -> None:
+    note = notes / "note.md"
+    calls = requiring_action(reading(note), writing(note, "v2"), writing(note, "v3", id="b"), at=20)
+
+    trace = run([attached(notes), (5, "fail", "a", "memory_read", "hang"), *calls], until=90, tools=None)
+
+    assert errors_sent(trace) == [False, True, False]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name, content", [("note.md", "mine"), ("note.md", "v1"), ("new.md", "mine")])
+def test_write_to_a_memory_that_another_session_changed_fails_and_gets_that_version(
+    notes: Path, name: str, content: str
+) -> None:
+    def changed(api: FakeApi) -> list[Step]:
+        api.memory.write(name, "theirs")
+        return []
+
+    note = notes / name
+    calls = requiring_action(writing(note, content), reading(note), writing(note, "merged", id="b"), at=2)
+
+    trace = run([attached(notes), (1, changed), *calls], until=5, tools=None)
+
+    assert errors_sent(trace) == [True, False, False]
+    assert texts_sent(trace)[0][0].endswith("Read the file again before you retry.")
+    assert texts_sent(trace)[1] == ["theirs"]
+    assert trace.api.memory.files[name] == "merged"
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("content", ["mine", "v1"])
+def test_write_to_a_memory_that_another_session_deleted_creates_it_again(notes: Path, content: str) -> None:
+    def removed(api: FakeApi) -> list[Step]:
+        api.memory.delete("note.md")
+        return []
+
+    calls = requiring_action(writing(notes / "note.md", content), at=2)
+
+    trace = run([attached(notes), (1, removed), *calls], until=5, tools=None)
+
+    assert errors_sent(trace) == [False]
+    assert trace.api.memory.files == {"note.md": content}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("retried_by_the_client", [False, True])
+def test_write_that_fails_on_disk_says_that_the_store_saved_it(
+    notes: Path, monkeypatch: pytest.MonkeyPatch, retried_by_the_client: bool
+) -> None:
+    async def put(*_: object, **__: object) -> None:
+        raise OSError(errno.ENOSPC, "full")
+
+    def full_disk(_api: FakeApi) -> list[Step]:
+        monkeypatch.setattr(FileStore, "put", put)
+        return []
+
+    calls = requiring_action(writing(notes / "note.md", "v2"), at=2)
+
+    lost_response = [(1, "fail", "a", "memory_write", "reset", 1, True)] * retried_by_the_client
+
+    trace = run([attached(notes), (1, full_disk), *lost_response, *calls, (6, "terminate")], until=9, tools=None)
+
+    assert "the memory store saved this" in texts_sent(trace)[0][0]
+    assert trace.api.memory.files == {"note.md": "v2"}
+
+
+@NEEDS_PYDANTIC_V2
+def test_edit_fails_when_a_sync_replaces_the_file_while_it_waits(notes: Path) -> None:
+    def changed(api: FakeApi) -> list[Step]:
+        api.memory.write("note.md", "theirs")
+        return []
+
+    note = notes / "note.md"
+    change = Call("a", "edit", extra={"input": {"file_path": str(note), "old_string": "v1", "new_string": "mine"}})
+    calls = requiring_action(reading(note), change, at=20)
+
+    trace = run([attached(notes), (10, changed), *calls], until=40, tools=None, latency=1)
+
+    assert errors_sent(trace) == [False, True]
+    assert trace.api.memory.files == {"note.md": "theirs"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", [MARKER_PATH, "a\\b.md"])
+def test_write_to_a_path_that_cannot_sync_fails(notes: Path, name: str) -> None:
+    trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"))], until=5, tools=None)
+
+    assert errors_sent(trace) == [True]
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_fails_when_the_folder_lost_its_marker(notes: Path) -> None:
+    steps = [(1, "remove_memory_file", MARKER_PATH), *requiring_action(writing(notes / "note.md", "v2"), at=2)]
+
+    trace = run([attached(notes), *steps], until=5, tools=None)
+
+    assert errors_sent(trace) == [True]
+    assert trace.times("memory_write") == []
 
 
 @pytest.mark.parametrize(

@@ -191,6 +191,7 @@ class EnvironmentWorker:
         attached store, and a tighter cadence would hammer the memory
         endpoints.
         The worker also uploads when the session goes idle.
+        A `write` or `edit` of a memory file fails unless the store saves it.
         A session that ends on an error or cancel instead gets a
         push-only flush — best-effort, bounded by
         `MEMORY_FLUSH_TIMEOUT` like the final sync, with a warning
@@ -490,7 +491,7 @@ class WorkItemRun:
         )
 
         self._memory_lock = anyio.Lock()
-        """Held for one sync or flush."""
+        """Held for one sync, flush, or write to a memory file."""
 
         self._waiting_for_memory_lock: set[Callable[[], Awaitable[None]]] = set()
 
@@ -553,6 +554,7 @@ class WorkItemRun:
             client=self._client,
             session=session,
         )
+        env._write_memory_file = partial(self._memory.write_file, lock=self._memory_lock)
         try:
             await env.__aenter__()
             async with _run_session_tools(
