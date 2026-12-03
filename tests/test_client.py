@@ -1797,9 +1797,11 @@ class TestAnthropic:
             monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
             with pytest.raises(APIConnectionError) as exc_info:
-                client.with_options(base_url=f"http://example.com:{address[1]}", max_retries=0).get(
-                    "/foo", cast_to=httpx2.Response
-                )
+                client.with_options(
+                    base_url=f"http://example.com:{address[1]}",
+                    http_client=DefaultHttpxClient(trust_env=False),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
 
         message = str(exc_info.value)
         assert message.startswith(f"Connection to example.com:{address[1]} failed: ")
@@ -3606,9 +3608,11 @@ class TestAsyncAnthropic:
             monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
             with pytest.raises(APIConnectionError) as exc_info:
-                await async_client.with_options(base_url=f"http://example.com:{address[1]}", max_retries=0).get(
-                    "/foo", cast_to=httpx2.Response
-                )
+                await async_client.with_options(
+                    base_url=f"http://example.com:{address[1]}",
+                    http_client=DefaultAsyncHttpxClient(trust_env=False),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
 
         message = str(exc_info.value)
         assert message.startswith(f"Connection to example.com:{address[1]} failed: ")
