@@ -129,6 +129,7 @@ from ._middleware import (
     validate_async_middleware,
 )
 from ._utils._json import openapi_dumps
+from ._utils._logs import redact_headers
 from .lib._tracing import OpenTelemetryConfig, finish_api_call_span
 from ._utils._httpx import get_environment_proxies
 from ._error_classes import make_status_error
@@ -670,21 +671,21 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         _reject_httpx_object("timeout", options.timeout)
 
         if log.isEnabledFor(logging.DEBUG):
-            log.debug(
-                "Request options: %s",
-                model_dump(
-                    options,
-                    exclude_unset=True,
-                    # Pydantic v1's `.dict()` can't copy every value these fields may hold: some `content`
-                    # types, and the `extra_body` of a GET, which is left unprepared (e.g. a generator).
-                    exclude={
-                        "content",
-                        "extra_json",
-                    }
-                    if PYDANTIC_V1
-                    else {},
-                ),
+            logged_options = model_dump(
+                options,
+                exclude_unset=True,
+                # Pydantic v1's `.dict()` can't copy every value these fields may hold: some `content`
+                # types, and the `extra_body` of a GET, which is left unprepared (e.g. a generator).
+                exclude={
+                    "content",
+                    "extra_json",
+                }
+                if PYDANTIC_V1
+                else {},
             )
+            if is_given(options.headers):
+                logged_options["headers"] = redact_headers(options.headers)
+            log.debug("Request options: %s", logged_options)
         kwargs: dict[str, Any] = {}
 
         json_data = options.json_data
