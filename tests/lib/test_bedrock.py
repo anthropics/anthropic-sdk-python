@@ -25,6 +25,7 @@ from anthropic import (
     InternalServerError,
     AsyncAnthropicBedrock,
     PreconditionFailedError,
+    omit,
     beta_tool,
     beta_async_tool,
 )
@@ -1234,3 +1235,106 @@ async def test_custom_headers_from_the_environment_are_signed(sync: bool, monkey
     signed_headers = re.search(r"SignedHeaders=([^,]+)", requests[0].headers["authorization"])
     assert signed_headers is not None
     assert "x-environment" in signed_headers.group(1).split(";")
+
+
+def test_prepare_options_lifts_client_and_request_anthropic_beta_with_precedence() -> None:
+    from_custom = _prepare_options(
+        FinalRequestOptions(method="post", url="/v1/messages", json_data={"model": "anthropic.claude-sonnet-4-5"}),
+        {"Anthropic-Beta": "from-client"},
+    )
+    assert cast("dict[str, object]", from_custom.json_data).get("anthropic_beta") == ["from-client"]
+
+    overridden = _prepare_options(
+        FinalRequestOptions(
+            method="post",
+            url="/v1/messages",
+            json_data={"model": "anthropic.claude-sonnet-4-5"},
+            headers={"anthropic-beta": "from-request"},
+        ),
+        {"anthropic-beta": "from-client"},
+    )
+    assert cast("dict[str, object]", overridden.json_data).get("anthropic_beta") == ["from-request"]
+
+    omitted = _prepare_options(
+        FinalRequestOptions(
+            method="post",
+            url="/v1/messages",
+            json_data={"model": "anthropic.claude-sonnet-4-5"},
+            headers={"anthropic-beta": omit},
+        ),
+        {"anthropic-beta": "from-client"},
+    )
+    assert "anthropic_beta" not in cast("dict[str, object]", omitted.json_data)
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_client_level_anthropic_beta_headers_populate_body_field(
+    sync: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "x",
+                "content": [],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+
+    def make_client(default_headers: dict[str, str] | None = None) -> t.Any:
+        http_client = (httpx2.Client if sync else httpx2.AsyncClient)(transport=httpx2.MockTransport(respond))
+        cls = AnthropicBedrock if sync else AsyncAnthropicBedrock
+        return cls(
+            api_key="example-api-key",
+            aws_region="us-east-1",
+            default_headers=default_headers,
+            http_client=cast(t.Any, http_client),
+        )
+
+    async def invoke(call_result: object) -> None:
+        if not sync:
+            await cast("t.Awaitable[object]", call_result)
+
+    args: dict[str, t.Any] = {
+        "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "max_tokens": 5,
+        "messages": [{"role": "user", "content": "hi"}],
+    }
+
+    # 1. default_headers= on messages.create and beta.messages.create
+    client = make_client(default_headers={"anthropic-beta": "context-1m-2025-08-07"})
+    await invoke(client.messages.create(**args))
+    await invoke(client.beta.messages.create(**args))
+    # 2. per-request betas/extra_headers overrides client default_headers
+    await invoke(client.beta.messages.create(**args, betas=["from-betas-param"]))
+    await invoke(client.messages.create(**args, extra_headers={"anthropic-beta": "from-extra-headers"}))
+    # 3. omit clears client default_headers on wire and body
+    await invoke(client.messages.create(**args, extra_headers={"anthropic-beta": omit}))
+    # 4. with_options(default_headers=...) sets anthropic_beta
+    await invoke(
+        make_client().with_options(default_headers={"anthropic-beta": "from-with-options"}).messages.create(**args)
+    )
+    # 5. ANTHROPIC_CUSTOM_HEADERS env var sets anthropic_beta
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "anthropic-beta: from-env")
+    await invoke(make_client().messages.create(**args))
+
+    expected = [
+        ("context-1m-2025-08-07", ["context-1m-2025-08-07"]),
+        ("context-1m-2025-08-07", ["context-1m-2025-08-07"]),
+        ("from-betas-param", ["from-betas-param"]),
+        ("from-extra-headers", ["from-extra-headers"]),
+        (None, None),
+        ("from-with-options", ["from-with-options"]),
+        ("from-env", ["from-env"]),
+    ]
+    observed = [(req.headers.get("anthropic-beta"), json.loads(req.content).get("anthropic_beta")) for req in requests]
+    assert observed == expected
