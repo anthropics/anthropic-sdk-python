@@ -1,1 +1,1 @@
-fix(tools): stop session runners when reconciled history reports termination
+fix(tools): finish session runner cleanup after confirmed termination

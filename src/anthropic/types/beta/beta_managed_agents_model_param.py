@@ -23,8 +23,10 @@ BetaManagedAgentsModelParam: TypeAlias = Union[
         "claude-haiku-4-5-20251001",
         "claude-opus-4-5",
         "claude-opus-4-5-20251101",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-5-20250929",
     ],
     str,
 ]
+"""The model that will power your agent.
+
+See [models](https://docs.anthropic.com/en/docs/models-overview) for additional details and options.
+"""

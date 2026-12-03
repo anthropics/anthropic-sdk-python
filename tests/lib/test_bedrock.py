@@ -32,6 +32,7 @@ from anthropic.types import ToolNameConflictError
 from anthropic._compat import PYDANTIC_V1
 from anthropic._models import FinalRequestOptions
 from anthropic._constants import ANTHROPIC_API_VERSION
+from anthropic.types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
 from anthropic.lib.bedrock._client import _prepare_options
 from anthropic.lib.bedrock._stream_decoder import _chunk_bytes_to_sse
 
@@ -912,7 +913,8 @@ def test_prepare_options_lifts_anthropic_beta_header_case_insensitively() -> Non
             url="/v1/messages",
             json_data={"model": "anthropic.claude-sonnet-4-5"},
             headers={"Anthropic-Beta": "context-1m-2025-08-07,other-beta"},
-        )
+        ),
+        {},
     )
 
     assert cast("dict[str, object]", options.json_data).get("anthropic_beta") == [
@@ -972,7 +974,7 @@ def test_user_profiles_not_available() -> None:
 
 
 @pytest.mark.respx()
-def test_user_profile_id_is_sent_in_the_header(respx_mock: MockRouter) -> None:
+def test_user_profile_id_is_sent_in_the_body(respx_mock: MockRouter) -> None:
     respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
 
     sync_api_key_client.messages.create(
@@ -981,102 +983,10 @@ def test_user_profile_id_is_sent_in_the_header(respx_mock: MockRouter) -> None:
         model="anthropic.claude-3-5-sonnet-20241022-v2:0",
         user_profile_id="uprof_test",
     )
-    sync_api_key_client.beta.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        user_profile_id="uprof_test",
-    )
-    sync_api_key_client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        extra_headers={"Anthropic-User-Profile-Id": "uprof_test"},
-    )
 
-    calls = cast("list[MockRequestCall]", respx_mock.calls)
-    assert len(calls) == 3
-    for call in calls:
-        assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(call.request.content)
-
-
-@pytest.mark.respx()
-@pytest.mark.asyncio()
-async def test_user_profile_id_is_sent_in_the_header_async(respx_mock: MockRouter) -> None:
-    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
-
-    await async_api_key_client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        user_profile_id="uprof_test",
-    )
-    await async_api_key_client.beta.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        user_profile_id="uprof_test",
-    )
-    await async_api_key_client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        extra_headers={"Anthropic-User-Profile-Id": "uprof_test"},
-    )
-
-    calls = cast("list[MockRequestCall]", respx_mock.calls)
-    assert len(calls) == 3
-    for call in calls:
-        assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(call.request.content)
-
-
-@pytest.mark.respx()
-def test_client_user_profile_id_is_kept(respx_mock: MockRouter) -> None:
-    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
-    client = sync_api_key_client.with_options(default_headers={"anthropic-user-profile-id": "uprof_client"})
-
-    client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-    )
-    client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        user_profile_id="uprof_request",
-    )
-
-    calls = cast("list[MockRequestCall]", respx_mock.calls)
-    assert len(calls) == 2
-    assert calls[0].request.headers["anthropic-user-profile-id"] == "uprof_client"
-    assert calls[1].request.headers["anthropic-user-profile-id"] == "uprof_request"
-
-
-@pytest.mark.respx()
-@pytest.mark.asyncio()
-async def test_client_user_profile_id_is_kept_async(respx_mock: MockRouter) -> None:
-    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
-    client = async_api_key_client.with_options(default_headers={"anthropic-user-profile-id": "uprof_client"})
-
-    await client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-    )
-    await client.messages.create(
-        max_tokens=1024,
-        messages=[{"role": "user", "content": "Say hello there!"}],
-        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        user_profile_id="uprof_request",
-    )
-
-    calls = cast("list[MockRequestCall]", respx_mock.calls)
-    assert len(calls) == 2
-    assert calls[0].request.headers["anthropic-user-profile-id"] == "uprof_client"
-    assert calls[1].request.headers["anthropic-user-profile-id"] == "uprof_request"
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert "anthropic-user-profile-id" not in call.request.headers
+    assert json.loads(call.request.content)["user_profile_id"] == "uprof_test"
 
 
 @pytest.mark.respx()
@@ -1127,7 +1037,7 @@ async def test_client_workspace_id_is_kept_async(respx_mock: MockRouter) -> None
 
 
 @pytest.mark.respx()
-def test_no_header_without_a_user_profile_id(respx_mock: MockRouter) -> None:
+def test_user_profile_id_is_not_sent_when_unset(respx_mock: MockRouter) -> None:
     respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
 
     sync_api_key_client.messages.create(
@@ -1139,6 +1049,163 @@ def test_no_header_without_a_user_profile_id(respx_mock: MockRouter) -> None:
     calls = cast("list[MockRequestCall]", respx_mock.calls)
     assert len(calls) == 1
     assert "anthropic-user-profile-id" not in calls[0].request.headers
+    assert "user_profile_id" not in json.loads(calls[0].request.content)
+
+
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_managed_agents_request_goes_to_the_control_plane(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(path="/anthropic/v1/agents").mock(return_value=httpx2.Response(200, json={}))
+
+    role: BetaManagedAgentsAWSRoleExecutionIdentityParams = {
+        "type": "aws_role",
+        "role_arn": "arn:aws:iam::111122223333:role/ExampleAgentRole",
+    }
+    if sync:
+        sync_client.beta.agents.create(model="claude-sonnet-4-5", name="Agent", execution_identity=role)
+    else:
+        await async_client.beta.agents.create(model="claude-sonnet-4-5", name="Agent", execution_identity=role)
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url == "https://bedrock.us-east-1.amazonaws.com/anthropic/v1/agents"
+    assert json.loads(request.content) == {"model": "claude-sonnet-4-5", "name": "Agent", "execution_identity": role}
+    assert request.headers["anthropic-version"] == ANTHROPIC_API_VERSION
+    assert "/us-east-1/bedrock/aws4_request" in request.headers["Authorization"]
+
+
+@pytest.mark.respx()
+def test_managed_agents_request_is_signed_over_the_anthropic_path(
+    respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_urls: t.List[str] = []
+
+    def fake_get_auth_headers(*, url: str, **_: object) -> t.Dict[str, str]:
+        signed_urls.append(url)
+        return {"Authorization": "AWS4-HMAC-SHA256 stub"}
+
+    monkeypatch.setattr("anthropic.lib.bedrock._client.get_auth_headers", fake_get_auth_headers)
+    respx_mock.get(path="/anthropic/v1/agents").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+    sync_client.beta.agents.list()
+
+    assert signed_urls == ["https://bedrock.us-east-1.amazonaws.com/anthropic/v1/agents"]
+
+
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("env", "argument", "assigned", "copy_argument", "expected"),
+    [
+        pytest.param(None, None, None, None, "https://bedrock.us-east-1.amazonaws.com/anthropic", id="derived"),
+        pytest.param("https://example.com", None, None, None, "https://example.com", id="environment"),
+        pytest.param(
+            None,
+            "https://bedrock-runtime.us-east-1.amazonaws.com",
+            None,
+            None,
+            "https://bedrock-runtime.us-east-1.amazonaws.com",
+            id="argument equal to the default",
+        ),
+        pytest.param(
+            None,
+            "https://example.com/anthropic",
+            None,
+            None,
+            "https://example.com/anthropic",
+            id="argument ending in /anthropic",
+        ),
+        pytest.param(None, None, "https://example.com", None, "https://example.com", id="assigned"),
+        pytest.param(None, None, None, "https://example.com", "https://example.com", id="copy argument"),
+    ],
+)
+async def test_copy_keeps_whether_the_base_url_was_supplied(
+    sync: bool,
+    env: t.Optional[str],
+    argument: t.Optional[str],
+    assigned: t.Optional[str],
+    copy_argument: t.Optional[str],
+    expected: str,
+    respx_mock: MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if env is not None:
+        monkeypatch.setenv("ANTHROPIC_BEDROCK_BASE_URL", env)
+    respx_mock.get(url=f"{expected}/v1/agents").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+    if sync:
+        client = AnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
+        if assigned is not None:
+            client.base_url = assigned
+        client.copy(base_url=copy_argument).beta.agents.list()
+    else:
+        aclient = AsyncAnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
+        if assigned is not None:
+            aclient.base_url = assigned
+        await aclient.copy(base_url=copy_argument).beta.agents.list()
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url == f"{expected}/v1/agents"
+
+
+@pytest.mark.respx()
+def test_managed_agents_request_keeps_the_anthropic_version_of_the_client(respx_mock: MockRouter) -> None:
+    respx_mock.get(path="/anthropic/v1/agents").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+    sync_client.with_options(default_headers={"anthropic-version": "2000-01-01"}).beta.agents.list()
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.headers.get_list("anthropic-version") == ["2000-01-01"]
+
+
+def test_managed_agents_are_on_the_raw_and_streaming_response_wrappers() -> None:
+    for client in (sync_client, async_client):
+        assert callable(client.beta.with_raw_response.agents.list)
+        assert callable(client.beta.with_streaming_response.agents.list)
+
+
+@pytest.mark.respx()
+def test_managed_agents_request_sends_a_list_in_the_query_with_brackets(respx_mock: MockRouter) -> None:
+    respx_mock.get(path="/anthropic/v1/sessions").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+    sync_client.beta.sessions.list(statuses=["idle", "running"])
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url.params.multi_items() == [("statuses[]", "idle"), ("statuses[]", "running")]
+
+
+@pytest.mark.respx()
+def test_messages_request_repeats_the_name_of_a_list_in_the_query(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_query={"extra": ["a", "b"]},
+    )
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url.params.multi_items() == [("extra", "a"), ("extra", "b")]
+
+
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_managed_agents_stream_is_read_as_server_sent_events(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.get(path="/anthropic/v1/sessions/session_123/events/stream").mock(
+        return_value=httpx2.Response(
+            200, content=b'event: session.status_running\ndata: {"type": "session.status_running"}\n\n'
+        )
+    )
+
+    if sync:
+        events = list(sync_client.beta.sessions.events.stream("session_123"))
+    else:
+        events = [event async for event in await async_client.beta.sessions.events.stream("session_123")]
+
+    assert [event.type for event in events] == ["session.status_running"]
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])

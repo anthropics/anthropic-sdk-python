@@ -33,6 +33,8 @@ from anthropic.types import (
     RequestBodyEncodingUnsupportedErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails,
     SandboxEgressRestrictedErrorDetails,
+    StorageNotReadyErrorDetails,
+    WorkspaceHumanReviewDisabledErrorDetails,
     AuthenticationError,
     InvalidRequestError,
     BillingError,
@@ -50,6 +52,7 @@ from anthropic.types import (
     ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError,
     RequestBodyEncodingUnsupportedError,
+    WorkspaceHumanReviewDisabledError,
     LinkedOrganizationBillingUnavailableError,
     LinkedOrganizationSpendLimitReachedError,
     SandboxEgressRestrictedError,
@@ -59,6 +62,7 @@ from anthropic.types import (
     RampLimitExceededError,
     CMEKContextUnavailableError,
     CMEKKeyUnreachableError,
+    StorageNotReadyError,
 )
 ```
 
@@ -316,6 +320,7 @@ from anthropic.types import (
     FileDocumentSourceParam,
     FileImageSourceParam,
     ImageBlockParam,
+    ImageDimensionsTooLargeErrorDetails,
     ImageTransformationsParam,
     InputJSONDelta,
     JSONOutputFormatParam,
@@ -523,6 +528,7 @@ from anthropic.types import (
     CompactionSignatureInvalidError,
     CompactionTooManyToolReferencesError,
     CompactionToolChangesMismatchError,
+    ImageDimensionsTooLargeError,
     ThreadAlreadyContinuedError,
     ThreadContinueInFlightError,
     ThreadFingerprintMismatchError,
@@ -716,14 +722,18 @@ Types:
 
 ```python
 from anthropic.types import (
+    APIKeyRequesterUnconfirmedErrorDetails,
+    ChangeOutcomeUnknownErrorDetails,
     ConcurrentMembershipChangeErrorDetails,
     OrgMemberLimitExceededErrorDetails,
     OrganizationInfo,
     OrganizationRole,
     RBACRoleNotFoundErrorDetails,
     OrgMemberLimitExceededError,
+    APIKeyRequesterUnconfirmedError,
     RBACRoleNotFoundError,
     ConcurrentMembershipChangeError,
+    ChangeOutcomeUnknownError,
 )
 ```
 
@@ -945,15 +955,23 @@ from anthropic.types.organization import (
     DataResidencyUpdateConfigParam,
     KeyProfileMismatchErrorDetails,
     NoBillingWorkspaceRole,
+    StorageAttachedDuringArchiveErrorDetails,
+    StorageProfileMismatchErrorDetails,
+    UserProfileClearedErrorDetails,
     Workspace,
+    WorkspaceCreatedIncompleteErrorDetails,
     WorkspaceMember,
     WorkspaceMemberLimitExceededErrorDetails,
     WorkspacePolicyField,
     WorkspacePolicyViolationErrorDetails,
     WorkspaceRole,
     KeyProfileMismatchError,
+    StorageProfileMismatchError,
+    UserProfileClearedError,
     WorkspaceMemberLimitExceededError,
     WorkspacePolicyViolationError,
+    StorageAttachedDuringArchiveError,
+    WorkspaceCreatedIncompleteError,
 )
 ```
 
@@ -1295,10 +1313,15 @@ from anthropic.types import (
     BetaAPIErrorObject,
     BetaAuthenticationErrorObject,
     BetaBillingErrorObject,
+    BetaCMEKNotApprovedErrorDetails,
     BetaCurrency,
     BetaErrorObject,
     BetaErrorResponse,
+    BetaExternalKeyNotFoundErrorDetails,
+    BetaExternalKeyProviderMismatchErrorDetails,
     BetaGatewayTimeoutErrorObject,
+    BetaGCPProjectControlledByAnotherOrganizationErrorDetails,
+    BetaGCPProjectNotVerifiedErrorDetails,
     BetaInvalidRequestErrorObject,
     BetaMonetaryAmount,
     BetaMonetaryAmountParam,
@@ -1307,6 +1330,10 @@ from anthropic.types import (
     BetaOverloadedErrorObject,
     BetaPermissionErrorObject,
     BetaRateLimitErrorObject,
+    BetaRegionNotSupportedErrorDetails,
+    BetaRequestBodyTimeoutErrorDetails,
+    BetaStorageInUseErrorDetails,
+    BetaStorageNotApprovedErrorDetails,
     BetaUnsupportedCharsetErrorDetails,
     BetaError,
     BetaAPIError,
@@ -1318,8 +1345,17 @@ from anthropic.types import (
     BetaOverloadedError,
     BetaPermissionError,
     BetaRateLimitError,
+    BetaCMEKNotApprovedError,
+    BetaExternalKeyNotFoundError,
+    BetaExternalKeyProviderMismatchError,
+    BetaGCPProjectNotVerifiedError,
     BetaOrganizationNotEnrolledInBetaError,
+    BetaRegionNotSupportedError,
+    BetaRequestBodyTimeoutError,
+    BetaStorageNotApprovedError,
     BetaUnsupportedCharsetError,
+    BetaGCPProjectControlledByAnotherOrganizationError,
+    BetaStorageInUseError,
 )
 ```
 
@@ -2809,6 +2845,8 @@ from anthropic.types.beta import (
     BetaWebhookEventData,
     BetaWebhookExternalKeyFailedEventData,
     BetaWebhookExternalKeyRecoveredEventData,
+    BetaWebhookExternalStorageFailedEventData,
+    BetaWebhookExternalStorageRecoveredEventData,
     BetaWebhookMemoryStoreArchivedEventData,
     BetaWebhookMemoryStoreCreatedEventData,
     BetaWebhookMemoryStoreDeletedEventData,
@@ -2882,6 +2920,55 @@ Methods:
 
 - <code title="post /v1/user_profiles/{user_profile_id}/action_urls">client.beta.user_profiles.action_urls.<a href="./src/anthropic/resources/beta/user_profiles/action_urls.py">create</a>(user_profile_id, \*\*<a href="src/anthropic/types/beta/user_profiles/action_url_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/user_profiles/beta_user_profile_action_url.py">BetaUserProfileActionURL</a></code>
 
+### Providers
+
+#### Google
+
+##### DataControls
+
+Types:
+
+```python
+from anthropic.types.beta.user_profiles.providers.google import (
+    BetaGoogleManagedBucketReference,
+    BetaGoogleManagedBucketReferenceParam,
+    BetaGoogleManagedCMEKControl,
+    BetaGoogleManagedCMEKControlParams,
+    BetaGoogleManagedCMEKDisabled,
+    BetaGoogleManagedCMEKDisabledParams,
+    BetaGoogleManagedCMEKEnabled,
+    BetaGoogleManagedCMEKEnabledParams,
+    BetaGoogleManagedCMEKRegionActive,
+    BetaGoogleManagedCMEKRegionFailed,
+    BetaGoogleManagedCMEKRegionNotConfigured,
+    BetaGoogleManagedCMEKRegionPending,
+    BetaGoogleManagedCMEKRegionStatus,
+    BetaGoogleManagedCMEKRegionSuspended,
+    BetaGoogleManagedDataControls,
+    BetaGoogleManagedRetiredBucket,
+    BetaGoogleManagedRetiredKey,
+    BetaGoogleManagedStorageBucket,
+    BetaGoogleManagedStorageControl,
+    BetaGoogleManagedStorageControlParams,
+    BetaGoogleManagedStorageDisabled,
+    BetaGoogleManagedStorageDisabledParams,
+    BetaGoogleManagedStorageEnabled,
+    BetaGoogleManagedStorageEnabledParams,
+    BetaGoogleManagedStorageFailedCheck,
+    BetaGoogleManagedStorageRegionActive,
+    BetaGoogleManagedStorageRegionFailed,
+    BetaGoogleManagedStorageRegionNotConfigured,
+    BetaGoogleManagedStorageRegionPending,
+    BetaGoogleManagedStorageRegionStatus,
+    BetaGoogleManagedStorageRegionSuspended,
+)
+```
+
+Methods:
+
+- <code title="get /v1/user_profiles/{user_profile_id}/providers/google/data_controls">client.beta.user_profiles.providers.google.data_controls.<a href="./src/anthropic/resources/beta/user_profiles/providers/google/data_controls.py">retrieve</a>(user_profile_id) -> <a href="./src/anthropic/types/beta/user_profiles/providers/google/beta_google_managed_data_controls.py">BetaGoogleManagedDataControls</a></code>
+- <code title="post /v1/user_profiles/{user_profile_id}/providers/google/data_controls">client.beta.user_profiles.providers.google.data_controls.<a href="./src/anthropic/resources/beta/user_profiles/providers/google/data_controls.py">update</a>(user_profile_id, \*\*<a href="src/anthropic/types/beta/user_profiles/providers/google/data_control_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/user_profiles/providers/google/beta_google_managed_data_controls.py">BetaGoogleManagedDataControls</a></code>
+
 ## Dreams
 
 Types:
@@ -2951,12 +3038,104 @@ Methods:
 - <code title="get /v1/tunnels/{tunnel_id}/certificates">client.beta.tunnels.certificates.<a href="./src/anthropic/resources/beta/tunnels/certificates.py">list</a>(tunnel_id, \*\*<a href="src/anthropic/types/beta/tunnels/certificate_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/tunnels/beta_tunnel_certificate.py">SyncPageCursor[BetaTunnelCertificate]</a></code>
 - <code title="post /v1/tunnels/{tunnel_id}/certificates/{certificate_id}/archive">client.beta.tunnels.certificates.<a href="./src/anthropic/resources/beta/tunnels/certificates.py">archive</a>(certificate_id, \*, tunnel_id) -> <a href="./src/anthropic/types/beta/tunnels/beta_tunnel_certificate.py">BetaTunnelCertificate</a></code>
 
+## Compliance
+
+### Review
+
+Types:
+
+```python
+from anthropic.types.beta.compliance import BetaComplianceReviewOrder
+```
+
+#### Cases
+
+Types:
+
+```python
+from anthropic.types.beta.compliance.review import (
+    BetaComplianceReviewCase,
+    BetaComplianceReviewCaseCloseReason,
+    BetaComplianceReviewCaseClosed,
+    BetaComplianceReviewCaseOpen,
+    BetaComplianceReviewCaseOrderBy,
+    BetaComplianceReviewCaseStatus,
+    BetaComplianceReviewCaseStatusFilter,
+    BetaComplianceReviewDetermination,
+    BetaComplianceReviewEnforcementAction,
+    BetaComplianceReviewPolicyCategory,
+    BetaComplianceReviewTranscript,
+    BetaComplianceReviewVerdictParam,
+    BetaComplianceReviewViolatedPolicyCategory,
+)
+```
+
+Methods:
+
+- <code title="get /v1/compliance/review/cases/{case_id}">client.beta.compliance.review.cases.<a href="./src/anthropic/resources/beta/compliance/review/cases.py">retrieve</a>(case_id) -> <a href="./src/anthropic/types/beta/compliance/review/beta_compliance_review_case.py">BetaComplianceReviewCase</a></code>
+- <code title="get /v1/compliance/review/cases">client.beta.compliance.review.cases.<a href="./src/anthropic/resources/beta/compliance/review/cases.py">list</a>(\*\*<a href="src/anthropic/types/beta/compliance/review/case_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/compliance/review/beta_compliance_review_case.py">SyncPageCursor[BetaComplianceReviewCase]</a></code>
+- <code title="post /v1/compliance/review/cases/{case_id}/respond">client.beta.compliance.review.cases.<a href="./src/anthropic/resources/beta/compliance/review/cases.py">respond</a>(case_id, \*\*<a href="src/anthropic/types/beta/compliance/review/case_respond_params.py">params</a>) -> <a href="./src/anthropic/types/beta/compliance/review/beta_compliance_review_case.py">BetaComplianceReviewCase</a></code>
+
+#### Notices
+
+Types:
+
+```python
+from anthropic.types.beta.compliance.review import (
+    BetaComplianceReviewNotice,
+    BetaComplianceReviewNoticeKind,
+)
+```
+
+Methods:
+
+- <code title="get /v1/compliance/review/notices">client.beta.compliance.review.notices.<a href="./src/anthropic/resources/beta/compliance/review/notices.py">list</a>(\*\*<a href="src/anthropic/types/beta/compliance/review/notice_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/compliance/review/beta_compliance_review_notice.py">SyncPageCursor[BetaComplianceReviewNotice]</a></code>
+
+#### Items
+
+Types:
+
+```python
+from anthropic.types.beta.compliance.review import (
+    BetaComplianceReviewActor,
+    BetaComplianceReviewAPIActor,
+    BetaComplianceReviewContentNotCaptured,
+    BetaComplianceReviewContentUnavailableReason,
+    BetaComplianceReviewCreateMessageContent,
+    BetaComplianceReviewItem,
+    BetaComplianceReviewMessageDetails,
+    BetaComplianceReviewSafeguardsReason,
+    BetaComplianceReviewServiceAccountActor,
+    BetaComplianceReviewStoredCopyUnavailable,
+    BetaComplianceReviewUserActor,
+)
+```
+
+Methods:
+
+- <code title="get /v1/compliance/review/items/{item_id}">client.beta.compliance.review.items.<a href="./src/anthropic/resources/beta/compliance/review/items.py">retrieve</a>(item_id) -> <a href="./src/anthropic/types/beta/compliance/review/beta_compliance_review_item.py">BetaComplianceReviewItem</a></code>
+
 ## Organization
 
 Types:
 
 ```python
-from anthropic.types.beta import BetaOrganization, BetaOrganizationRole
+from anthropic.types.beta import (
+    BetaApprovalRequiredErrorDetails,
+    BetaAuthorizationCheckUnavailableErrorDetails,
+    BetaHumanReviewNotAvailableErrorDetails,
+    BetaOrganization,
+    BetaOrganizationNotEligibleErrorDetails,
+    BetaOrganizationRole,
+    BetaReportPageTooLargeErrorDetails,
+    BetaTooManyReportGroupsErrorDetails,
+    BetaApprovalRequiredError,
+    BetaHumanReviewNotAvailableError,
+    BetaOrganizationNotEligibleError,
+    BetaReportPageTooLargeError,
+    BetaTooManyReportGroupsError,
+    BetaAuthorizationCheckUnavailableError,
+)
 ```
 
 Methods:
@@ -3122,6 +3301,112 @@ Methods:
 - <code title="post /v1/organizations/service_accounts/{service_account_id}/workspaces">client.beta.organization.service_accounts.workspaces.<a href="./src/anthropic/resources/beta/organization/service_accounts/workspaces.py">add</a>(service_account_id, \*\*<a href="src/anthropic/types/beta/organization/service_accounts/workspace_add_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_service_account_workspace_member.py">BetaServiceAccountWorkspaceMember</a></code>
 - <code title="delete /v1/organizations/service_accounts/{service_account_id}/workspaces/{workspace_id}">client.beta.organization.service_accounts.workspaces.<a href="./src/anthropic/resources/beta/organization/service_accounts/workspaces.py">remove</a>(workspace_id, \*, service_account_id) -> <a href="./src/anthropic/types/beta/organization/service_accounts/workspace_remove_response.py">WorkspaceRemoveResponse</a></code>
 
+### ExternalStorage
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaActiveExternalStorageStatus,
+    BetaAvailableExternalStorageStatus,
+    BetaAWSExternalStorageConfig,
+    BetaAWSExternalStorageConfigParam,
+    BetaDeletedExternalStorage,
+    BetaDrainingExternalStorageStatus,
+    BetaExternalStorage,
+    BetaExternalStorageFailedCheck,
+    BetaExternalStorageInUseErrorDetails,
+    BetaExternalStorageInWorkspacePolicyErrorDetails,
+    BetaExternalStorageNotAvailableErrorDetails,
+    BetaGCPExternalStorageConfig,
+    BetaGCPExternalStorageConfigParam,
+    BetaGrantRequiredErrorDetails,
+    BetaInvalidStorageARNErrorDetails,
+    BetaPendingConfigurationExternalStorageStatus,
+    BetaProviderNotAllowedErrorDetails,
+    BetaStorageAlreadyRegisteredErrorDetails,
+    BetaStorageAttachLimitReachedErrorDetails,
+    BetaStorageChangedConcurrentlyErrorDetails,
+    BetaStorageNotAttachableErrorDetails,
+    BetaStorageProfileStillRequiredErrorDetails,
+    BetaStorageVerificationFailedErrorDetails,
+    BetaUnsupportedRegionErrorDetails,
+    BetaExternalStorageInUseError,
+    BetaExternalStorageInWorkspacePolicyError,
+    BetaExternalStorageNotAvailableError,
+    BetaGrantRequiredError,
+    BetaInvalidStorageARNError,
+    BetaProviderNotAllowedError,
+    BetaStorageAttachLimitReachedError,
+    BetaStorageNotAttachableError,
+    BetaStorageProfileStillRequiredError,
+    BetaStorageVerificationFailedError,
+    BetaUnsupportedRegionError,
+    BetaStorageAlreadyRegisteredError,
+    BetaStorageChangedConcurrentlyError,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/external_storage">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">create</a>(\*\*<a href="src/anthropic/types/beta/organization/external_storage_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_external_storage.py">BetaExternalStorage</a></code>
+- <code title="get /v1/organizations/external_storage/{external_storage_id}">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">retrieve</a>(external_storage_id) -> <a href="./src/anthropic/types/beta/organization/beta_external_storage.py">BetaExternalStorage</a></code>
+- <code title="post /v1/organizations/external_storage/{external_storage_id}">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">update</a>(external_storage_id, \*\*<a href="src/anthropic/types/beta/organization/external_storage_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_external_storage.py">BetaExternalStorage</a></code>
+- <code title="get /v1/organizations/external_storage">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/external_storage_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_external_storage.py">SyncPageCursor[BetaExternalStorage]</a></code>
+- <code title="delete /v1/organizations/external_storage/{external_storage_id}">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">delete</a>(external_storage_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_external_storage.py">BetaDeletedExternalStorage</a></code>
+- <code title="post /v1/organizations/external_storage/{external_storage_id}/activate">client.beta.organization.external_storage.<a href="./src/anthropic/resources/beta/organization/external_storage.py">activate</a>(external_storage_id) -> <a href="./src/anthropic/types/beta/organization/beta_external_storage.py">BetaExternalStorage</a></code>
+
+### Providers
+
+#### Google
+
+##### Projects
+
+###### DataControls
+
+Types:
+
+```python
+from anthropic.types.beta.organization.providers.google.projects import (
+    BetaGoogleManagedProjectBucketReferenceParam,
+    BetaGoogleManagedProjectCMEKControl,
+    BetaGoogleManagedProjectCMEKControlParams,
+    BetaGoogleManagedProjectCMEKDisabled,
+    BetaGoogleManagedProjectCMEKDisabledParams,
+    BetaGoogleManagedProjectCMEKEnabled,
+    BetaGoogleManagedProjectCMEKEnabledParams,
+    BetaGoogleManagedProjectCMEKRegionActive,
+    BetaGoogleManagedProjectCMEKRegionFailed,
+    BetaGoogleManagedProjectCMEKRegionNotConfigured,
+    BetaGoogleManagedProjectCMEKRegionPending,
+    BetaGoogleManagedProjectCMEKRegionStatus,
+    BetaGoogleManagedProjectCMEKRegionSuspended,
+    BetaGoogleManagedProjectDataControls,
+    BetaGoogleManagedProjectEffectiveBucket,
+    BetaGoogleManagedProjectRetiredBucket,
+    BetaGoogleManagedProjectRetiredKey,
+    BetaGoogleManagedProjectStorageBucket,
+    BetaGoogleManagedProjectStorageControl,
+    BetaGoogleManagedProjectStorageControlParams,
+    BetaGoogleManagedProjectStorageDisabled,
+    BetaGoogleManagedProjectStorageDisabledParams,
+    BetaGoogleManagedProjectStorageEnabled,
+    BetaGoogleManagedProjectStorageEnabledParams,
+    BetaGoogleManagedProjectStorageFailedCheck,
+    BetaGoogleManagedProjectStorageRegionActive,
+    BetaGoogleManagedProjectStorageRegionFailed,
+    BetaGoogleManagedProjectStorageRegionNotConfigured,
+    BetaGoogleManagedProjectStorageRegionPending,
+    BetaGoogleManagedProjectStorageRegionStatus,
+    BetaGoogleManagedProjectStorageRegionSuspended,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/providers/google/projects/{project_number}/data_controls">client.beta.organization.providers.google.projects.data_controls.<a href="./src/anthropic/resources/beta/organization/providers/google/projects/data_controls.py">retrieve</a>(project_number) -> <a href="./src/anthropic/types/beta/organization/providers/google/projects/beta_google_managed_project_data_controls.py">BetaGoogleManagedProjectDataControls</a></code>
+- <code title="post /v1/organizations/providers/google/projects/{project_number}/data_controls">client.beta.organization.providers.google.projects.data_controls.<a href="./src/anthropic/resources/beta/organization/providers/google/projects/data_controls.py">update</a>(project_number, \*\*<a href="src/anthropic/types/beta/organization/providers/google/projects/data_control_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/providers/google/projects/beta_google_managed_project_data_controls.py">BetaGoogleManagedProjectDataControls</a></code>
+
 ### Users
 
 Types:
@@ -3160,13 +3445,31 @@ Types:
 ```python
 from anthropic.types.beta.organization import (
     BetaAllowedInferenceGeo,
+    BetaAnthropicHumanReview,
+    BetaAnthropicHumanReviewParam,
     BetaDataResidency,
     BetaDataResidencyCreateConfigParam,
     BetaDataResidencyUpdateConfigParam,
+    BetaExternalStorageMember,
+    BetaExternalStorageMemberParam,
+    BetaHumanReviewOnWithExternalStorageErrorDetails,
+    BetaInferenceDataPrivacy,
+    BetaInferenceDataPrivacyCreateParam,
+    BetaInferenceDataPrivacyUpdateParam,
+    BetaInternalStorage,
+    BetaInternalStorageParam,
     BetaNoBillingWorkspaceRole,
+    BetaStorageMember,
+    BetaStorageMemberParam,
+    BetaTranscriptsStorageRequiredErrorDetails,
     BetaWorkspace,
+    BetaWorkspaceChangedConcurrentlyErrorDetails,
+    BetaWorkspaceChangedConcurrentlyField,
     BetaWorkspaceMember,
     BetaWorkspaceRole,
+    BetaHumanReviewOnWithExternalStorageError,
+    BetaTranscriptsStorageRequiredError,
+    BetaWorkspaceChangedConcurrentlyError,
 )
 ```
 
@@ -3257,6 +3560,7 @@ Types:
 
 ```python
 from anthropic.types.beta.organization import (
+    BetaAccessTransparency,
     BetaComplianceSettings,
     BetaComplianceSettingsState,
     BetaComplianceSettingsStateDisabled,
@@ -3534,7 +3838,12 @@ Methods:
 Types:
 
 ```python
-from anthropic.types.beta.organization import BetaDeletedRBACGroup, BetaRBACGroup
+from anthropic.types.beta.organization import (
+    BetaDeletedRBACGroup,
+    BetaRBACGroup,
+    BetaRBACGroupNotFoundErrorDetails,
+    BetaRBACGroupNotFoundError,
+)
 ```
 
 Methods:
@@ -3790,6 +4099,86 @@ Methods:
 - <code title="get /v1/organizations/webhooks">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/webhook_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint.py">SyncPage[BetaOrganizationWebhookEndpoint]</a></code>
 - <code title="delete /v1/organizations/webhooks/{webhook_endpoint_id}">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">delete</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_organization_webhook_endpoint.py">BetaDeletedOrganizationWebhookEndpoint</a></code>
 - <code title="post /v1/organizations/webhooks/{webhook_endpoint_id}/regenerate_signing_secret">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">regenerate_signing_secret</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint_signing_secret.py">BetaOrganizationWebhookEndpointSigningSecret</a></code>
+
+### ClaudeCode
+
+#### ManagedSettings
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_code import (
+    BetaCMEKFeatureUnsupportedErrorDetails,
+    BetaRBACGroupManagedSettingsNotFoundErrorDetails,
+    BetaRBACGroupOrderLimitExceededErrorDetails,
+    BetaSettingsDocumentLimitExceededErrorDetails,
+    BetaSettingsHistoryLimitExceededErrorDetails,
+    BetaCMEKFeatureUnsupportedError,
+    BetaRBACGroupOrderLimitExceededError,
+    BetaSettingsDocumentLimitExceededError,
+    BetaSettingsHistoryLimitExceededError,
+    BetaRBACGroupManagedSettingsNotFoundError,
+)
+```
+
+##### Configuration
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_code.managed_settings import (
+    BetaClaudeCodeManagedSettingsConfiguration,
+    BetaClaudeCodeManagedSettingsMode,
+    BetaClaudeCodeManagedSettingsModeParam,
+    BetaClaudeCodeManagedSettingsOrganizationMode,
+    BetaClaudeCodeManagedSettingsOrganizationModeParam,
+    BetaClaudeCodeManagedSettingsRBACGroupsMode,
+    BetaClaudeCodeManagedSettingsRBACGroupsModeParam,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_code/managed_settings/configuration">client.beta.organization.claude_code.managed_settings.configuration.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/configuration.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_managed_settings_configuration.py">BetaClaudeCodeManagedSettingsConfiguration</a></code>
+- <code title="post /v1/organizations/claude_code/managed_settings/configuration">client.beta.organization.claude_code.managed_settings.configuration.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/configuration.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/claude_code/managed_settings/configuration_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_managed_settings_configuration.py">BetaClaudeCodeManagedSettingsConfiguration</a></code>
+
+##### RBACGroups
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_code.managed_settings import (
+    BetaClaudeCodeRBACGroupManagedSettings,
+    BetaClaudeCodeRBACGroupManagedSettingsSummary,
+    BetaClaudeCodeRBACGroupStatus,
+    BetaClaudeCodeRBACGroupStatusActive,
+    BetaClaudeCodeRBACGroupStatusDeleted,
+    BetaClaudeCodeRBACGroupStatusUnknown,
+    BetaDeletedClaudeCodeRBACGroupManagedSettings,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">client.beta.organization.claude_code.managed_settings.rbac_groups.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_groups.py">retrieve</a>(rbac_group_id) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_rbac_group_managed_settings.py">BetaClaudeCodeRBACGroupManagedSettings</a></code>
+- <code title="get /v1/organizations/claude_code/managed_settings/rbac_groups">client.beta.organization.claude_code.managed_settings.rbac_groups.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_groups.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/claude_code/managed_settings/rbac_group_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_rbac_group_managed_settings_summary.py">SyncPageCursor[BetaClaudeCodeRBACGroupManagedSettingsSummary]</a></code>
+- <code title="delete /v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">client.beta.organization.claude_code.managed_settings.rbac_groups.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_groups.py">delete</a>(rbac_group_id) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_deleted_claude_code_rbac_group_managed_settings.py">BetaDeletedClaudeCodeRBACGroupManagedSettings</a></code>
+- <code title="post /v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">client.beta.organization.claude_code.managed_settings.rbac_groups.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_groups.py">set</a>(rbac_group_id, \*\*<a href="src/anthropic/types/beta/organization/claude_code/managed_settings/rbac_group_set_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_rbac_group_managed_settings.py">BetaClaudeCodeRBACGroupManagedSettings</a></code>
+
+##### RBACGroupDefault
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_code.managed_settings import (
+    BetaClaudeCodeRBACGroupDefaultManagedSettings,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_code/managed_settings/rbac_group_default">client.beta.organization.claude_code.managed_settings.rbac_group_default.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_group_default.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_rbac_group_default_managed_settings.py">BetaClaudeCodeRBACGroupDefaultManagedSettings</a></code>
+- <code title="post /v1/organizations/claude_code/managed_settings/rbac_group_default">client.beta.organization.claude_code.managed_settings.rbac_group_default.<a href="./src/anthropic/resources/beta/organization/claude_code/managed_settings/rbac_group_default.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/claude_code/managed_settings/rbac_group_default_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_rbac_group_default_managed_settings.py">BetaClaudeCodeRBACGroupDefaultManagedSettings</a></code>
 
 ### ClaudeTag
 

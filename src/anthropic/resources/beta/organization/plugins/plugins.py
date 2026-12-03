@@ -180,6 +180,8 @@ class Plugins(SyncAPIResource):
 
           BetaUnsupportedCharsetError:
 
+          SandboxEgressRestrictedError:
+
           BetaPluginNameTakenError:
 
           BetaSkillNameTakenError:
@@ -382,6 +384,8 @@ class Plugins(SyncAPIResource):
 
           BetaScanFailedError:
 
+          SandboxEgressRestrictedError:
+
           BetaScanPendingError:
 
           BetaSkillNameTakenError:
@@ -443,8 +447,8 @@ class Plugins(SyncAPIResource):
 
         Plugins in members' personal marketplaces are listed with the same detail as the
         organization's own, and their files can be downloaded through the version
-        archive endpoint, which records each such download on the Compliance API
-        activity feed.
+        archive endpoint. Those downloads can be recorded on the Compliance API activity
+        feed; the version archive endpoint says when.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
@@ -591,6 +595,8 @@ class Plugins(SyncAPIResource):
 
         Raises:
           CMEKKeyDisabledError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
@@ -739,6 +745,8 @@ class AsyncPlugins(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           BetaUnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
 
           BetaPluginNameTakenError:
 
@@ -942,6 +950,8 @@ class AsyncPlugins(AsyncAPIResource):
 
           BetaScanFailedError:
 
+          SandboxEgressRestrictedError:
+
           BetaScanPendingError:
 
           BetaSkillNameTakenError:
@@ -1003,8 +1013,8 @@ class AsyncPlugins(AsyncAPIResource):
 
         Plugins in members' personal marketplaces are listed with the same detail as the
         organization's own, and their files can be downloaded through the version
-        archive endpoint, which records each such download on the Compliance API
-        activity feed.
+        archive endpoint. Those downloads can be recorded on the Compliance API activity
+        feed; the version archive endpoint says when.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
@@ -1151,6 +1161,8 @@ class AsyncPlugins(AsyncAPIResource):
 
         Raises:
           CMEKKeyDisabledError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
