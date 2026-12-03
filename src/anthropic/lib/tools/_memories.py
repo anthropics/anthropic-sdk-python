@@ -150,9 +150,9 @@ class _AttachedStore:
     refused_shas: dict[str, str] = field(default_factory=dict[str, str])
     #: `{rel_path → monotonic time first seen missing}`; the server delete waits for a later sync.
     pending_deletes: dict[str, float] = field(default_factory=dict[str, float])
-    #: `{rel_path → sha}` of content sent whose outcome is unknown — recorded before the
+    #: `{rel_path → shas}` of content sent whose outcome is unknown — recorded before the
     #: request, dropped after a successful response, else settled by the next listing.
-    sent_shas: dict[str, str] = field(default_factory=dict[str, str])
+    sent_shas: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     #: `{rel_path → sha on disk}` from before a `write_file` that is in `sent_shas`.
     shas_before_write: dict[str, str | None] = field(default_factory=dict[str, str | None])
     #: Paths that were missing after a call was stopped. They are pulled again, never deleted.
@@ -546,7 +546,7 @@ class SessionMemoryStores:
                 sha = await self._send(store, rel, data, existing=None)
         except ConflictError:
             # The client's retry of an upload that was saved gets a 409 too.
-            sha = store.sent_shas[rel]
+            sha = hashlib.sha256(data).hexdigest()
             listed = (await self._list_and_settle(store)).get(rel)
             if listed is None or listed.content_sha256 != sha:
                 raise
@@ -556,7 +556,8 @@ class SessionMemoryStores:
                 is_executable = await run_sync(os.access, store.files.root().path / rel, os.X_OK)
                 await store.files.put(rel, content, is_executable=is_executable)
             except (FileStoreError, OSError) as e:
-                # The baseline stays behind, so the next sync pulls what the store saved.
+                # The baseline stays behind, so the next sync pulls what the store saved, unless the file changes first.
+                store.sent_shas[rel] = {sha}
                 raise MemoryWriteError("the memory store saved this, but the file could not be written.") from e
         store.baseline[rel] = sha
         store.sent_shas.pop(rel, None)
@@ -695,21 +696,21 @@ class SessionMemoryStores:
     async def _list_and_settle(self, store: _AttachedStore) -> dict[str, BetaManagedAgentsMemory]:
         """List the store by path, and resolve the uploads whose response never arrived.
 
-        A memory holding exactly the sha that was sent is that upload, so it enters the baseline. The file that
+        A memory holding a sha that was sent is that upload, so it enters the baseline. The file that
         a failed `write_file` left is older than it, and must be pulled over: its record stays until the file changes.
         """
         remote = {item.path.lstrip("/"): item async for item in self._list_memories(store.memory_store_id)}
         store.ids = {rel: item.id for rel, item in remote.items()}
         local = await store.files.hashtree() if store.sent_shas else {}
-        kept: dict[str, str] = {}
-        for rel, sha in store.sent_shas.items():
+        kept: dict[str, set[str]] = {}
+        for rel, shas in store.sent_shas.items():
             listed = remote.get(rel)
-            if listed is None or listed.content_sha256 != sha:
+            if listed is None or listed.content_sha256 not in shas:
                 continue
             if rel in store.shas_before_write and local.get(rel) in (None, store.shas_before_write[rel]):
-                kept[rel] = sha
+                kept[rel] = shas
             else:
-                store.baseline[rel] = sha
+                store.baseline[rel] = listed.content_sha256
         store.sent_shas = kept
         store.shas_before_write = {rel: sha for rel, sha in store.shas_before_write.items() if rel in kept}
         return remote
@@ -973,7 +974,9 @@ class SessionMemoryStores:
     async def _send(
         self, store: _AttachedStore, rel: str, data: bytes, *, existing: BetaManagedAgentsMemory | None
     ) -> str:
-        store.sent_shas[rel] = hashlib.sha256(data).hexdigest()
+        sha = hashlib.sha256(data).hexdigest()
+        unsettled = store.sent_shas.get(rel, set[str]())
+        store.sent_shas[rel] = {*unsettled, sha}
         # A cancelled request can still be saved after the next listing, and would then read as a remote edit.
         time_left = anyio.current_effective_deadline() - anyio.current_time()
         try:
@@ -992,6 +995,8 @@ class SessionMemoryStores:
         except APIStatusError as e:
             if e.status_code in (400, 413):
                 del store.sent_shas[rel]
+                if unsettled:
+                    store.sent_shas[rel] = unsettled
             raise
         store.refused_shas.pop(rel, None)
         store.sent_shas.pop(rel, None)

@@ -231,6 +231,47 @@ def test_later_change_is_uploaded_over_a_write_that_was_saved_without_a_response
 
 @NEEDS_PYDANTIC_V2
 @pytest.mark.parametrize("name", ["note.md", "new.md"])
+@pytest.mark.parametrize(
+    "failures",
+    [
+        param([(1, "fail", "a", "memory_write", "503")], id="unavailable"),
+        param([(1, "fail", "a", "memory_write", "400")], id="refused"),
+        param([(1, "fail", "a", "memory_read", fault) for fault in (None, "503")], id="conflict"),
+        param([(1, "fail", "a", "memory_read", fault) for fault in (None, None, "503")], id="conflict_and_no_sync"),
+        param(
+            [(1, "fail", "a", "memory_read", fault) for fault in (None, None, None, "503")], id="conflict_and_no_pull"
+        ),
+    ],
+)
+def test_later_change_is_uploaded_after_a_write_without_a_response_and_one_that_failed(
+    notes: Path, name: str, failures: list[Step]
+) -> None:
+    lost_response = (1, "fail", "a", "memory_write", "reset", 1, True)
+    calls = requiring_action(writing(notes / name, "v2"), writing(notes / name, "v3", id="b"), at=2)
+    change = (4, "write_memory_file", name, "later")
+    steps = [attached(notes), lost_response, *failures, *calls, change, (5, "terminate")]
+
+    trace = run(steps, until=10, tools=None, client_options=NO_CLIENT_RETRIES)
+
+    assert errors_sent(trace) == [True, True]
+    assert trace.api.memory.files == {"note.md": "v1", name: "later"}
+
+
+@NEEDS_PYDANTIC_V2
+def test_later_change_is_uploaded_after_two_writes_that_were_saved_without_a_response(notes: Path) -> None:
+    lost_responses = (1, "fail", "a", "memory_write", "reset", 2, True)
+    # The first one has the text that the memory already had, so the second one is saved too.
+    calls = requiring_action(writing(notes / "note.md", "v1"), writing(notes / "note.md", "v2", id="b"), at=2)
+    steps = [attached(notes), lost_responses, *calls, (4, "write_memory_file", "note.md", "later"), (5, "terminate")]
+
+    trace = run(steps, until=10, tools=None, client_options=NO_CLIENT_RETRIES)
+
+    assert errors_sent(trace) == [True, True]
+    assert trace.api.memory.files == {"note.md": "later"}
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
 def test_write_succeeds_when_the_client_retries_an_upload_that_was_saved(notes: Path, name: str) -> None:
     lost_response = (1, "fail", "a", "memory_write", "reset", 1, True)
     steps = [attached(notes), lost_response, *requiring_action(writing(notes / name, "v2"), at=2)]
@@ -297,8 +338,9 @@ def test_write_to_a_memory_that_another_session_deleted_creates_it_again(notes: 
 
 @NEEDS_PYDANTIC_V2
 @pytest.mark.parametrize("retried_by_the_client", [False, True])
+@pytest.mark.parametrize("later", [None, "later"])
 def test_write_that_fails_on_disk_says_that_the_store_saved_it(
-    notes: Path, monkeypatch: pytest.MonkeyPatch, retried_by_the_client: bool
+    notes: Path, monkeypatch: pytest.MonkeyPatch, retried_by_the_client: bool, later: str | None
 ) -> None:
     async def put(*_: object, **__: object) -> None:
         raise OSError(errno.ENOSPC, "full")
@@ -311,10 +353,13 @@ def test_write_that_fails_on_disk_says_that_the_store_saved_it(
 
     lost_response = [(1, "fail", "a", "memory_write", "reset", 1, True)] * retried_by_the_client
 
-    trace = run([attached(notes), (1, full_disk), *lost_response, *calls, (6, "terminate")], until=9, tools=None)
+    change = [edit(4, later)] if later else []
+    steps = [attached(notes), (1, full_disk), *lost_response, *calls, *change, (6, "terminate")]
+
+    trace = run(steps, until=9, tools=None)
 
     assert "the memory store saved this" in texts_sent(trace)[0][0]
-    assert trace.api.memory.files == {"note.md": "v2"}
+    assert trace.api.memory.files == {"note.md": later or "v2"}
 
 
 @NEEDS_PYDANTIC_V2
