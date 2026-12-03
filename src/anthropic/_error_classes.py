@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+
 import httpx2
 
+from ._utils import is_mapping, extract_property
 from ._exceptions import (
     ConflictError,
     NotFoundError,
@@ -102,6 +105,7 @@ from .types.organization.storage_profile_mismatch_error import StorageProfileMis
 from .types.beta_organization_not_enrolled_in_beta_error import BetaOrganizationNotEnrolledInBetaError
 from .types.organization.cannot_remove_last_member_error import CannotRemoveLastMemberError
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
+from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
 from .types.shared.workspace_human_review_disabled_error import WorkspaceHumanReviewDisabledError
 from .types.beta.organization.beta_skill_name_taken_error import BetaSkillNameTakenError
 from .types.organization.org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError
@@ -259,6 +263,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "organization_not_enrolled_in_beta"): BetaOrganizationNotEnrolledInBetaError,
     (400, "organization_on_hold"): OrganizationOnHoldError,
     (400, "organization_type_not_supported"): OrganizationTypeNotSupportedError,
+    (400, "organization_url_fetch_disabled"): OrganizationURLFetchDisabledError,
     (400, "parent_organization_required"): ParentOrganizationRequiredError,
     (400, "provider_not_allowed"): BetaProviderNotAllowedError,
     (400, "rbac_group_grants_owner_access"): RBACGroupGrantsOwnerAccessError,
@@ -351,9 +356,33 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
 
 
 def make_status_error(err_msg: str, *, body: object, response: httpx2.Response) -> APIStatusError:
+    text = first_non_empty_string(extract_property(body, "error", "message"), body)
+    details = extract_property(body, "error", "details") if text else None
+    if text is None and body == "":
+        err_msg = f"{response.status_code} status code (no body)"
+    else:
+        text = text or json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+        err_msg = f"{response.status_code} {text}" if response.status_code >= 400 else text
+
+    values = {
+        "error_code": first_non_empty_string(extract_property(body, "error", "details", "error_code")),
+        "request_id": first_non_empty_string(response.headers.get("request-id"), extract_property(body, "request_id")),
+        "path": response.request.url.raw_path.partition(b"?")[0].decode(),
+        "type": first_non_empty_string(extract_property(body, "error", "type")),
+    }
+    items = ", ".join(f"{label}: {value}" for label, value in values.items() if value)
+    err_msg = f"{err_msg} ({items})"
+
+    if details is not None and (not is_mapping(details) or details.keys() - {"error_code"}):
+        err_msg += "\n\n" + json.dumps(details, indent=2, ensure_ascii=False)
+
     error_class = (
         ERROR_CLASSES.get((response.status_code, extract_error_code(body)))
         or ERROR_CLASSES.get((response.status_code, None))
         or (InternalServerError if response.status_code >= 500 else APIStatusError)
     )
     return error_class(err_msg, response=response, body=body)
+
+
+def first_non_empty_string(*values: object) -> str | None:
+    return next((value for value in values if isinstance(value, str) and value), None)

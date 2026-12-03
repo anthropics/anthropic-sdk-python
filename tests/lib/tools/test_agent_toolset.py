@@ -19,6 +19,7 @@ import anyio
 import pytest
 import anyio.to_thread
 
+from anthropic import NotGiven, not_given
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.agent_toolset import (
@@ -434,6 +435,51 @@ async def test_edit_uncapped_allows_oversized(tmp_path: Path) -> None:
     (tmp_path / "f.txt").write_bytes(b"OLD" + b"\x00" * (257 * 1024))
     env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=None)
     await beta_edit_tool(env).call({"file_path": "f.txt", "old_string": "OLD", "new_string": "NEW"})
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("max_file_bytes", "seed", "new_string", "message"),
+    [
+        pytest.param(11, "é-é-", "ééb", "2 replacements would make f.txt 12 bytes", id="one byte over a custom cap"),
+        pytest.param(not_given, "é" * 512, "b" * 513, "exceeds 262144-byte limit", id="over the default cap"),
+    ],
+)
+async def test_edit_replace_all_refuses_a_result_over_the_cap(
+    tmp_path: Path, max_file_bytes: int | NotGiven, seed: str, new_string: str, message: str
+) -> None:
+    (tmp_path / "f.txt").write_bytes(seed.encode())
+    env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=max_file_bytes)
+
+    with pytest.raises(ToolError, match=message):
+        await beta_edit_tool(env).call(
+            {"file_path": "f.txt", "old_string": "é", "new_string": new_string, "replace_all": True}
+        )
+
+    assert (tmp_path / "f.txt").read_bytes().decode() == seed
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("max_file_bytes", "seed", "new_string", "replace_all", "want"),
+    [
+        pytest.param(12, "é-é-", "ééb", True, "ééb-ééb-", id="at the cap"),
+        pytest.param(None, "é" * 512, "b" * 513, True, "b" * 512 * 513, id="no cap"),
+        pytest.param(4, "é-", "bbbb", True, "bbbb-", id="single match over the cap"),
+        pytest.param(4, "é-", "bbbb", False, "bbbb-", id="over the cap without replace_all"),
+    ],
+)
+async def test_edit_writes_a_result_the_cap_allows(
+    tmp_path: Path, max_file_bytes: int | None, seed: str, new_string: str, replace_all: bool, want: str
+) -> None:
+    (tmp_path / "f.txt").write_bytes(seed.encode())
+    env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=max_file_bytes)
+
+    await beta_edit_tool(env).call(
+        {"file_path": "f.txt", "old_string": "é", "new_string": new_string, "replace_all": replace_all}
+    )
+
+    assert (tmp_path / "f.txt").read_bytes().decode() == want
 
 
 @needs_pydantic_v2

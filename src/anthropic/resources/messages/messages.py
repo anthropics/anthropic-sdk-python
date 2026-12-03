@@ -46,7 +46,7 @@ from ...types.message_param import MessageParam
 from ...lib._parse._response import ResponseFormatT, parse_response
 from ...types.metadata_param import MetadataParam
 from ...types.parsed_message import ParsedMessage
-from ...lib._parse._transform import transform_schema, cached_json_schema
+from ...lib._parse._transform import transformed_json_schema
 from ...lib._stainless_helpers import (
     HELPER_METHOD_STREAM as _HELPER_METHOD_STREAM,
     STAINLESS_HELPER_METHOD_HEADER as _STAINLESS_HELPER_METHOD_HEADER,
@@ -136,8 +136,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -418,6 +419,8 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -508,8 +511,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -790,6 +794,8 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -880,8 +886,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -1162,6 +1169,8 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -1368,8 +1377,8 @@ class Messages(SyncAPIResource):
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1486,8 +1495,8 @@ class Messages(SyncAPIResource):
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1542,7 +1551,7 @@ class Messages(SyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedMessage[ResponseFormatT]], Message),
+            cast_to=cast("Type[ParsedMessage[ResponseFormatT]]", Message),
             stream=False,
         )
 
@@ -1801,6 +1810,8 @@ class Messages(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -1836,8 +1847,8 @@ class Messages(SyncAPIResource):
             adapted_type: TypeAdapter[type] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1948,8 +1959,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -2230,6 +2242,8 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -2320,8 +2334,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -2602,6 +2617,8 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -2692,8 +2709,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -2974,6 +2992,8 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -3180,8 +3200,8 @@ class AsyncMessages(AsyncAPIResource):
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -3297,8 +3317,8 @@ class AsyncMessages(AsyncAPIResource):
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -3353,7 +3373,7 @@ class AsyncMessages(AsyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedMessage[ResponseFormatT]], Message),
+            cast_to=cast("Type[ParsedMessage[ResponseFormatT]]", Message),
             stream=False,
         )
 
@@ -3612,6 +3632,8 @@ class AsyncMessages(AsyncAPIResource):
 
           OrganizationOnHoldError:
 
+          OrganizationURLFetchDisabledError:
+
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
@@ -3647,8 +3669,8 @@ class AsyncMessages(AsyncAPIResource):
             adapted_type: TypeAdapter[type] = TypeAdapter(output_format)
 
             try:
-                schema = cached_json_schema(adapted_type)
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (

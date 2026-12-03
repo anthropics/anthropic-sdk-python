@@ -65,6 +65,7 @@ from ._files import read_line_range, read_text_exact, write_text_exact
 from ._skills import _within, download_session_skills
 from ..._types import NotGiven, not_given
 from ..._utils import is_given
+from ._memories import MemoryWriteError
 from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401BashInput,
     BetaManagedAgentsAgentToolset20260401EditInput,
@@ -246,7 +247,9 @@ class AgentToolContext:
             environment. To keep the defaults plus extra vars, build the
             combined mapping yourself before passing it.
         max_file_bytes: Size cap for a whole-file `read` and for `edit`,
-            which both load the whole file into memory. A `read` with
+            which both load the whole file into memory. A `replace_all`
+            edit of two or more matches is also refused when its result would
+            exceed the cap. A `read` with
             `view_range` on a larger file streams it and applies the cap to
             the selected lines instead. `not_given` (default) uses the
             built-in caps, 110,000 bytes for `read` and 256 KiB for `edit`; a
@@ -298,6 +301,10 @@ class AgentToolContext:
     # syncing; the mechanism is generic to any directory.
     read_only_roots: list[Path] = field(default_factory=list[Path])
     _bash: BashSession | None = field(default=None, init=False, repr=False)
+    # Set by the environment worker. It returns `False` for a path outside the memory folders.
+    _write_memory_file: Callable[[Path, str, str | None], Awaitable[bool]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     # Whoever started a shell keeps it alive and closes it.
     _shells: WeakSet[BashSession] = field(default_factory=lambda: WeakSet(), init=False, repr=False, compare=False)
     # Skill directories downloaded by `setup_skills`; removed again on
@@ -461,6 +468,19 @@ def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path
         # Not `_within`: a refusal must not depend on letter case on Windows, and `is_relative_to` ignores it there.
         if target.is_relative_to(real):
             raise ToolError(f"{op}: {file_path} is inside read-only directory {root}")
+
+
+async def _write_text(
+    ctx: AgentToolContext, target: Path, text: str, *, op: str, file_path: str, replacing: str | None = None
+) -> None:
+    try:
+        if ctx._write_memory_file is None or not await ctx._write_memory_file(target, text, replacing):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_text_exact(target, text)
+    except OSError as e:
+        raise _fs_error(op, file_path, e) from e
+    except MemoryWriteError as e:
+        raise ToolError(f"{op}: {file_path}: {e}") from e
 
 
 def _file_tools_may_reach(ctx: AgentToolContext, path: str) -> bool:
@@ -1013,11 +1033,7 @@ def beta_write_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
         except ValueError as e:
             raise ToolError(f"write: {e}") from e
         _reject_read_only(ctx, target, op="write", file_path=file_path)
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            write_text_exact(target, content)
-        except OSError as e:
-            raise _fs_error("write", file_path, e) from e
+        await _write_text(ctx, target, content, op="write", file_path=file_path)
         return f"wrote {len(content)} bytes to {file_path}"
 
     return write
@@ -1058,11 +1074,14 @@ def beta_edit_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
             raise ToolError(f"edit: old_string not found in {file_path}")
         if not replace_all and count > 1:
             raise ToolError(f"edit: old_string appears {count} times in {file_path} (must be unique)")
+        if count > 1 and limit is not None:
+            size = st.st_size + count * (len(new_string.encode("utf-8")) - len(old_string.encode("utf-8")))
+            if size > limit:
+                raise ToolError(
+                    f"edit: {count} replacements would make {file_path} {size} bytes, exceeds {limit}-byte limit."
+                )
         updated = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
-        try:
-            write_text_exact(target, updated)
-        except OSError as e:
-            raise _fs_error("edit", file_path, e) from e
+        await _write_text(ctx, target, updated, op="edit", file_path=file_path, replacing=text)
         return f"edited {file_path} ({count if replace_all else 1} replacement(s))"
 
     return edit

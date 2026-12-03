@@ -996,7 +996,7 @@ else:
 if not PYDANTIC_V1:
     from pydantic import TypeAdapter as _TypeAdapter, computed_field as computed_field
 
-    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=None)(_TypeAdapter))
+    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=512)(_TypeAdapter))
 
     if TYPE_CHECKING:
         from pydantic import TypeAdapter

@@ -13,11 +13,13 @@ import httpx2
 
 from ._utils import extract_type_var_from_base
 from ._compat import cached_property
+from ._exceptions import AnthropicError
 
 if TYPE_CHECKING:
     from ._client import Anthropic, AsyncAnthropic
     from ._models import FinalRequestOptions
     from ._tracing import StreamObserver
+    from ._base_client import BaseClient
 
 
 _T = TypeVar("_T")
@@ -68,7 +70,7 @@ class Stream(Generic[_T]):
             yield item
 
     def _iter_events(self) -> Iterator[ServerSentEvent]:
-        yield from self._decoder.iter_bytes(self.response.iter_bytes())
+        yield from self._decoder.iter_bytes(iter_response_bytes(self.response, self._client))
 
     @staticmethod
     def raw_events(response: httpx2.Response) -> Iterator[ServerSentEvent]:
@@ -196,7 +198,7 @@ class AsyncStream(Generic[_T]):
             yield item
 
     async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
-        async for sse in self._decoder.aiter_bytes(self.response.aiter_bytes()):
+        async for sse in self._decoder.aiter_bytes(async_iter_response_bytes(self.response, self._client)):
             yield sse
 
     @staticmethod
@@ -453,6 +455,42 @@ class SSEBytesDecoder(Protocol):
     def aiter_bytes(self, iterator: AsyncIterator[bytes]) -> AsyncIterator[ServerSentEvent]:
         """Given an async iterator that yields raw binary data, iterate over it & yield every event encountered"""
         ...
+
+
+def iter_response_bytes(response: httpx2.Response, client: BaseClient[Any, Any]) -> Iterator[bytes]:
+    chunks = response.iter_bytes()
+    while True:
+        # Covers the read alone, so that only a failure to read the body becomes a connection error.
+        try:
+            chunk = next(chunks, None)
+        except AnthropicError:
+            raise
+        except httpx2.TimeoutException as err:
+            raise client._make_timeout_error(response.request, err) from err
+        except Exception as err:
+            raise client._make_connection_error(response.request, err) from err
+
+        if chunk is None:
+            return
+        yield chunk
+
+
+async def async_iter_response_bytes(response: httpx2.Response, client: BaseClient[Any, Any]) -> AsyncIterator[bytes]:
+    chunks = response.aiter_bytes()
+    while True:
+        # Covers the read alone, so that only a failure to read the body becomes a connection error.
+        try:
+            chunk = await anext(chunks, None)
+        except AnthropicError:
+            raise
+        except httpx2.TimeoutException as err:
+            raise client._make_timeout_error(response.request, err) from err
+        except Exception as err:
+            raise client._make_connection_error(response.request, err) from err
+
+        if chunk is None:
+            return
+        yield chunk
 
 
 def is_stream_class_type(typ: type) -> TypeGuard[type[Stream[object]] | type[AsyncStream[object]]]:

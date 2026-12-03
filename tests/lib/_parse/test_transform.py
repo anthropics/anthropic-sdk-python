@@ -1,4 +1,5 @@
 from copy import deepcopy
+from enum import Enum
 from typing import Any, Literal
 from typing_extensions import override
 
@@ -41,6 +42,50 @@ def test_ref_schema_with_defs():
             "$ref": "#/$defs/Tier",
         }
     )
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+def test_keeps_description_beside_ref() -> None:
+    class Color(Enum):
+        red = "red"
+        blue = "blue"
+
+    class Address(pydantic.BaseModel):
+        city: str
+
+    class Order(pydantic.BaseModel):
+        color: Color = pydantic.Field(description="The paint color")
+        shipping: Address = pydantic.Field(description="Where to ship")
+        billing: Address
+
+    assert transform_schema(Order)["properties"] == {
+        "color": {"$ref": "#/$defs/Color", "description": "The paint color"},
+        "shipping": {"$ref": "#/$defs/Address", "description": "Where to ship"},
+        "billing": {"$ref": "#/$defs/Address"},
+    }
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+def test_keeps_root_model_docstring_beside_ref() -> None:
+    class Color(Enum):
+        red = "red"
+        blue = "blue"
+
+    class Address(pydantic.BaseModel):
+        city: str
+
+    class Paint(pydantic.RootModel[Color]):
+        """The paint color"""
+
+    class Destination(pydantic.RootModel[Address]):
+        """Where to ship"""
+
+    schemas = [transform_schema(model) for model in (Paint, Destination)]
+
+    assert [{key: value for key, value in schema.items() if key != "$defs"} for schema in schemas] == [
+        {"$ref": "#/$defs/Color", "description": "The paint color"},
+        {"$ref": "#/$defs/Address", "description": "Where to ship"},
+    ]
 
 
 def test_anyof_schema():

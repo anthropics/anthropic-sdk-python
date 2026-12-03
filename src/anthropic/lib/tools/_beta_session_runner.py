@@ -51,6 +51,7 @@ from ._beta_functions import (
 from .._stainless_helpers import helper_header
 from ...types.beta.sessions import (
     BetaManagedAgentsSessionEvent,
+    BetaManagedAgentsSessionEventType,
     BetaManagedAgentsAgentToolUseEvent,
     BetaManagedAgentsStreamSessionEvents,
     BetaManagedAgentsSessionStatusIdleEvent,
@@ -124,6 +125,24 @@ DRAIN_TIMEOUT = 30.0
 DEFAULT_MAX_IDLE = 60.0
 DEFAULT_MAX_CONCURRENT_CALLS = 1
 
+# The events that `SessionView.apply` acts on, except `session.deleted`, which is only streamed.
+HISTORY_EVENT_TYPES: list[BetaManagedAgentsSessionEventType] = [
+    "agent.tool_use",
+    "agent.custom_tool_use",
+    "agent.tool_result",
+    "user.tool_result",
+    "user.custom_tool_result",
+    "user.tool_confirmation",
+    "session.status_idle",
+    "session.status_running",
+    "session.status_rescheduled",
+    "session.status_terminated",
+    "session.thread_status_running",
+    "session.thread_status_rescheduled",
+    "session.thread_status_idle",
+    "session.thread_status_terminated",
+]
+
 REQUEST_ERRORS: tuple[type[Exception], ...] = (*TRANSIENT_ERRORS, TimeoutError)
 
 log = logging.getLogger(__name__)
@@ -148,8 +167,9 @@ class DispatchedToolCall:
     `agent.tool_use` call, `user.custom_tool_result` for an
     `agent.custom_tool_use` call. The content is `result["content"]`.
 
-    If the API refused the tool's result, the runner posts a short error result
-    in its place. This is that error result when the API accepted it.
+    If the API refused the tool's result, the runner posts an error result with
+    the error's message in its place. This is that error result when the API
+    accepted it.
 
     `None` when the tool did not run: the runner does not own the tool name, or
     the call was denied (see `confirmation`)."""
@@ -478,7 +498,11 @@ class SessionRun:
             session = await sessions.retrieve(runner.session_id, extra_headers=runner.extra_headers, timeout=timeout)
             view = self._view.without_events()
             async for ev in sessions.events.list(
-                runner.session_id, limit=1000, extra_headers=runner.extra_headers, timeout=timeout
+                runner.session_id,
+                limit=1000,
+                types=HISTORY_EVENT_TYPES,
+                extra_headers=runner.extra_headers,
+                timeout=timeout,
             ):
                 view.apply(ev)
 
@@ -1001,8 +1025,7 @@ class ResultPoster:
 
         # The call stays open after a refusal, so it needs a result.
         if isinstance(failure, APIStatusError) and failure.status_code in (400, 413):
-            reason = f"{failure.status_code} {failure.api_message or failure.message}"
-            text = f"The API refused the result of tool {self._call.name!r}: {reason}"
+            text = f"The API refused the result of tool {self._call.name!r}: {failure.message}"
             error_result = _build_result_event(self._call, [{"type": "text", "text": text}], True)
             if await self._send(error_result) is None:
                 return error_result, True
