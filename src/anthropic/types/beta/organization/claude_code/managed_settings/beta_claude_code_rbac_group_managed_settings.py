@@ -28,9 +28,9 @@ class BetaClaudeCodeRBACGroupManagedSettings(BaseModel):
     """
 
     settings: Optional[Dict[str, object]] = None
-    """
-    The group's settings document, or `null` if the stored document is damaged and
-    can no longer be read. Replacing it fixes this.
+    """The group's settings document, or `null` if it can no longer be read.
+
+    Replacing it fixes this.
     """
 
     type: Literal["claude_code_rbac_group_managed_settings"]
