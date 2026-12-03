@@ -41,20 +41,21 @@ _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStrea
 def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping[str, str]) -> FinalRequestOptions:
     options = model_copy(_keep_client_header_params(input_options), deep=True)
 
+    headers: Headers = options.headers if is_given(options.headers) else {}
+    effective_headers = build_headers(custom_headers, headers)[0]
+
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
 
-        if is_given(options.headers):
-            betas = build_headers(options.headers)[0].get("anthropic-beta")
-            if betas:
-                options.json_data.setdefault("anthropic_beta", betas.split(","))
+        betas = effective_headers.get("anthropic-beta")
+        if betas:
+            options.json_data.setdefault("anthropic_beta", betas.split(","))
 
     if options.url in {"/v1/messages", "/v1/messages?beta=true"} and options.method == "post":
         if not is_dict(options.json_data):
             raise RuntimeError("Expected dictionary json_data for post /v1/messages endpoint")
 
-        headers: Headers = options.headers if is_given(options.headers) else {}
-        user_profile_id = build_headers(custom_headers, headers)[0].get(USER_PROFILE_ID_HEADER)
+        user_profile_id = effective_headers.get(USER_PROFILE_ID_HEADER)
         if user_profile_id is not None:
             options.headers = merge_headers(headers, {USER_PROFILE_ID_HEADER: omit})
             options.json_data.setdefault("user_profile_id", user_profile_id)
