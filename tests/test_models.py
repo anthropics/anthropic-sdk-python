@@ -189,6 +189,7 @@ def test_aliases() -> None:
 
     m = Model.construct(myField=1)
     assert m.my_field == 1
+    assert m.to_dict(use_api_names=False) == {"my_field": 1}
 
     # mismatched types
     m = Model.construct(myField={"hello": False})

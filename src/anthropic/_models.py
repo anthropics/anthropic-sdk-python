@@ -325,10 +325,11 @@ class BaseModel(pydantic.BaseModel):
                 fields_values[name] = field_get_default(field)
 
         extra_field_type = _get_extra_fields_type(__cls)
+        aliases = {field.alias for field in model_fields.values()}
 
         _extra = {}
         for key, value in values.items():
-            if key not in model_fields:
+            if key not in model_fields and key not in aliases:
                 parsed = construct_type(value=value, type_=extra_field_type) if extra_field_type is not None else value
 
                 if PYDANTIC_V1:
