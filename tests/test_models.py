@@ -5,7 +5,7 @@ import time
 import signal
 import threading
 import subprocess
-from typing import TYPE_CHECKING, Any, Dict, List, Union, Iterable, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Union, Generic, TypeVar, Iterable, Optional, cast
 from datetime import datetime, timezone
 from collections import deque
 from typing_extensions import Literal, Annotated, TypedDict, TypeAliasType
@@ -828,6 +828,36 @@ def test_discriminated_unions_overlapping_discriminators_invalid_data() -> None:
     assert isinstance(m, B)
     assert m.type == "a"
     assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+
+def test_discriminated_unions_generic_variant_invalid_data() -> None:
+    _T = TypeVar("_T")
+
+    class A(BaseModel, Generic[_T]):
+        type: Literal["a"]
+
+        data: int
+
+        parsed: _T | None = None
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    UnionType = cast(Any, Annotated[Union[A[str], B], UnionDiscriminator("type")])
+
+    m = construct_type(value={"type": "a", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "b", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, B)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "c"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.type == "c"  # type: ignore[comparison-overlap]
 
 
 def test_discriminated_unions_invalid_data_uses_cache() -> None:

@@ -754,9 +754,6 @@ def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]
             return [cast(Any, type_).construct(**entry) if is_mapping(entry) else entry for entry in value]
 
         if is_mapping(value):
-            if issubclass(type_, BaseModel):
-                return type_.construct(**value)  # type: ignore[arg-type]
-
             return cast(Any, type_).construct(**value)
 
     if origin == list:
@@ -891,7 +888,7 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
         variant = strip_annotated_type(variant)
         if is_basemodel_type(variant):
             if PYDANTIC_V1:
-                field_info = cast("dict[str, FieldInfo]", variant.__fields__).get(discriminator_field_name)  # pyright: ignore[reportDeprecated, reportUnnecessaryCast]
+                field_info = get_model_fields(get_origin(variant) or variant).get(discriminator_field_name)
                 if not field_info:
                     continue
 
