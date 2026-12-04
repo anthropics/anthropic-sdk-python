@@ -23,7 +23,7 @@ from anthropic import NotGiven, not_given
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.agent_toolset import (
-    _BINARY_MEDIA_TYPES,
+    _MEDIA_SIGNATURES,
     DEFAULT_MAX_IMAGE_BASE64_BYTES,
     BashSession,
     AgentToolContext,
@@ -526,19 +526,18 @@ def _media_type_literal_values(typed_dict: type, key: str) -> set[str]:
 
 
 def test_binary_media_types_track_generated_api_types() -> None:
-    """Pin the read tool's extension map to the codegen'd media-type literals.
+    """Pin the read tool's media types to the codegen'd media-type literals.
 
     When a spec change adds or removes a supported image/document media type,
-    this fails to force the extension map (and its size caps) to be revisited.
+    this fails to force the read tool (and its size caps) to be revisited.
     """
     supported = _media_type_literal_values(BetaBase64ImageSourceParam, "media_type") | _media_type_literal_values(
         BetaBase64PDFSourceParam, "media_type"
     )
-    assert set(_BINARY_MEDIA_TYPES.values()) == supported
+    assert set(_MEDIA_SIGNATURES) == supported
 
 
-# Real magic bytes so the round-trip assertion exercises non-UTF-8 data; the
-# tool itself only sniffs the extension.
+# Real magic bytes, which the tool checks.
 _JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 _PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 _PDF_BYTES = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
@@ -552,6 +551,10 @@ _PDF_BYTES = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
         ("slide.JPEG", _JPEG_BYTES, "image", "image/jpeg"),
         ("chart.png", _PNG_BYTES, "image", "image/png"),
         ("doc.pdf", _PDF_BYTES, "document", "application/pdf"),
+        ("loop.gif", b"GIF89a\xff", "image", "image/gif"),
+        ("photo.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 \xff", "image", "image/webp"),
+        ("jpeg-named.png", _JPEG_BYTES, "image", "image/jpeg"),
+        ("pdf-named.png", _PDF_BYTES, "document", "application/pdf"),
     ],
 )
 async def test_read_binary_returns_content_block(
@@ -593,7 +596,7 @@ async def test_read_binary_honors_explicit_cap(tmp_path: Path) -> None:
 async def test_read_binary_rejects_over_media_cap(tmp_path: Path) -> None:
     """An image whose base64 form would exceed the default per-image cap is rejected up front."""
     raw_cap = (DEFAULT_MAX_IMAGE_BASE64_BYTES // 4) * 3
-    (tmp_path / "huge.png").write_bytes(b"\x00" * (raw_cap + 1))
+    (tmp_path / "huge.png").write_bytes(_PNG_BYTES.ljust(raw_cap + 1, b"\x00"))
     env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=None)
     with pytest.raises(ToolError, match="exceeds"):
         await beta_read_tool(env).call({"file_path": "huge.png"})
@@ -630,12 +633,28 @@ async def test_read_binary_rejects_view_range(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
-async def test_read_undecodable_binary_raises_tool_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize("content", ["version https://git-lfs.github.com/spec/v1\n", ""], ids=["LFS pointer", "empty"])
+async def test_read_reads_other_content_in_a_media_file_as_text(tmp_path: Path, content: str) -> None:
+    (tmp_path / "chart.png").write_text(content)
+    env = AgentToolContext(workdir=str(tmp_path))
+    assert await beta_read_tool(env).call({"file_path": "chart.png"}) == content
+
+
+@needs_pydantic_v2
+async def test_read_applies_view_range_to_text_in_a_media_file(tmp_path: Path) -> None:
+    (tmp_path / "chart.png").write_text("one\ntwo\nthree\n")
+    env = AgentToolContext(workdir=str(tmp_path))
+    assert await beta_read_tool(env).call({"file_path": "chart.png", "view_range": [2, 2]}) == "two"
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize("name", ["blob.bin", "photo.png"])
+async def test_read_undecodable_binary_raises_tool_error(tmp_path: Path, name: str) -> None:
     """Non-image/PDF binary surfaces a clean ToolError, not a raw UnicodeDecodeError."""
-    (tmp_path / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
+    (tmp_path / name).write_bytes(b"\xff\xfe\x00\x01")
     env = AgentToolContext(workdir=str(tmp_path))
     with pytest.raises(ToolError, match="not valid UTF-8"):
-        await beta_read_tool(env).call({"file_path": "blob.bin"})
+        await beta_read_tool(env).call({"file_path": name})
 
 
 @needs_pydantic_v2

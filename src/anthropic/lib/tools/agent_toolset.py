@@ -122,18 +122,15 @@ DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_PDF_BYTES = 20 * 1024 * 1024
 READ_IMAGE_MAX_BASE64_BYTES = DEFAULT_MAX_IMAGE_BASE64_BYTES  # For backwards compat only.
 READ_PDF_MAX_BYTES = DEFAULT_MAX_PDF_BYTES  # For backwards compat only.
-# Extension → media type for files `read` returns as base64 content blocks
-# rather than text. The supported media types ARE codegen'd
-# (`BetaBase64ImageSourceParam` / `BetaBase64PDFSourceParam`); a test pins
-# this map's values to those literals, so a spec change that adds or removes a
-# media type fails CI until the map is updated. Not user-configurable (yet).
-_BINARY_MEDIA_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".pdf": "application/pdf",
+_MEDIA_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf")
+# The first bytes of each media type that `read` returns as a base64 content
+# block. A test pins the keys to the media types of the generated API types.
+_MEDIA_SIGNATURES = {
+    "image/png": rb"\x89PNG\r\n\x1a\n",
+    "image/jpeg": rb"\xff\xd8\xff",
+    "image/gif": rb"GIF8[79]a",
+    "image/webp": rb"(?s)RIFF.{4}WEBP",
+    "application/pdf": rb"%PDF-",
 }
 GREP_OUTPUT_LIMIT = 100 * 1024
 GREP_MAX_LINE_LENGTH = 2000
@@ -987,7 +984,12 @@ def beta_read_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
             st = target.stat()
             if not S_ISREG(st.st_mode):
                 raise ToolError(f"read: {file_path}: not a regular file")
-            media_type = _BINARY_MEDIA_TYPES.get(target.suffix.lower())
+            media_type = None
+            if target.suffix.lower() in _MEDIA_EXTENSIONS:
+                # A block whose bytes are not of its media type fails every request that carries it.
+                with target.open("rb") as f:
+                    head = f.read(12)
+                media_type = next((media for media, sig in _MEDIA_SIGNATURES.items() if re.match(sig, head)), None)
             if media_type is not None:
                 # Images/PDFs come back as content blocks (hosted-toolset
                 # parity) — read_text() on them raises UnicodeDecodeError.
