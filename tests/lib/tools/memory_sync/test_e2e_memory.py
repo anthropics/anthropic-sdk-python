@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
+import sys
 import json
 import errno
+import shutil
 from typing import Any
 from pathlib import Path
 
@@ -379,12 +382,94 @@ def test_edit_fails_when_a_sync_replaces_the_file_while_it_waits(notes: Path) ->
 
 
 @NEEDS_PYDANTIC_V2
-@pytest.mark.parametrize("name", [MARKER_PATH, "a\\b.md"])
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper(), f"{MARKER_PATH}\u200c", "a\\b.md"])
 def test_write_to_a_path_that_cannot_sync_fails(notes: Path, name: str) -> None:
     trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"))], until=5, tools=None)
 
     assert errors_sent(trace) == [True]
     assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize(
+    "name, files",
+    [
+        ("NOTE.md", {"note.md": "v2", "dir/a.md": "v1"}),
+        ("note.md\u200c", {"note.md": "v2", "dir/a.md": "v1"}),
+        ("DIR/A.md", {"note.md": "v1", "dir/a.md": "v2"}),
+        ("DIR/b.md", {"note.md": "v1", "dir/a.md": "v1", "dir/b.md": "v2"}),
+    ],
+)
+def test_write_uses_the_name_that_the_folder_lists(notes: Path, name: str, files: dict[str, str]) -> None:
+    store: Step = (0, "attach_memory", {"note.md": "v1", "dir/a.md": "v1"}, notes)
+
+    trace = run([store, *requiring_action(writing(notes / name, "v2"), at=2)], until=5, tools=None)
+
+    assert errors_sent(trace) == [False]
+    assert trace.api.memory.files == files
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize("access", ["read_write", "read_only"])
+@pytest.mark.parametrize(
+    "folder, removed", [("NOTES", False), ("notes\u200c", False), ("NOTES", True), ("notes\u200c", True)]
+)
+def test_write_to_another_spelling_of_a_memory_folder_fails(
+    notes: Path, tmp_path: Path, access: str, folder: str, removed: bool
+) -> None:
+    def remove(_api: FakeApi) -> list[Step]:
+        shutil.rmtree(notes)
+        return []
+
+    removal: list[Step] = [(1, remove)] * removed
+    calls = requiring_action(writing(tmp_path / folder / "note.md", "v2"), at=2)
+
+    trace = run([attached(notes, access), *removal, *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [True]
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.skipif(sys.platform == "darwin", reason="the disk may not tell the two folders apart")
+@pytest.mark.parametrize("exists", [True, False])
+def test_write_to_a_folder_that_differs_from_a_memory_folder_only_in_case_succeeds(
+    notes: Path, tmp_path: Path, exists: bool
+) -> None:
+    if exists:
+        (tmp_path / "NOTES").mkdir()
+    calls = requiring_action(writing(tmp_path / "NOTES" / "note.md", "v2"), at=2)
+
+    trace = run([attached(notes), *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [False]
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_fails_when_a_memory_folder_cannot_be_looked_up(
+    notes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lstat, folder = os.lstat, str(notes.resolve())
+
+    def denied(path: Any, **options: Any) -> os.stat_result:
+        if str(path) == folder:
+            raise PermissionError(errno.EACCES, "denied")
+        return lstat(path, **options)
+
+    def deny(_api: FakeApi) -> list[Step]:
+        monkeypatch.setattr(os, "lstat", denied)
+        return []
+
+    calls = requiring_action(writing(tmp_path / "scratch.txt", "v2"), at=2)
+
+    trace = run([attached(notes), (1, deny), *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [True]
+    assert not (tmp_path / "scratch.txt").exists()
 
 
 @NEEDS_PYDANTIC_V2

@@ -13,7 +13,7 @@ import hashlib
 import logging
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from contextlib import suppress
 from dataclasses import field, dataclass
 
@@ -22,7 +22,7 @@ import anyio.lowlevel
 from anyio.to_thread import run_sync
 
 from ..._types import NotGiven, not_given
-from ._file_store import FileStore, FileStoreError, LocalFileStore
+from ._file_store import FileStore, FileStoreError, LocalFileStore, fold, is_inside, is_same_file, normalize_path
 from ..._exceptions import APIError, ConflictError, NotFoundError, APIStatusError
 from ...types.beta.memory_stores import BetaManagedAgentsMemory
 
@@ -400,6 +400,7 @@ class SessionMemoryStores:
         try:
             local = await store.files.hashtree()
             marker = local.pop(MARKER_PATH, None)
+            local = {rel: sha for rel, sha in local.items() if not is_marker(rel)}
             if marker == _marker_sha(store.memory_store_id):
                 recorded -= local.keys()
                 return _MarkerScan(files=local, marker_ok=True, distrust_reason=None)
@@ -501,6 +502,13 @@ class SessionMemoryStores:
         """
         store = next((store for store in self._stores if path.is_relative_to(store.files.root().path)), None)
         if store is None:
+            for root in self.roots:
+                try:
+                    inside = await run_sync(is_inside, path, root)
+                except OSError as e:
+                    raise MemoryWriteError(f"{NOT_SAVED}: cannot check the memory folder {root}: {e.strerror}") from e
+                if inside:
+                    raise MemoryWriteError(f"{NOT_SAVED}: the path of this memory folder is {root}.")
             return False
 
         rel = path.relative_to(store.files.root().path).as_posix()
@@ -522,7 +530,9 @@ class SessionMemoryStores:
         raise MemoryWriteError(error)
 
     async def _save(self, store: _AttachedStore, rel: str, content: str, replacing: str | None) -> None:
-        if rel == MARKER_PATH:
+        if rel not in store.baseline:
+            rel = await run_sync(path_on_disk, store.files.root().path, rel)
+        if is_marker(rel):
             raise MemoryWriteError(f"{NOT_SAVED}: this file marks the folder as a memory store.")
         if "\\" in rel:
             raise MemoryWriteError(f"{NOT_SAVED}: a path with a backslash cannot sync.")
@@ -858,6 +868,8 @@ class SessionMemoryStores:
         `FileStoreError` — that is the escape guard.
         """
         try:
+            if await store.files.is_same_file(rel, MARKER_PATH):
+                raise FileStoreError("is the file that marks the folder as a memory store", rel)
             await store.files.put(rel, content)
         except (FileStoreError, OSError) as e:
             log.warning("failed to write memory path=%s memory_store_id=%s: %s", rel, store.memory_store_id, e)
@@ -917,7 +929,7 @@ class SessionMemoryStores:
         ):
             if item.type != "memory":
                 continue
-            if item.path.lstrip("/") == MARKER_PATH:
+            if is_marker(item.path):
                 log.warning(
                     "the server listed the reserved marker path; skipping path=%s memory_store_id=%s",
                     item.path,
@@ -1075,3 +1087,23 @@ class SessionMemoryStores:
             return base_sha
         log.info("propagated local deletion path=%s memory_store_id=%s", rel, store.memory_store_id)
         return None
+
+
+def is_marker(rel: str) -> bool:
+    return fold(str(normalize_path(rel))) == MARKER_PATH
+
+
+def path_on_disk(root: Path, rel: str) -> str:
+    """Return `rel` as the folder lists it. A disk can find a file under other spellings too."""
+    found = root
+    for name in PurePosixPath(rel).parts:
+        if os.path.lexists(found / name) and name not in (listed := os.listdir(found)):
+            # Hard links are the same file, so the most similar name goes first.
+            candidates = sorted(listed, key=lambda other: fold(other) != fold(name))
+            same = next((other for other in candidates if is_same_file(found / other, found / name)), None)
+            if same is None:
+                raise MemoryWriteError(f"{NOT_SAVED}: the folder does not list this file.")
+            found /= same
+        else:
+            found /= name
+    return found.relative_to(root).as_posix()

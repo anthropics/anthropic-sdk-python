@@ -390,6 +390,13 @@ def test_local_file_policy_construction_rules(tmp_path: Path) -> None:
         BetaLocalFilePolicy(
             upload_roots=[str(tmp_path / "t\u00e9l\u00e9")], download_dir=str(tmp_path / "te\u0301le\u0301")
         )
+    # An older macOS disk also ignores some invisible characters.
+    with pytest.raises(ToolsetConfigError, match="outside every upload root"):
+        BetaLocalFilePolicy(upload_roots=[str(tmp_path / "up")], download_dir=str(tmp_path / "up\u200c" / "dl"))
+    for name in (".\u200c.", ".\u200c", "\u200c"):
+        for root in (str(tmp_path), os.path.abspath(os.sep)):
+            with pytest.raises(ToolsetConfigError, match="outside every upload root"):
+                BetaLocalFilePolicy(upload_roots=[root], download_dir=os.path.join(root, name, "dl"))
 
     # A download_dir that is a symlink into an upload root is the same loop by another spelling.
     uploads = tmp_path / "uploads"

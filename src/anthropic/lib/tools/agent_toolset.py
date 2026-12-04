@@ -45,7 +45,6 @@ import tempfile
 import selectors
 import threading
 import subprocess
-import unicodedata
 from stat import S_ISLNK, S_ISREG
 from types import FrameType
 from typing import IO, TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
@@ -66,6 +65,7 @@ from ._skills import _within, download_session_skills
 from ..._types import NotGiven, not_given
 from ..._utils import is_given
 from ._memories import MemoryWriteError
+from ._file_store import fold, is_inside
 from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401BashInput,
     BetaManagedAgentsAgentToolset20260401EditInput,
@@ -462,8 +462,12 @@ def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path
     """
     resolved = ((root, Path(root).resolve()) for root in ctx.read_only_roots)
     for root, real in (*resolved, *((root, root) for root in ctx._saved_output_dirs())):
-        # Not `_within`: a refusal must not depend on letter case on Windows, and `is_relative_to` ignores it there.
-        if target.is_relative_to(real):
+        try:
+            # Not `_within`: a refusal must not depend on how the path is spelled.
+            inside = is_inside(target, real)
+        except OSError as e:
+            raise ToolError(f"{op}: {file_path}: cannot check read-only directory {root}: {_fs_reason(e)}") from e
+        if inside:
             raise ToolError(f"{op}: {file_path} is inside read-only directory {root}")
 
 
@@ -489,9 +493,8 @@ def _file_tools_may_reach(ctx: AgentToolContext, path: str) -> bool:
         roots = [_canonicalize(Path(os.path.realpath(root))) for root in (ctx.workdir, *ctx.allowed_roots)]
     except OSError:
         return True
-    # A macOS disk usually ignores letter case and the Unicode form of a name, so this refusal ignores them everywhere.
-    real, *roots = (PurePath(unicodedata.normalize("NFC", str(p).casefold())) for p in (real, *roots))
-    return any(real.is_relative_to(root) for root in roots)
+    folded = PurePath(fold(str(real)))
+    return any(real.is_relative_to(root) or folded.is_relative_to(fold(str(root))) for root in roots)
 
 
 class BashResult(NamedTuple):

@@ -798,15 +798,28 @@ async def test_grep_runs_the_rg_named_for_the_platform(
     assert res == f"{expected}\n"
 
 
+RG_DIRS_IN_REACH = [
+    "work/bin",
+    "WORK/bin",
+    "work\u200c/bin",
+    "work/.\u200c.",
+    "work/.\u200c",
+    "work/\u200c",
+    "allowed/bin",
+    "cafe\u0301/bin",
+]
+
+
 @needs_pydantic_v2
 @needs_symlinks
 @pytest.mark.parametrize(
-    "entry", ["work/bin", "WORK/bin", "allowed/bin", "cafe\u0301/bin", "linked-dir", "linked-file"]
+    "entry",
+    [*RG_DIRS_IN_REACH, "linked-dir", "linked-file"],
 )
 async def test_grep_passes_over_an_rg_inside_the_workdir_or_an_allowed_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
-    for directory in ("work/bin", "WORK/bin", "allowed/bin", "cafe\u0301/bin", "system"):
+    for directory in (*RG_DIRS_IN_REACH, "system"):
         rg = tmp_path / directory / "rg"
         rg.parent.mkdir(parents=True, exist_ok=True)
         rg.write_text(f"#!/bin/sh\necho {rg.parent.name}\n")
@@ -825,6 +838,26 @@ async def test_grep_passes_over_an_rg_inside_the_workdir_or_an_allowed_root(
 
     monkeypatch.setenv("PATH", os.pathsep.join([str(tmp_path / entry), str(tmp_path / "system")]))
     assert await grep.call({"pattern": "needle"}) == "system\n"
+
+
+@needs_pydantic_v2
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in rg is a shell script")
+async def test_grep_passes_over_an_rg_in_a_top_level_folder_with_an_invisible_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rg = tmp_path / "rg"
+    rg.write_text("#!/bin/sh\necho planted\n")
+    rg.chmod(0o755)
+    (tmp_path / "x.txt").write_text("needle\n")
+    realpath = os.path.realpath
+
+    def moved(path: Any, **options: Any) -> str:
+        return "/\u200c/rg" if str(path) == str(rg) else realpath(path, **options)
+
+    monkeypatch.setattr(os.path, "realpath", moved)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    grep = beta_grep_tool(AgentToolContext(workdir="/"))
+    assert await grep.call({"pattern": "needle", "path": str(tmp_path / "x.txt")}) != "planted\n"
 
 
 @needs_pydantic_v2
