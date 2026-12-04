@@ -2930,8 +2930,8 @@ class TestAnthropicCredentials:
         with pytest.raises(APIConnectionError) as exc_info:
             _send_message(client)
 
-        assert isinstance(exc_info.value, WorkloadIdentityError)
         assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
         assert exc_info.value.request.url == TOKEN_URL
         assert token_route.call_count == 2
 
@@ -3823,8 +3823,8 @@ class TestAsyncAnthropicCredentials:
         with pytest.raises(APIConnectionError) as exc_info:
             await _send_message_async(client)
 
-        assert isinstance(exc_info.value, WorkloadIdentityError)
         assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
         assert exc_info.value.request.url == TOKEN_URL
         assert token_route.call_count == 2
 

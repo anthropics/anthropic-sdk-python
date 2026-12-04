@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Union, Generic, TypeVar, Iterable, Optional, Sequence, overload
+from typing import TYPE_CHECKING, Union, Generic, TypeVar, Iterable, Optional, Sequence, cast, overload
 from typing_extensions import Self, Unpack, Literal
 
 import httpx2
@@ -72,7 +72,7 @@ class BaseMessageThread(Generic[ClientT, RunnableToolT, ResponseFormatT]):
         """The thread of a tool runner that is made from the params of its requests. It sends no `thread` field on a
         client without message threads or when `params` have `thread` as `False`, and it stops sending one when the
         server cannot thread a request."""
-        thread: object = params.get("thread")
+        thread = cast(object, params.get("thread"))
         reject_thread_param(thread)
         return cls._from_state(
             client,

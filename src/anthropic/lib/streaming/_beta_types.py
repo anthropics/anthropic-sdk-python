@@ -87,18 +87,16 @@ class BetaCompactionEvent(BaseModel):
 class ParsedBetaMessageStopEvent(BetaRawMessageStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["message_stop"]
 
-    if TYPE_CHECKING:
-        message: ParsedBetaMessage[ResponseFormatT]
-    else:
+    message: "ParsedBetaMessage[ResponseFormatT]"
+    if not TYPE_CHECKING:
         message: ParsedBetaMessage
 
 
 class ParsedBetaContentBlockStopEvent(BetaRawContentBlockStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["content_block_stop"]
 
-    if TYPE_CHECKING:
-        content_block: ParsedBetaContentBlock[ResponseFormatT]
-    else:
+    content_block: "ParsedBetaContentBlock[ResponseFormatT]"
+    if not TYPE_CHECKING:
         content_block: ParsedBetaContentBlock
 
 

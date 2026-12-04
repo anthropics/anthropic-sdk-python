@@ -278,7 +278,7 @@ class BetaFunctionTool(BaseFunctionTool[FunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return self._func_with_validate(**cast(Any, input))
+            return cast(Function, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
             raise ValueError(f"Invalid arguments for function {self.name}") from e
 
@@ -292,7 +292,7 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return await self._func_with_validate(**cast(Any, input))
+            return await cast(AsyncFunction, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
             raise ValueError(f"Invalid arguments for function {self.name}") from e
 

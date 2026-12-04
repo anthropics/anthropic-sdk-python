@@ -354,7 +354,7 @@ class TestAsyncParse:
             @override
             async def post(self, *args: Any, **kwargs: Any) -> Any:
                 schemas.append(kwargs["body"]["output_config"]["format"]["schema"])
-                return await super().post(*args, **kwargs)
+                return await cast(Any, super()).post(*args, **kwargs)
 
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": '{"note": null}'}]})

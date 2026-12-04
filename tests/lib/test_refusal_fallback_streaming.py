@@ -339,7 +339,8 @@ class TestShapeBContinuation:
         respx_mock.post("/v1/messages").mock(side_effect=[sse_response(STREAM_A), sse_response(STREAM_B)])
         client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
 
-        collect(client.beta.messages.create(**PARAMS, thinking={"type": "between_tools"}, stream=True))
+        params: dict[str, Any] = {**PARAMS, "thinking": {"type": "between_tools"}}
+        collect(client.beta.messages.create(**params, stream=True))
 
         bodies = request_bodies(respx_mock)
         assert bodies[0]["thinking"] == {"type": "between_tools"}
