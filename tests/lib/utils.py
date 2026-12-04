@@ -3,8 +3,11 @@ from __future__ import annotations
 import io
 import re
 import inspect
-from typing import Any, Iterable
-from typing_extensions import TypeAlias
+import threading
+from typing import Any, Iterable, Iterator
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from typing_extensions import TypeAlias, override
 
 import rich
 import pytest
@@ -84,3 +87,42 @@ def rich_print_str(obj: object) -> str:
     result = re.sub(r"\[~[^\]]*\]", "", result)
     result = result.replace("[TypeVar]", "")
     return result
+
+
+LOST_CONNECTION_ANSWERS = [
+    pytest.param(b"", id="no_response"),
+    pytest.param(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{", id="cut_off_body"),
+]
+
+
+def low_retry_timeout(*_args: Any, **_kwargs: Any) -> float:
+    return 0.001
+
+
+@contextmanager
+def server_that_answers(answer: bytes) -> Iterator[tuple[str, list[str]]]:
+    """A local server that writes `answer` for each request and then closes the connection.
+
+    Yields its URL and the paths of the requests that it got so far.
+    """
+    paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            paths.append(self.path)
+            self.wfile.write(answer)
+            self.close_connection = True
+
+        do_POST = do_GET
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", paths
+        finally:
+            server.shutdown()

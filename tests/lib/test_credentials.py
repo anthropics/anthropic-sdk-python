@@ -38,6 +38,7 @@ from anthropic import (
     AsyncAPIResponse,
     CredentialsError,
     IdentityTokenFile,
+    APIConnectionError,
     WorkloadIdentityError,
     IdentityTokenFileError,
     WorkloadIdentityCredentials,
@@ -45,7 +46,7 @@ from anthropic import (
     exchange_federation_assertion,
 )
 from anthropic._version import __version__
-from anthropic._base_client import FinalRequestOptions
+from anthropic._base_client import BaseClient, FinalRequestOptions
 from anthropic.lib.credentials import BaseURLBoundProvider
 from anthropic.lib.credentials._types import is_async_token_provider
 from anthropic.lib.credentials._constants import (
@@ -54,6 +55,8 @@ from anthropic.lib.credentials._constants import (
     OAUTH_API_BETA_HEADER,
     FEDERATION_BETA_HEADER,
 )
+
+from .utils import low_retry_timeout
 
 BASE_URL = "https://api.anthropic.com"
 TOKEN_URL = f"{BASE_URL}{TOKEN_ENDPOINT}"
@@ -2454,6 +2457,29 @@ def _workload_credentials() -> WorkloadIdentityCredentials:
     )
 
 
+def _credentials_that_need_a_token_request(
+    auth_type: str, tmp_path: pathlib.Path
+) -> WorkloadIdentityCredentials | InMemoryConfig:
+    if auth_type == "oidc_federation":
+        return _workload_credentials()
+
+    creds_path = tmp_path / "creds.json"
+    creds_path.write_text(
+        json.dumps(
+            {
+                "type": "oauth_token",
+                "access_token": "old-tok",
+                "expires_at": int(time.time()) - 1,
+                "refresh_token": "refresh-old",
+            }
+        )
+    )
+    creds_path.chmod(0o600)
+    return InMemoryConfig(
+        {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
+    )
+
+
 def _send_message(client: Anthropic) -> None:
     client.messages.create(
         max_tokens=1,
@@ -2884,10 +2910,46 @@ class TestAnthropicCredentials:
         self, respx_mock: MockRouter, base_url: str, shown: str
     ) -> None:
         respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
-        client = Anthropic(credentials=_workload_credentials(), base_url=base_url)
+        client = Anthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
         with pytest.raises(WorkloadIdentityError) as exc_info:
             _send_message(client)
         assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            _send_message(client)
+
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.__cause__ is error
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            _send_message(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
 
     @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
     @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
@@ -3741,10 +3803,46 @@ class TestAsyncAnthropicCredentials:
         self, respx_mock: MockRouter, base_url: str, shown: str
     ) -> None:
         respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
-        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url)
+        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
         with pytest.raises(WorkloadIdentityError) as exc_info:
             await _send_message_async(client)
         assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await _send_message_async(client)
+
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.__cause__ is error
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            await _send_message_async(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
 
     @pytest.mark.respx(assert_all_called=False)
     @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)

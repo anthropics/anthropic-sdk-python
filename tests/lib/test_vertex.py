@@ -9,12 +9,15 @@ from typing_extensions import Protocol
 import httpx2
 import pytest
 from respx import MockRouter
+from google.auth.exceptions import RefreshError, TransportError
+from google.oauth2.credentials import Credentials
 
 from anthropic import (
     APIStatusError,
     AnthropicVertex,
     BadRequestError,
     OverloadedError,
+    APIConnectionError,
     InternalServerError,
     AsyncAnthropicVertex,
     PreconditionFailedError,
@@ -24,8 +27,11 @@ from anthropic import (
 from anthropic.types import ToolNameConflictError
 from anthropic._compat import PYDANTIC_V1
 from anthropic._constants import ANTHROPIC_API_VERSION
+from anthropic._base_client import BaseClient
 from anthropic.lib.vertex._auth import refresh_auth
 from anthropic.lib._extras._common import MissingDependencyError
+
+from .utils import LOST_CONNECTION_ANSWERS, low_retry_timeout, server_that_answers
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -668,6 +674,132 @@ def test_refresh_without_google_auth_raises_actionable_error(monkeypatch: pytest
 
     with pytest.raises(MissingDependencyError, match=r"anthropic\[vertex\]"):
         refresh_auth(cast(Any, FakeCredentials()))
+
+
+def _credentials_to_refresh(token_server_url: str) -> Any:
+    return Credentials(
+        token=None,
+        refresh_token="refresh-token",
+        token_uri=f"{token_server_url}/token",
+        client_id="client-id",
+        client_secret="client-secret",
+    )
+
+
+REFUSAL = b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 25\r\n\r\n{"error":"invalid_grant"}'
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+def test_token_request_that_loses_its_connection_raises_connection_error(
+    monkeypatch: pytest.MonkeyPatch, answer: bytes
+) -> None:
+    monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+
+    with server_that_answers(answer) as (url, paths):
+        client = AnthropicVertex(
+            region="region", project_id="project", credentials=_credentials_to_refresh(url), max_retries=1
+        )
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert str(exc_info.value) == "Could not reach 127.0.0.1 for an access token"
+    assert isinstance(exc_info.value.__cause__, TransportError)
+    assert exc_info.value.request.url == f"{url}/token"
+    assert paths == ["/token", "/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+def test_token_connection_error_leaves_out_password(answer: bytes) -> None:
+    with server_that_answers(answer) as (url, _):
+        credentials = _credentials_to_refresh(url.replace("://", "://user:pw-dummy@"))
+        client = AnthropicVertex(region="region", project_id="project", credentials=credentials, max_retries=0)
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert exc_info.value.request.url == f"{url}/token"
+    assert "pw-dummy" not in str(exc_info.value)
+
+
+def test_token_connection_error_leaves_out_url_that_its_cause_quotes() -> None:
+    credentials = _credentials_to_refresh("ftp://user:pw-dummy@127.0.0.1")
+    client = AnthropicVertex(region="region", project_id="project", credentials=credentials, max_retries=0)
+    with pytest.raises(APIConnectionError) as exc_info:
+        client.messages.create(
+            max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+        )
+
+    assert "pw-dummy" in str(exc_info.value.__cause__)
+    assert str(exc_info.value) == "Could not reach 127.0.0.1 for an access token"
+
+
+def test_token_url_that_cannot_be_parsed_keeps_its_error() -> None:
+    credentials = _credentials_to_refresh("https://user:pw?dummy@gw.invalid")
+    client = AnthropicVertex(region="region", project_id="project", credentials=credentials)
+    with pytest.raises(TransportError):
+        client.messages.create(
+            max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+        )
+
+
+def test_refused_token_request_keeps_its_error() -> None:
+    with server_that_answers(REFUSAL) as (url, paths):
+        client = AnthropicVertex(region="region", project_id="project", credentials=_credentials_to_refresh(url))
+        with pytest.raises(RefreshError, match="invalid_grant"):
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert paths == ["/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+async def test_async_token_request_that_loses_its_connection_raises_connection_error(
+    monkeypatch: pytest.MonkeyPatch, answer: bytes
+) -> None:
+    monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+
+    with server_that_answers(answer) as (url, paths):
+        client = AsyncAnthropicVertex(
+            region="region", project_id="project", credentials=_credentials_to_refresh(url), max_retries=1
+        )
+        with pytest.raises(APIConnectionError) as exc_info:
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert str(exc_info.value) == "Could not reach 127.0.0.1 for an access token"
+    assert isinstance(exc_info.value.__cause__, TransportError)
+    assert exc_info.value.request.url == f"{url}/token"
+    assert paths == ["/token", "/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+async def test_async_token_connection_error_leaves_out_password(answer: bytes) -> None:
+    with server_that_answers(answer) as (url, _):
+        credentials = _credentials_to_refresh(url.replace("://", "://user:pw-dummy@"))
+        client = AsyncAnthropicVertex(region="region", project_id="project", credentials=credentials, max_retries=0)
+        with pytest.raises(APIConnectionError) as exc_info:
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert exc_info.value.request.url == f"{url}/token"
+    assert "pw-dummy" not in str(exc_info.value)
+
+
+async def test_async_refused_token_request_keeps_its_error() -> None:
+    with server_that_answers(REFUSAL) as (url, paths):
+        client = AsyncAnthropicVertex(region="region", project_id="project", credentials=_credentials_to_refresh(url))
+        with pytest.raises(RefreshError, match="invalid_grant"):
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert paths == ["/token"]
 
 
 class TestAsyncAnthropicVertex:
