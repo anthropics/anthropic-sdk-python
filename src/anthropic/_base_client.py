@@ -111,7 +111,7 @@ from ._constants import (
     OVERRIDE_CAST_TO_HEADER,
     DEFAULT_CONNECTION_LIMITS,
 )
-from ._streaming import Stream, SSEDecoder, AsyncStream, SSEBytesDecoder
+from ._streaming import Stream, SSEDecoder, AsyncStream, ResponseBody, SSEBytesDecoder, AsyncResponseBody
 from ._exceptions import (
     AnthropicError,
     APIStatusError,
@@ -1559,7 +1559,11 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         response: httpx2.Response | None = None
         try:
             response = self._client.send(request, stream=True, **kwargs)
-            if not (stream or self._should_stream_response_body(request=request)):
+            streamed = stream or self._should_stream_response_body(request=request)
+            # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
+            if (streamed or not response.is_success) and hasattr(response, "stream"):
+                response.stream = ResponseBody(response, self)
+            if not streamed:
                 self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
@@ -2366,7 +2370,11 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         response: httpx2.Response | None = None
         try:
             response = await self._client.send(request, stream=True, **kwargs)
-            if not (stream or self._should_stream_response_body(request=request)):
+            streamed = stream or self._should_stream_response_body(request=request)
+            # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
+            if (streamed or not response.is_success) and hasattr(response, "stream"):
+                response.stream = AsyncResponseBody(response, self)
+            if not streamed:
                 await self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)

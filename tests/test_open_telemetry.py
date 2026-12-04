@@ -1592,7 +1592,7 @@ class TestCallSpans:
         client = make_client(spans)
 
         with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -1609,7 +1609,7 @@ class TestCallSpans:
         client = make_async_client(spans)
 
         async with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 await response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -2455,7 +2455,7 @@ class TestCallSpans:
             raw = create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len(list(stream)) == len(list(raw.parse())) == len(stream_events())
 
     @pytest.mark.respx(base_url=base_url)
@@ -2469,7 +2469,7 @@ class TestCallSpans:
             raw = await create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len([event async for event in stream]) == len(stream_events())
             assert len([event async for event in await raw.parse()]) == len(stream_events())
 
