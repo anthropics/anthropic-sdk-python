@@ -177,6 +177,7 @@ class TestWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(SyncPage[Workspace], workspace, path=["response"])
 
@@ -403,6 +404,7 @@ class TestAsyncWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(AsyncPage[Workspace], workspace, path=["response"])
 

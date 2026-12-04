@@ -329,6 +329,7 @@ class Workspaces(SyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -358,6 +359,10 @@ class Workspaces(SyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -381,6 +386,7 @@ class Workspaces(SyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 span_name="anthropic.organization.workspaces.list",
                 span_route="/v1/organizations/workspaces",
@@ -715,6 +721,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -744,6 +751,10 @@ class AsyncWorkspaces(AsyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -767,6 +778,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 span_name="anthropic.organization.workspaces.list",
                 span_route="/v1/organizations/workspaces",

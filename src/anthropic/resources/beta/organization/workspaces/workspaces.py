@@ -439,6 +439,7 @@ class Workspaces(SyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -468,6 +469,10 @@ class Workspaces(SyncAPIResource):
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -499,6 +504,7 @@ class Workspaces(SyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",
@@ -947,6 +953,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -976,6 +983,10 @@ class AsyncWorkspaces(AsyncAPIResource):
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -1007,6 +1018,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",
