@@ -64,7 +64,7 @@ def _get_params(client: BaseClient[Any, Any]) -> dict[str, str]:
 
 
 def _low_retry_timeout(*_args: Any, **_kwargs: Any) -> float:
-    return 0.1
+    return 0.001
 
 
 def mirror_request_content(request: httpx2.Request) -> httpx2.Response:
