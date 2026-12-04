@@ -1669,6 +1669,23 @@ class TestAnthropic:
         assert statuses == [404]
 
     @pytest.mark.respx(base_url=base_url)
+    def test_middleware_keeps_the_status_handling_of_a_raw_httpx_response(
+        self, respx_mock: MockRouter, client: Anthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request)
+
+        route = respx_mock.get("/foo").mock(side_effect=[httpx2.Response(500), httpx2.Response(404)])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            client.with_options(middleware=[middleware], max_retries=1).get("/foo", cast_to=httpx2.Response)
+
+        assert exc_info.value.status_code == 404
+        assert route.call_count == 2
+
+    @pytest.mark.respx(base_url=base_url)
     def test_middleware_can_answer_without_a_request(self, respx_mock: MockRouter, client: Anthropic) -> None:
         answers: list[APIResponse[Any]] = []
 
@@ -3593,6 +3610,23 @@ class TestAsyncAnthropic:
 
         assert exc_info.value.status_code == 404
         assert statuses == [404]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_keeps_the_status_handling_of_a_raw_httpx_response(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request)
+
+        route = respx_mock.get("/foo").mock(side_effect=[httpx2.Response(500), httpx2.Response(404)])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await async_client.with_options(middleware=[middleware], max_retries=1).get("/foo", cast_to=httpx2.Response)
+
+        assert exc_info.value.status_code == 404
+        assert route.call_count == 2
 
     @pytest.mark.respx(base_url=base_url)
     async def test_middleware_can_answer_without_a_request(

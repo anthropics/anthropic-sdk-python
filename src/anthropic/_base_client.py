@@ -1400,16 +1400,14 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                     )
                     self._add_client_headers(request)
                     chain_result: Any = chain(request)
-                    if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
+                    response = chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else chain_result
+                    if not isinstance(response, httpx2.Response) or response.is_success:
                         value = self._finalize_middleware_result(chain_result, request)
                         if call is not None:
-                            last_response = (
-                                chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
-                            )
+                            last_response = response if isinstance(response, httpx2.Response) else None
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
                             self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _StreamT], value)
-                    response = chain_result.http_response
             except Exception as err:
                 should_retry, failed_response = self._should_retry_exception(err)
                 if remaining_retries <= 0 or not should_retry:
@@ -2206,16 +2204,14 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                     )
                     self._add_client_headers(request)
                     chain_result: Any = await chain(request)
-                    if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
+                    response = chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else chain_result
+                    if not isinstance(response, httpx2.Response) or response.is_success:
                         value = await self._finalize_middleware_result(chain_result, request)
                         if call is not None:
-                            last_response = (
-                                chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
-                            )
+                            last_response = response if isinstance(response, httpx2.Response) else None
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
                             self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _AsyncStreamT], value)
-                    response = chain_result.http_response
             except Exception as err:
                 should_retry, failed_response = self._should_retry_exception(err)
                 if remaining_retries <= 0 or not should_retry:
