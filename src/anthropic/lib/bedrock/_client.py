@@ -291,7 +291,7 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
         """
         Create a new client instance re-using the same options given to the current client with optional overriding.
         """
-        client = copy_platform_client(
+        return copy_platform_client(
             self,
             aws_secret_key=aws_secret_key or self.aws_secret_key,
             aws_access_key=aws_access_key or self.aws_access_key,
@@ -299,7 +299,7 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
             aws_profile=aws_profile or self.aws_profile,
             aws_session_token=aws_session_token or self.aws_session_token,
             api_key=api_key or self.api_key,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -311,8 +311,6 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
             middleware=middleware,
             **_extra_kwargs,
         )
-        client._base_url_overridden = base_url is not None or self._base_url_overridden
-        return client
 
     # Alias for `copy` for nicer inline usage, e.g.
     # client.with_options(timeout=10).foo.create(...)
@@ -473,7 +471,7 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
         """
         Create a new client instance re-using the same options given to the current client with optional overriding.
         """
-        client = copy_platform_client(
+        return copy_platform_client(
             self,
             aws_secret_key=aws_secret_key or self.aws_secret_key,
             aws_access_key=aws_access_key or self.aws_access_key,
@@ -481,7 +479,7 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
             aws_profile=aws_profile or self.aws_profile,
             aws_session_token=aws_session_token or self.aws_session_token,
             api_key=api_key or self.api_key,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -493,8 +491,6 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
             middleware=middleware,
             **_extra_kwargs,
         )
-        client._base_url_overridden = base_url is not None or self._base_url_overridden
-        return client
 
     # Alias for `copy` for nicer inline usage, e.g.
     # client.with_options(timeout=10).foo.create(...)

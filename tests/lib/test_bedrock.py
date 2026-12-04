@@ -737,6 +737,31 @@ def test_async_copy_x_stainless_helper_header_appends() -> None:
     assert copied.default_headers["x-stainless-helper"] == "parent, child"
 
 
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_copy_with_new_region_sends_to_that_region(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(path__regex="/invoke$").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    if sync:
+        sync_client.copy(aws_region="eu-west-1").messages.create(max_tokens=16, messages=[], model="model")
+    else:
+        await async_client.copy(aws_region="eu-west-1").messages.create(max_tokens=16, messages=[], model="model")
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url.host == "bedrock-runtime.eu-west-1.amazonaws.com"
+    assert "/eu-west-1/bedrock/aws4_request" in request.headers["Authorization"]
+
+
+@pytest.mark.parametrize("client_class", [AnthropicBedrock, AsyncAnthropicBedrock], ids=["sync", "async"])
+def test_copy_with_new_region_keeps_supplied_base_url(
+    client_class: type[AnthropicBedrock] | type[AsyncAnthropicBedrock],
+) -> None:
+    client = client_class(aws_region="us-east-1", api_key="test-api-key", base_url="https://example.com")
+
+    assert client.copy(aws_region="eu-west-1").base_url == "https://example.com"
+
+
 def _bedrock_message(content: t.List[t.Dict[str, t.Any]], stop_reason: str) -> httpx2.Response:
     return httpx2.Response(
         200,

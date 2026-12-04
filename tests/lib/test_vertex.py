@@ -425,7 +425,7 @@ class TestAnthropicVertex:
         self, project_id: str, region: str, prefix: str, beta: bool, respx_mock: MockRouter
     ) -> None:
         respx_mock.post(url__regex=r".*").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
-        client = self.client.with_options(project_id=project_id, region=region)
+        client = self.client.with_options(project_id=project_id, region=region, base_url=self.client.base_url)
         messages = client.beta.messages if beta else client.messages
 
         messages.create(
@@ -662,6 +662,42 @@ class TestAnthropicVertex:
     def test_beta_messages_helpers_are_bound(self) -> None:
         for name in ("create", "parse", "stream", "tool_runner", "count_tokens"):
             assert callable(getattr(self.client.beta.messages, name))
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_copy_with_new_region_sends_to_that_region(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(path__regex=":rawPredict$").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    if sync:
+        client = AnthropicVertex(region="us-central1", project_id="project", access_token="token")
+        client.copy(region="europe-west1").messages.create(max_tokens=16, messages=[], model="model")
+    else:
+        aclient = AsyncAnthropicVertex(region="us-central1", project_id="project", access_token="token")
+        await aclient.copy(region="europe-west1").messages.create(max_tokens=16, messages=[], model="model")
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url.host == "europe-west1-aiplatform.googleapis.com"
+    assert "/locations/europe-west1/" in request.url.path
+
+
+@pytest.mark.parametrize("client_class", [AnthropicVertex, AsyncAnthropicVertex])
+def test_copy_with_new_region_keeps_supplied_base_url(
+    client_class: type[AnthropicVertex] | type[AsyncAnthropicVertex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = client_class(
+        region="us-central1", project_id="project", access_token="token", base_url="https://example.com"
+    )
+    assert client.copy(region="europe-west1").base_url == "https://example.com"
+
+    client = client_class(region="us-central1", project_id="project", access_token="token")
+    client.base_url = "https://example.com"
+    assert client.copy(region="europe-west1").base_url == "https://example.com"
+
+    monkeypatch.setenv("ANTHROPIC_VERTEX_BASE_URL", "https://example.com")
+    client = client_class(region="us-central1", project_id="project", access_token="token")
+    monkeypatch.delenv("ANTHROPIC_VERTEX_BASE_URL")
+    assert client.copy(region="europe-west1").base_url == "https://example.com"
 
 
 def test_refresh_without_google_auth_raises_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1076,7 +1112,7 @@ class TestAsyncAnthropicVertex:
         self, project_id: str, region: str, prefix: str, beta: bool, respx_mock: MockRouter
     ) -> None:
         respx_mock.post(url__regex=r".*").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
-        client = self.client.with_options(project_id=project_id, region=region)
+        client = self.client.with_options(project_id=project_id, region=region, base_url=self.client.base_url)
         messages = client.beta.messages if beta else client.messages
 
         await messages.create(
