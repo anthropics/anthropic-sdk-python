@@ -194,6 +194,39 @@ def test_default_client_proxy_arguments_beat_environment(
     assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, True) in (transport._pool._socket_options or ())
 
 
+@pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+@pytest.mark.parametrize(
+    ("no_proxy", "target_url", "expected_proxy_host"),
+    [
+        ("[::1]", "https://[::1]/v1/messages", None),
+        ("[::1]", "https://api.anthropic.com/v1/messages", b"127.0.0.1"),
+        ("[::1]:8080", "https://[::1]:8080/v1/messages", None),
+        ("[::1]:8080", "https://[::1]:9090/v1/messages", b"127.0.0.1"),
+        ("::1/128", "https://[::1]/v1/messages", None),
+        ("127.0.0.1,::1,[::1],localhost", "https://[::1]/v1/messages", None),
+    ],
+)
+def test_client_no_proxy_bracketed_ipv6(
+    client_cls: type[Anthropic] | type[AsyncAnthropic],
+    no_proxy: str,
+    target_url: str,
+    expected_proxy_host: bytes | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("NO_PROXY", no_proxy)
+
+    client = client_cls(api_key="test-api-key")
+    transport = client._client._transport_for_url(httpx2.URL(target_url))
+    assert isinstance(transport, (httpx2.HTTPTransport, httpx2.AsyncHTTPTransport))
+
+    proxy_url = getattr(transport._pool, "_proxy_url", None)
+    assert (None if proxy_url is None else proxy_url.host) == expected_proxy_host
+
+
 class TestAnthropic:
     @pytest.mark.respx(base_url=base_url)
     def test_user_profile_id_header(self, respx_mock: MockRouter, client: Anthropic) -> None:
