@@ -1928,12 +1928,6 @@ class _DefaultAsyncHttpxClient(httpx2.AsyncClient):
 
 try:
     from ._vendor import httpx_aiohttp
-except (ImportError, AttributeError):
-
-    class _DefaultAioHttpClient(httpx2.AsyncClient):
-        def __init__(self, **_kwargs: Any) -> None:
-            raise RuntimeError("To use the aiohttp client you must have installed the package with the `aiohttp` extra")
-else:
 
     class _DefaultAioHttpClient(httpx_aiohttp.Httpx2AiohttpClient):  # type: ignore
         def __init__(self, **kwargs: Any) -> None:
@@ -1942,6 +1936,11 @@ else:
             kwargs.setdefault("follow_redirects", True)
 
             super().__init__(**kwargs)
+except (ImportError, AttributeError):
+
+    class _DefaultAioHttpClient(httpx2.AsyncClient):
+        def __init__(self, **_kwargs: Any) -> None:
+            raise RuntimeError("To use the aiohttp client you must have installed the package with the `aiohttp` extra")
 
 
 if TYPE_CHECKING:
