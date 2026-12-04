@@ -194,6 +194,7 @@ from .beta_analytics_skill_cowork_metrics import BetaAnalyticsSkillCoworkMetrics
 from .beta_analytics_skill_office_metrics import BetaAnalyticsSkillOfficeMetrics as BetaAnalyticsSkillOfficeMetrics
 from .beta_skill_name_taken_error_details import BetaSkillNameTakenErrorDetails as BetaSkillNameTakenErrorDetails
 from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope as BetaSpendLimitOrganizationScope
+from .beta_storage_capacity_reached_error import BetaStorageCapacityReachedError as BetaStorageCapacityReachedError
 from .telemetry_destination_create_params import TelemetryDestinationCreateParams as TelemetryDestinationCreateParams
 from .telemetry_destination_update_params import TelemetryDestinationUpdateParams as TelemetryDestinationUpdateParams
 from .beta_analytics_plugin_cowork_metrics import BetaAnalyticsPluginCoworkMetrics as BetaAnalyticsPluginCoworkMetrics
@@ -484,6 +485,9 @@ from .beta_claude_tag_slack_workspace_identifiers import (
 )
 from .beta_spend_limit_organization_service_scope import (
     BetaSpendLimitOrganizationServiceScope as BetaSpendLimitOrganizationServiceScope,
+)
+from .beta_storage_capacity_reached_error_details import (
+    BetaStorageCapacityReachedErrorDetails as BetaStorageCapacityReachedErrorDetails,
 )
 from .beta_analytics_connector_claude_code_metrics import (
     BetaAnalyticsConnectorClaudeCodeMetrics as BetaAnalyticsConnectorClaudeCodeMetrics,

@@ -135,6 +135,7 @@ from .types.beta.organization.beta_external_storage_in_use_error import BetaExte
 from .types.organization.external_key_validation_timed_out_error import ExternalKeyValidationTimedOutError
 from .types.shared.linked_organization_billing_unavailable_error import LinkedOrganizationBillingUnavailableError
 from .types.shared.linked_organization_spend_limit_reached_error import LinkedOrganizationSpendLimitReachedError
+from .types.beta.organization.beta_storage_capacity_reached_error import BetaStorageCapacityReachedError
 from .types.organization.rbac_group_owner_access_unconfirmed_error import RBACGroupOwnerAccessUnconfirmedError
 from .types.beta.organization.beta_storage_already_registered_error import BetaStorageAlreadyRegisteredError
 from .types.beta.organization.beta_storage_verification_failed_error import BetaStorageVerificationFailedError
@@ -279,6 +280,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "settings_history_limit_exceeded"): BetaSettingsHistoryLimitExceededError,
     (400, "slack_channel_set_up_settings_refused"): BetaSlackChannelSetUpSettingsRefusedError,
     (400, "storage_attach_limit_reached"): BetaStorageAttachLimitReachedError,
+    (400, "storage_capacity_reached"): BetaStorageCapacityReachedError,
     (400, "storage_not_approved"): BetaStorageNotApprovedError,
     (400, "storage_not_attachable"): BetaStorageNotAttachableError,
     (400, "storage_profile_mismatch"): StorageProfileMismatchError,

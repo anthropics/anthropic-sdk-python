@@ -175,6 +175,8 @@ class Workspaces(SyncAPIResource):
 
           BetaOrganizationNotEligibleError:
 
+          BetaStorageCapacityReachedError:
+
           BetaStorageNotAttachableError:
 
           StorageProfileMismatchError:
@@ -366,6 +368,8 @@ class Workspaces(SyncAPIResource):
           BetaOrganizationNotEligibleError:
 
           BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
@@ -678,6 +682,8 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           BetaOrganizationNotEligibleError:
 
+          BetaStorageCapacityReachedError:
+
           BetaStorageNotAttachableError:
 
           StorageProfileMismatchError:
@@ -869,6 +875,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           BetaOrganizationNotEligibleError:
 
           BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
