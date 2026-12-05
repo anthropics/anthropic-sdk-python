@@ -1755,6 +1755,23 @@ class TestAnthropic:
         assert "x-removed" not in sent[0]
         assert sent[0].get_list("x-changed") == ["middleware"]
 
+    @pytest.mark.parametrize("url", ["/foo", "/foo?bar=baz", f"{base_url}/foo?bar=baz"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_sees_the_path_without_the_query(
+        self, respx_mock: MockRouter, client: Anthropic, url: str
+    ) -> None:
+        paths: list[str] = []
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            paths.append(request.path)
+            return call_next(request)
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        client.with_options(middleware=[middleware]).get(url, cast_to=object)
+
+        assert paths == ["/foo"]
+
     @pytest.mark.respx(base_url=base_url)
     def test_middleware_with_a_streaming_response(self, respx_mock: MockRouter, client: Anthropic) -> None:
         def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
@@ -3701,6 +3718,23 @@ class TestAsyncAnthropic:
         assert sent[0]["x-kept"] == "client"
         assert "x-removed" not in sent[0]
         assert sent[0].get_list("x-changed") == ["middleware"]
+
+    @pytest.mark.parametrize("url", ["/foo", "/foo?bar=baz", f"{base_url}/foo?bar=baz"])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_sees_the_path_without_the_query(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, url: str
+    ) -> None:
+        paths: list[str] = []
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            paths.append(request.path)
+            return await call_next(request)
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        await async_client.with_options(middleware=[middleware]).get(url, cast_to=object)
+
+        assert paths == ["/foo"]
 
     @pytest.mark.respx(base_url=base_url)
     async def test_middleware_with_a_streaming_response(
