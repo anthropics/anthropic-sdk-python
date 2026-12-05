@@ -237,8 +237,45 @@ def transform_schema(
             json_schema["format"] = format
     elif type_ == "array":
         items = json_schema.pop("items", None)
-        if items is not None:
-            strict_schema["items"] = transform_schema(items)
+        prefix_items = json_schema.get("prefixItems")
+        if not is_list(prefix_items) and is_list(items):
+            # Draft-07 tuple form: a list of `items` schemas is positional.
+            prefix_items = items
+            items = None
+
+        if is_list(prefix_items) and prefix_items:
+            # Strict schemas have no `prefixItems`, so the positional and tail
+            # schemas are lowered into `items`. That is looser than the
+            # original tuple, but every instance it allows stays valid.
+            allowed: Optional[list[dict[str, Any]]] = [
+                transform_schema(cast("dict[str, Any]", schema)) for schema in prefix_items
+            ]
+            max_items = json_schema.get("maxItems")
+            is_closed = items is False or (isinstance(max_items, int) and max_items <= len(prefix_items))
+
+            if not is_closed:
+                if isinstance(items, dict):
+                    allowed.append(transform_schema(cast("dict[str, Any]", items)))
+                elif items is True or items is None:
+                    # The tail after `prefixItems` is unconstrained; any `items`
+                    # schema here would wrongly constrain the positional slots.
+                    allowed = None
+
+            if allowed is not None:
+                unique: list[dict[str, Any]] = []
+                for schema in allowed:
+                    if schema not in unique:
+                        unique.append(schema)
+                strict_schema["items"] = unique[0] if len(unique) == 1 else {"anyOf": unique}
+
+            # Positional constraints stay in the description so the model sees them.
+            json_schema["prefixItems"] = prefix_items
+            if isinstance(items, bool):
+                json_schema["items"] = items
+        elif isinstance(items, dict):
+            strict_schema["items"] = transform_schema(cast("dict[str, Any]", items))
+        elif isinstance(items, bool):
+            json_schema["items"] = items
 
         min_items = json_schema.pop("minItems", None)
         if min_items is not None and min_items == 0 or min_items == 1:
