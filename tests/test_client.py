@@ -47,6 +47,7 @@ from anthropic._base_client import (
     DefaultAsyncHttpxClient,
     get_platform,
     get_architecture,
+    errors_not_to_retry,
     make_request_options,
 )
 
@@ -1727,6 +1728,24 @@ class TestAnthropic:
 
         assert exc_info.value is error
         assert attempts == expected
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_error_marked_not_to_retry_is_not_retried(
+        self, respx_mock: MockRouter, client: Anthropic
+    ) -> None:
+        error = RetryableError("again")
+        errors_not_to_retry[id(error)] = error
+
+        def failing(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            call_next(request)
+            raise error
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(RetryableError):
+            client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert route.call_count == 1
 
     @pytest.mark.respx(base_url=base_url)
     def test_middleware_sees_and_changes_client_headers(self, respx_mock: MockRouter, client: Anthropic) -> None:
@@ -3689,6 +3708,24 @@ class TestAsyncAnthropic:
 
         assert exc_info.value is error
         assert attempts == expected
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_error_marked_not_to_retry_is_not_retried(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        error = RetryableError("again")
+        errors_not_to_retry[id(error)] = error
+
+        async def failing(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            await call_next(request)
+            raise error
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(RetryableError):
+            await async_client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert route.call_count == 1
 
     @pytest.mark.respx(base_url=base_url)
     async def test_middleware_sees_and_changes_client_headers(

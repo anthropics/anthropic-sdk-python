@@ -35,7 +35,7 @@ from typing import (
     cast,
     overload,
 )
-from weakref import WeakSet
+from weakref import WeakValueDictionary
 from typing_extensions import Literal, final, override, get_origin
 
 import anyio
@@ -1060,7 +1060,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
     def _transport_error(self, error: APIConnectionError, response: httpx2.Response | None) -> APIConnectionError:
         """`error`, recorded for the retry policy when `response` says not to retry it."""
         if not self._should_retry_failure(response):
-            errors_not_to_retry.add(error)
+            errors_not_to_retry[id(error)] = error
 
         return error
 
@@ -1080,12 +1080,14 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         current: BaseException | None = err
         while current is not None and id(current) not in seen:
             seen.add(id(current))
+            if id(current) in errors_not_to_retry:
+                return False, None
             if isinstance(current, RetryableError):
                 return True, None
             if isinstance(current, APIStatusError):
                 return self._should_retry(current.response), current.response
             if isinstance(current, APIConnectionError):
-                return current not in errors_not_to_retry, None
+                return True, None
             current = current.__cause__
         return False, None
 
@@ -3027,6 +3029,6 @@ def _expects_response_wrapper(cast_to: Any) -> bool:
     return inspect.isclass(origin) and issubclass(origin, BaseAPIResponse)
 
 
-# Only the error reaches the retry policy, so this records the ones whose response said not to retry.
+# Only the error reaches the retry policy, so this records the ones that must not be retried.
 # Held weakly, so an entry lasts as long as its error.
-errors_not_to_retry: WeakSet[APIConnectionError] = WeakSet()
+errors_not_to_retry: WeakValueDictionary[int, AnthropicError] = WeakValueDictionary()
