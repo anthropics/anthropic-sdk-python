@@ -747,7 +747,7 @@ async def test_deep_nesting(send: Send, client: Anthropic | AsyncAnthropic, monk
     def nested(depth: int) -> object:
         data: object = {"type": "base64", "dropped": omit, "data": SAMPLE_FILE_PATH}
         for i in range(depth):
-            data = {"k": data} if i % 2 else (data,)
+            data = cast(object, {"k": data} if i % 2 else (data,))
         return data
 
     depth = 5 * sys.getrecursionlimit()
