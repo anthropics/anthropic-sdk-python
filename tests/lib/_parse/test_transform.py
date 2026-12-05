@@ -370,3 +370,48 @@ def test_model_schema_generated_once_and_not_shared_between_calls() -> None:
 
     assert transform_schema(Model)["properties"]["choice"]["enum"] == ["a", "b"]
     assert generated == 1
+
+
+class TestTupleArrays:
+    """Strict schemas have no prefixItems, so positional schemas are lowered into items."""
+
+    def test_closed_tuple_boolean_items(self) -> None:
+        result = transform_schema(
+            {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}], "items": False}
+        )
+        assert result["items"] == {"anyOf": [{"type": "integer"}, {"type": "string"}]}
+        assert "prefixItems" in result["description"]
+
+    def test_open_tuple_with_typed_tail_keeps_positional_schema_allowed(self) -> None:
+        result = transform_schema(
+            {"type": "array", "prefixItems": [{"type": "integer"}], "items": {"type": "string"}, "minItems": 2}
+        )
+        # Index 0 may be an integer, so the element schema cannot be string-only.
+        assert result["items"] == {"anyOf": [{"type": "integer"}, {"type": "string"}]}
+
+    def test_homogeneous_closed_tuple_lowers_to_single_schema(self) -> None:
+        result = transform_schema(
+            {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "maxItems": 2}
+        )
+        assert result["items"] == {"type": "integer"}
+
+    def test_open_untyped_tuple_leaves_items_unconstrained(self) -> None:
+        result = transform_schema({"type": "array", "prefixItems": [{"type": "integer"}]})
+        assert "items" not in result
+
+    def test_draft7_list_items_does_not_crash(self) -> None:
+        result = transform_schema({"type": "array", "items": [{"type": "integer"}, {"type": "string"}]})
+        assert result["type"] == "array"
+        assert "prefixItems" in result["description"]
+
+    def test_pydantic_tuple_keeps_element_refs(self) -> None:
+        class Step(pydantic.BaseModel):
+            action: str
+
+        class Plan(pydantic.BaseModel):
+            pair: tuple[Step, int]  # pyright: ignore[reportInvalidTypeForm]
+
+        result = transform_schema(Plan)
+        pair = result["properties"]["pair"]
+        assert pair["items"] == {"anyOf": [{"$ref": "#/$defs/Step"}, {"type": "integer"}]}
+        assert "Step" in result["$defs"]
