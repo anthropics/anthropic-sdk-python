@@ -430,8 +430,9 @@ class SessionMemoryStores:
                 return
             remote = await self._list_and_settle(store)
             # One file gone is a delete; every file gone at once is a wipe —
-            # counted after settling, so an upload that landed unheard counts.
-            if not local and len(store.baseline) > 1:
+            # counted after settling, so an upload that landed unheard counts,
+            # while deletions already pending from earlier syncs do not.
+            if not local and len(store.baseline.keys() - store.pending_deletes.keys()) > 1:
                 await self._recover(store, "every memory file is gone at once")
                 return
 

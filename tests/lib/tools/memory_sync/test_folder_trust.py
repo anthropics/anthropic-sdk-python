@@ -121,6 +121,50 @@ async def test_an_emptied_folder_with_the_marker_left_behind_issues_no_deletes(
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize("step", [15.0, memories_mod.DELETE_CORROBORATION_SECONDS + 1])
+async def test_sequential_deletions_of_all_notes_are_not_treated_as_a_wipe(
+    tmp_path: Path, clock: Clock, step: float
+) -> None:
+    """Deleting the remaining files one per sync eventually leaves the folder
+    empty, which must still propagate the deletes rather than restoring them."""
+    local, server, stores = await _downloaded(tmp_path, {"a.md": "v1", "b.md": "v1", "c.md": "v1"})
+
+    for name in ("a.md", "b.md", "c.md"):
+        (local / name).unlink()
+        clock.now += step
+        await run_sync(stores)
+
+    clock.now += memories_mod.DELETE_CORROBORATION_SECONDS + 1
+    await run_sync(stores)
+
+    assert server.received == [deleted(name, was="v1") for name in ("a.md", "b.md", "c.md")]
+    assert server.files == {}
+
+
+@pytest.mark.asyncio()
+async def test_wiping_remaining_notes_at_once_while_a_delete_is_pending_still_recovers(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, clock: Clock
+) -> None:
+    """An earlier pending deletion does not suppress wipe detection when two or
+    more remaining notes vanish together in a later sync."""
+    caplog.set_level("WARNING", logger=LOGGER)
+    local, server, stores = await _downloaded(tmp_path, {"a.md": "v1", "b.md": "v1", "c.md": "v1"})
+
+    (local / "a.md").unlink()
+    await run_sync(stores)
+    assert server.received == []
+
+    (local / "b.md").unlink()
+    (local / "c.md").unlink()
+    clock.now += 15.0
+    await run_sync(stores)
+
+    assert server.received == []
+    assert server.files == {"a.md": "v1", "b.md": "v1", "c.md": "v1"}
+    assert "every memory file is gone at once; re-downloading" in caplog.text
+
+
+@pytest.mark.asyncio()
 async def test_a_swapped_folder_neither_deletes_nor_uploads_ever(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
