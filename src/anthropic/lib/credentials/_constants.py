@@ -5,6 +5,8 @@ import sys
 import pathlib
 from typing import Optional
 
+import httpx2
+
 from ..._exceptions import AnthropicError, CredentialsError
 
 GRANT_TYPE_JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
@@ -120,10 +122,16 @@ def _require_https(url: str, *, field: str) -> None:  # pyright: ignore[reportUn
     lowered = url.lower().rstrip("/")
     if lowered.startswith("https://"):
         return
-    if lowered.startswith(("http://localhost", "http://127.0.0.1", "http://[::1]")):
-        return
+    try:
+        parsed = httpx2.URL(url)
+    except httpx2.InvalidURL:
+        pass
+    else:
+        if parsed.scheme == "http" and parsed.raw_host in (b"localhost", b"127.0.0.1", b"::1"):
+            return
+    shown = "the URL is left out because it may hold a password" if "@" in url else f"got {url!r}"
     raise CredentialsError(
-        f"{field} must use https (got {url!r}); the token-exchange endpoint "
+        f"{field} must use https ({shown}); the token-exchange endpoint "
         f"carries secret material and cannot be used over cleartext HTTP."
     )
 

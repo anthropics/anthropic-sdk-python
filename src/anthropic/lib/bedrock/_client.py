@@ -11,7 +11,6 @@ from .._env import with_environment_headers
 from ._beta import Beta, AsyncBeta
 from ..._types import Omit, Headers, Timeout, NotGiven, OpenTelemetryClientOption, omit, not_given
 from ..._utils import is_dict, is_list, asyncify, is_given, get_async_library
-from ..._client import _keep_client_header_params
 from ..._compat import model_copy
 from ..._version import __version__
 from ..aws._auth import get_auth_headers
@@ -39,7 +38,7 @@ _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStrea
 
 
 def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping[str, str]) -> FinalRequestOptions:
-    options = model_copy(_keep_client_header_params(input_options), deep=True)
+    options = model_copy(input_options, deep=True)
 
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
@@ -47,7 +46,7 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
         if is_given(options.headers):
             betas = build_headers(options.headers)[0].get("anthropic-beta")
             if betas:
-                options.json_data.setdefault("anthropic_beta", betas.split(","))
+                options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
 
     if options.url in {"/v1/messages", "/v1/messages?beta=true"} and options.method == "post":
         if not is_dict(options.json_data):

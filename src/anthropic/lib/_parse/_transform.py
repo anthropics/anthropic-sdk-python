@@ -32,13 +32,13 @@ def to_json_output_format(output_format: type[_T]) -> BetaJSONOutputFormatParam:
         raise TypeError("`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead")
     adapted_type: TypeAdapter[_T] = TypeAdapter(output_format)
     try:
-        schema = cached_json_schema(adapted_type)
+        schema = transformed_json_schema(adapted_type)
     except pydantic.errors.PydanticSchemaGenerationError as e:
         raise TypeError(
             "Could not generate JSON schema for the given `output_format` type. "
             "Use a type that works with `pydantic.TypeAdapter`"
         ) from e
-    return {"type": "json_schema", "schema": transform_schema(schema)}
+    return {"type": "json_schema", "schema": schema}
 
 
 def merge_output_config(
@@ -102,6 +102,26 @@ def cached_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
 
 
 @lru_cache(maxsize=512)
+def cached_transformed_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
+    """`transform_schema(cached_json_schema(adapter))`, cached. Only `transformed_json_schema()` may hold the dict."""
+    return transform_schema(cached_json_schema(adapter))
+
+
+def transformed_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
+    """The caller's own copy of `transform_schema(adapter.json_schema())`, which runs once per adapter."""
+    return copy_containers(cached_transformed_json_schema(adapter))
+
+
+def copy_containers(value: Any) -> Any:
+    """`value` with every dict and list in it copied. Any other value is shared."""
+    if value.__class__ is dict:
+        return {key: copy_containers(item) for key, item in value.items()}
+    if value.__class__ is list:
+        return [copy_containers(item) for item in value]
+    return value
+
+
+@lru_cache(maxsize=512)
 def cached_model_json_schema(model: type[pydantic.BaseModel]) -> dict[str, Any]:
     """`model.model_json_schema()`, cached and shared like `cached_json_schema()`."""
     return model.model_json_schema()
@@ -153,6 +173,9 @@ def transform_schema(
     ref = json_schema.pop("$ref", None)
     if ref is not None:
         strict_schema["$ref"] = ref
+        description = json_schema.pop("description", None)
+        if description is not None:
+            strict_schema["description"] = description
         return strict_schema
 
     type_: Optional[SupportedTypes] = json_schema.pop("type", None)

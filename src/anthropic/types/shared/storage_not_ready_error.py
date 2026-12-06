@@ -9,7 +9,7 @@ __all__ = ["StorageNotReadyError"]
 class StorageNotReadyError(ServiceUnavailableError):
     """This workspace isn't ready yet: it's still being connected to its storage.
 
-    Try again in a few minutes.
+    Try again in a minute.
     """
 
     error_code: Literal["storage_not_ready"]  # pyright: ignore[reportIncompatibleVariableOverride]

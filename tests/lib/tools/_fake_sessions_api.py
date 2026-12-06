@@ -26,7 +26,7 @@ import httpx2
 import pytest
 from anyio.lowlevel import checkpoint
 
-from anthropic import APIStatusError, AsyncAnthropic
+from anthropic import AnthropicError, APIStatusError, AsyncAnthropic
 from anthropic.lib.tools import ToolError, BetaBuiltinFunctionTool, BetaAsyncBuiltinFunctionTool
 from anthropic.types.beta import BetaToolParam
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
@@ -202,6 +202,7 @@ class Connection(httpx2.AsyncByteStream):
         self.session_status = ""
         self.retrieved_at = self.listed_at = self.closed_at = math.inf
         self.listed: list[Event] = []
+        self.filtered_out: set[str] = set()
         self.paged_at: dict[str, float] = {}
         self.in_order = True
         self.streamed = self.ended = False
@@ -230,12 +231,15 @@ class Connection(httpx2.AsyncByteStream):
             if item == "reset":
                 raise httpx2.ReadError("connection reset")
             if item == "bug":
-                raise ZeroDivisionError
+                raise AnthropicError("bug")
             if isinstance(item, str):
                 yield b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"failed"}}\n\n'
                 return
             self.streamed = True
             self.delivered.add(item["id"])
+            # The history can have shown a later status than this one, which it left out.
+            if item["id"] in self.filtered_out and item["type"].startswith("session.status_"):
+                self.in_order = False
             self.session.first_seen.setdefault(item["id"], self.session.now())
             self.session.record_must_stop(item["type"] in ("session.status_terminated", "session.deleted"))
             chunk += f"event: {item['type']}\ndata: {json.dumps(item)}\n\n".encode()
@@ -606,10 +610,14 @@ class FakeSession:
             self._newest.session_status, self._newest.retrieved_at = self.status(), self.now() - self.latency / 2
             return httpx2.Response(200, json={"id": "sesn_1", "type": "session", "status": self.status()})
         if kind == "list":
+            types = request.url.params.get_list("types[]")
+            log = [event for event in self.log if not types or event["type"] in types]
+            pending = [row for row in self.pending if not types or row["type"] in types]
             start = int(request.url.params.get("page", 0))
             end = start + min(int(request.url.params.get("limit", 20)), self.page_size)
-            last = end >= len(self.log)
-            page = [*self.log[start:end], *(self.pending if last and self.lists_pending else [])]
+            last = end >= len(log)
+            page = [*log[start:end], *(pending if last and self.lists_pending else [])]
+            self._newest.filtered_out = {event["id"] for event in self.log} - {event["id"] for event in log}
             self._newest.listed = [*(self._newest.listed if start else []), *page]
             return httpx2.Response(200, json={"data": page, "next_page": None if last else str(end)})
         if len(request.content) > MAX_BODY:

@@ -549,7 +549,7 @@ class TestEdgeCases:
         errors = error_logs(caplog)
         assert len(errors) == 1
         # the raised error reaches the log as the SDK's connection error
-        assert "Connection error." in errors[0]
+        assert "failed: connection reset" in errors[0]
         assert FALLBACK_MODEL in errors[0]
 
         # The stream still closes cleanly: A's refusal is replayed and
@@ -955,7 +955,7 @@ class TestFallbackChain:
 
         errors = error_logs(caplog)
         assert len(errors) == 1
-        assert "Connection error." in errors[0]
+        assert "failed: connection reset" in errors[0]
         assert FALLBACK_MODEL in errors[0]
         assert len(respx_mock.calls) == 3
 

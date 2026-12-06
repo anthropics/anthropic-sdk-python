@@ -5,12 +5,15 @@ import os
 import sys
 import copy
 import json
+import zlib
+import errno
+import signal
 import socket
 import asyncio
 import inspect
 import dataclasses
 import tracemalloc
-from typing import Any, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
+from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
 from pathlib import Path
 from datetime import date, datetime, timezone
 from typing_extensions import Literal, AsyncIterator, override
@@ -59,6 +62,13 @@ def mirror_request_content(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=request.content)
 
 
+def transport_that_raises(error: Exception) -> httpx2.MockTransport:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        raise error
+
+    return httpx2.MockTransport(handler)
+
+
 # note: we can't use the httpx2.MockTransport class as it consumes the request
 #       body itself, which means we can't test that the body is read lazily
 class MockTransport(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
@@ -90,6 +100,23 @@ class MockTransport(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
 @dataclasses.dataclass
 class Counter:
     value: int = 0
+
+
+class DroppedBody(httpx2.SyncByteStream, httpx2.AsyncByteStream):
+    """A response body whose read fails part-way through."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield b"{"
+        raise self.error
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"{"
+        raise self.error
 
 
 def _make_sync_iterator(iterable: Iterable[T], counter: Optional[Counter] = None) -> Iterator[T]:
@@ -1439,6 +1466,51 @@ class TestAnthropic:
         assert response.retries_taken == failures_before_success
         assert int(response.http_request.headers.get("x-stainless-retry-count")) == failures_before_success
 
+    @pytest.mark.parametrize("should_retry, attempts", [(None, 3), ("true", 3), ("false", 1)])
+    @pytest.mark.parametrize(
+        "failure, raised",
+        [
+            (httpx2.ReadError, APIConnectionError),
+            (httpx2.ReadTimeout, APITimeoutError),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_dropped_response_body(
+        self,
+        client: Anthropic,
+        failure: Type[httpx2.TransportError],
+        raised: Type[APIConnectionError],
+        should_retry: Optional[str],
+        attempts: int,
+        respx_mock: MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        client = client.with_options(max_retries=2)
+        headers = {} if should_retry is None else {"x-should-retry": should_retry}
+
+        def dropped(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, headers=headers, stream=DroppedBody(failure("failed")))
+
+        route = respx_mock.post("/v1/messages").mock(side_effect=dropped)
+
+        with pytest.raises(raised) as exc_info:
+            client.messages.create(
+                max_tokens=1024,
+                messages=[
+                    {
+                        "content": "Hello, world",
+                        "role": "user",
+                    }
+                ],
+                model="claude-opus-5-5",
+            )
+
+        assert type(exc_info.value) is raised
+        assert type(exc_info.value.__cause__) is failure
+        assert route.call_count == attempts
+
     @pytest.mark.parametrize("failures_before_success", [0, 2, 4])
     @pytest.mark.respx(base_url=base_url)
     def test_omit_retry_count_header(
@@ -1566,6 +1638,260 @@ class TestAnthropic:
             http2=False,
             limits=httpx2.Limits(max_connections=100, max_keepalive_connections=20),
         )
+
+    @pytest.mark.parametrize(
+        ("url", "connection"),
+        [
+            ("https://example.com", "Connection to example.com"),
+            ("https://example.com:8443/path?query=value", "Connection to example.com:8443"),
+            ("https://user:password@example.com", "Connection to example.com"),
+            ("http://[::1]:8080", "Connection to [::1]:8080"),
+            ("example.com", "Connection"),
+        ],
+        ids=["host", "port, path and query", "user info", "ipv6", "no host"],
+    )
+    def test_connection_error_message_names_only_the_host_and_port(
+        self, client: Anthropic, url: str, connection: str
+    ) -> None:
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.with_options(
+                base_url=url,
+                http_client=httpx2.Client(transport=transport_that_raises(httpx2.ConnectError("refused"))),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"{connection} failed: refused"
+
+    @pytest.mark.parametrize(
+        ("error", "message"),
+        [
+            (httpx2.ConnectError("refused"), "Connection to other.example.com failed: refused"),
+            (httpx2.ConnectTimeout("timed out"), "Request to other.example.com timed out after 1s"),
+        ],
+    )
+    def test_error_message_names_the_host_that_a_redirect_led_to(
+        self, client: Anthropic, error: Exception, message: str
+    ) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.host == "example.com":
+                return httpx2.Response(307, headers={"Location": "https://other.example.com/foo"})
+            raise error
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                timeout=1,
+                http_client=httpx2.Client(transport=httpx2.MockTransport(handler), follow_redirects=True),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == message
+
+    def test_connection_error_message_for_an_error_that_has_no_request(self, client: Anthropic) -> None:
+        def raise_error(_request: httpx2.Request) -> None:
+            raise httpx2.ConnectError("refused")
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.Client(event_hooks={"request": [raise_error]}),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.parametrize(
+        ("errors", "reason"),
+        [
+            ([httpx2.ConnectError("text")], "text"),
+            ([httpx2.ProxyError("text")], "text"),
+            ([httpx2.RemoteProtocolError("text")], "text"),
+            ([httpx2.LocalProtocolError("text")], "LocalProtocolError"),
+            ([httpx2.TooManyRedirects("outer"), httpx2.ConnectError("inner")], "TooManyRedirects"),
+            ([httpx2.DecodingError("outer"), zlib.error("inner")], "DecodingError"),
+            ([httpx2.ReadError("")], "ReadError"),
+            ([httpx2.ConnectError("outer"), OSError()], "outer"),
+            ([httpx2.ConnectError("outer"), ValueError("inner")], "outer"),
+            ([httpx2.ConnectError("outer"), OSError("middle"), OSError("inner")], "inner"),
+            ([httpx2.ConnectError("outer"), Exception(OSError("inner"))], "inner"),
+        ],
+    )
+    def test_connection_error_message_describes_the_cause(
+        self, client: Anthropic, errors: list[Exception], reason: str
+    ) -> None:
+        for error, cause in zip(errors, errors[1:], strict=False):
+            error.__cause__ = cause
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.Client(transport=transport_that_raises(errors[0])),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Connection to example.com failed: {reason}"
+        assert exc_info.value.__cause__ is errors[0]
+
+    def test_connection_error_message_for_a_request_body_that_cannot_be_read(self, client: Anthropic) -> None:
+        error = OSError("unreadable")
+
+        def body() -> Iterator[bytes]:
+            yield b"first"
+            raise error
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).post(
+                    "/foo", content=body(), cast_to=httpx2.Response
+                )
+
+        assert str(exc_info.value) == "Connection error."
+        assert exc_info.value.__cause__ is error
+
+    def test_connection_error_message_ignores_the_error_the_caller_is_handling(self, client: Anthropic) -> None:
+        try:
+            raise OSError("unrelated")
+        except OSError:
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(
+                    base_url="https://example.com",
+                    http_client=httpx2.Client(transport=transport_that_raises(httpx2.ConnectError("refused"))),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.skipif(not hasattr(signal, "alarm"), reason="needs signal.alarm")
+    def test_connection_error_message_for_errors_that_cause_each_other(
+        self, respx_mock: MockRouter, client: Anthropic
+    ) -> None:
+        def raise_error(_request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("refused")
+
+        # respx wraps what a side effect function raises, then raises it again from the wrapper
+        respx_mock.get("https://example.com/foo").mock(side_effect=raise_error)
+
+        # without this, a walk of the causes that never ends would hang the whole run
+        signal.alarm(10)
+        try:
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(base_url="https://example.com", max_retries=0).get("/foo", cast_to=httpx2.Response)
+        finally:
+            signal.alarm(0)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.parametrize("addresses", [1, 2])
+    def test_connection_error_message_for_a_refused_connection(
+        self, client: Anthropic, monkeypatch: pytest.MonkeyPatch, addresses: int
+    ) -> None:
+        with socket.socket() as socket_that_never_listens:
+            socket_that_never_listens.bind(("127.0.0.1", 0))
+            address = socket_that_never_listens.getsockname()
+
+            def getaddrinfo(*_args: object, **_kwargs: object) -> list[object]:
+                return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", address)] * addresses
+
+            monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(
+                    base_url=f"http://example.com:{address[1]}",
+                    http_client=DefaultHttpxClient(trust_env=False),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
+
+        message = str(exc_info.value)
+        assert message.startswith(f"Connection to example.com:{address[1]} failed: ")
+        assert f"{errno.ECONNREFUSED}]" in message
+
+    def test_connection_error_message_for_a_rejected_header_value(self, client: Anthropic) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(
+                    base_url=f"http://127.0.0.1:{port}", default_headers={"X-Secret": "made-up-secret\n"}, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
+        assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("error_class", "after"),
+        [
+            (httpx2.ConnectTimeout, " after 1s"),
+            (httpx2.ReadTimeout, " after 0.5s"),
+            (httpx2.WriteTimeout, " after 600s"),
+            (httpx2.PoolTimeout, ""),
+            (httpx2.TimeoutException, " after 0.5s"),
+        ],
+    )
+    def test_timeout_error_message_gives_the_timeout_that_ran_out(
+        self, client: Anthropic, error_class: type[httpx2.TimeoutException], after: str
+    ) -> None:
+        with pytest.raises(APITimeoutError) as exc_info:
+            client.with_options(
+                base_url="https://user:password@example.com:8443/path",
+                timeout=httpx2.Timeout(connect=1.0, read=0.5, write=600, pool=None),
+                http_client=httpx2.Client(transport=transport_that_raises(error_class("timed out"))),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Request to example.com:8443 timed out{after}"
+
+    @pytest.mark.parametrize(
+        ("os_error", "after"),
+        [
+            (OSError(errno.ETIMEDOUT, "Connection timed out"), ""),
+            (TimeoutError("timed out"), " after 600s"),
+        ],
+        ids=["the operating system gave up", "the client's timeout ran out"],
+    )
+    def test_timeout_error_message_leaves_out_a_timeout_that_did_not_run_out(
+        self, client: Anthropic, os_error: OSError, after: str
+    ) -> None:
+        error = httpx2.ReadTimeout(str(os_error))
+        error.__cause__ = Exception(os_error)
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                timeout=600,
+                http_client=httpx2.Client(transport=transport_that_raises(error)),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Request to example.com timed out{after}"
+
+    def test_timeout_error_message_when_a_request_hook_replaces_the_extensions(self, client: Anthropic) -> None:
+        def replace_extensions(request: httpx2.Request) -> None:
+            request.extensions = {}
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.Client(
+                    transport=transport_that_raises(httpx2.ReadTimeout("timed out")),
+                    event_hooks={"request": [replace_extensions]},
+                ),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Request to example.com timed out"
+
+    def test_timeout_error_message_for_a_server_that_never_answers(self, client: Anthropic) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APITimeoutError) as exc_info:
+                client.with_options(base_url=f"http://127.0.0.1:{port}", timeout=0.1, max_retries=0).get(
+                    "/foo", cast_to=httpx2.Response
+                )
+
+        assert str(exc_info.value) == f"Request to 127.0.0.1:{port} timed out after 0.1s"
 
     @pytest.mark.respx(base_url=base_url)
     def test_follow_redirects(self, respx_mock: MockRouter, client: Anthropic) -> None:
@@ -2907,6 +3233,51 @@ class TestAsyncAnthropic:
         assert response.retries_taken == failures_before_success
         assert int(response.http_request.headers.get("x-stainless-retry-count")) == failures_before_success
 
+    @pytest.mark.parametrize("should_retry, attempts", [(None, 3), ("true", 3), ("false", 1)])
+    @pytest.mark.parametrize(
+        "failure, raised",
+        [
+            (httpx2.ReadError, APIConnectionError),
+            (httpx2.ReadTimeout, APITimeoutError),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    async def test_dropped_response_body(
+        self,
+        async_client: AsyncAnthropic,
+        failure: Type[httpx2.TransportError],
+        raised: Type[APIConnectionError],
+        should_retry: Optional[str],
+        attempts: int,
+        respx_mock: MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        client = async_client.with_options(max_retries=2)
+        headers = {} if should_retry is None else {"x-should-retry": should_retry}
+
+        def dropped(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, headers=headers, stream=DroppedBody(failure("failed")))
+
+        route = respx_mock.post("/v1/messages").mock(side_effect=dropped)
+
+        with pytest.raises(raised) as exc_info:
+            await client.messages.create(
+                max_tokens=1024,
+                messages=[
+                    {
+                        "content": "Hello, world",
+                        "role": "user",
+                    }
+                ],
+                model="claude-opus-5-5",
+            )
+
+        assert type(exc_info.value) is raised
+        assert type(exc_info.value.__cause__) is failure
+        assert route.call_count == attempts
+
     @pytest.mark.parametrize("failures_before_success", [0, 2, 4])
     @pytest.mark.respx(base_url=base_url)
     async def test_omit_retry_count_header(
@@ -3070,6 +3441,270 @@ class TestAsyncAnthropic:
                     await client.get("/foo", cast_to=httpx2.Response)
 
         assert not isinstance(exc_info.value, APITimeoutError)
+
+    @pytest.mark.parametrize(
+        ("url", "connection"),
+        [
+            ("https://example.com", "Connection to example.com"),
+            ("https://example.com:8443/path?query=value", "Connection to example.com:8443"),
+            ("https://user:password@example.com", "Connection to example.com"),
+            ("http://[::1]:8080", "Connection to [::1]:8080"),
+            ("example.com", "Connection"),
+        ],
+        ids=["host", "port, path and query", "user info", "ipv6", "no host"],
+    )
+    async def test_connection_error_message_names_only_the_host_and_port(
+        self, async_client: AsyncAnthropic, url: str, connection: str
+    ) -> None:
+        with pytest.raises(APIConnectionError) as exc_info:
+            await async_client.with_options(
+                base_url=url,
+                http_client=httpx2.AsyncClient(transport=transport_that_raises(httpx2.ConnectError("refused"))),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"{connection} failed: refused"
+
+    @pytest.mark.parametrize(
+        ("error", "message"),
+        [
+            (httpx2.ConnectError("refused"), "Connection to other.example.com failed: refused"),
+            (httpx2.ConnectTimeout("timed out"), "Request to other.example.com timed out after 1s"),
+        ],
+    )
+    async def test_error_message_names_the_host_that_a_redirect_led_to(
+        self, async_client: AsyncAnthropic, error: Exception, message: str
+    ) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.host == "example.com":
+                return httpx2.Response(307, headers={"Location": "https://other.example.com/foo"})
+            raise error
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                timeout=1,
+                http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler), follow_redirects=True),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == message
+
+    async def test_connection_error_message_for_an_error_that_has_no_request(
+        self, async_client: AsyncAnthropic
+    ) -> None:
+        async def raise_error(_request: httpx2.Request) -> None:
+            raise httpx2.ConnectError("refused")
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.AsyncClient(event_hooks={"request": [raise_error]}),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.parametrize(
+        ("errors", "reason"),
+        [
+            ([httpx2.ConnectError("text")], "text"),
+            ([httpx2.ProxyError("text")], "text"),
+            ([httpx2.RemoteProtocolError("text")], "text"),
+            ([httpx2.LocalProtocolError("text")], "LocalProtocolError"),
+            ([httpx2.TooManyRedirects("outer"), httpx2.ConnectError("inner")], "TooManyRedirects"),
+            ([httpx2.DecodingError("outer"), zlib.error("inner")], "DecodingError"),
+            ([httpx2.ReadError("")], "ReadError"),
+            ([httpx2.ConnectError("outer"), OSError()], "outer"),
+            ([httpx2.ConnectError("outer"), ValueError("inner")], "outer"),
+            ([httpx2.ConnectError("outer"), OSError("middle"), OSError("inner")], "inner"),
+            ([httpx2.ConnectError("outer"), Exception(OSError("inner"))], "inner"),
+        ],
+    )
+    async def test_connection_error_message_describes_the_cause(
+        self, async_client: AsyncAnthropic, errors: list[Exception], reason: str
+    ) -> None:
+        for error, cause in zip(errors, errors[1:], strict=False):
+            error.__cause__ = cause
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.AsyncClient(transport=transport_that_raises(errors[0])),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Connection to example.com failed: {reason}"
+        assert exc_info.value.__cause__ is errors[0]
+
+    async def test_connection_error_message_for_a_request_body_that_cannot_be_read(
+        self, async_client: AsyncAnthropic
+    ) -> None:
+        error = OSError("unreadable")
+
+        async def body() -> AsyncIterator[bytes]:
+            yield b"first"
+            raise error
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).post(
+                    "/foo", content=body(), cast_to=httpx2.Response
+                )
+
+        assert str(exc_info.value) == "Connection error."
+        assert exc_info.value.__cause__ is error
+
+    async def test_connection_error_message_ignores_the_error_the_caller_is_handling(
+        self, async_client: AsyncAnthropic
+    ) -> None:
+        try:
+            raise OSError("unrelated")
+        except OSError:
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(
+                    base_url="https://example.com",
+                    http_client=httpx2.AsyncClient(transport=transport_that_raises(httpx2.ConnectError("refused"))),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.skipif(not hasattr(signal, "alarm"), reason="needs signal.alarm")
+    async def test_connection_error_message_for_errors_that_cause_each_other(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        def raise_error(_request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("refused")
+
+        # respx wraps what a side effect function raises, then raises it again from the wrapper
+        respx_mock.get("https://example.com/foo").mock(side_effect=raise_error)
+
+        # without this, a walk of the causes that never ends would hang the whole run
+        signal.alarm(10)
+        try:
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(base_url="https://example.com", max_retries=0).get(
+                    "/foo", cast_to=httpx2.Response
+                )
+        finally:
+            signal.alarm(0)
+
+        assert str(exc_info.value) == "Connection to example.com failed: refused"
+
+    @pytest.mark.parametrize("addresses", [1, 2])
+    async def test_connection_error_message_for_a_refused_connection(
+        self, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch, addresses: int
+    ) -> None:
+        with socket.socket() as socket_that_never_listens:
+            socket_that_never_listens.bind(("127.0.0.1", 0))
+            address = socket_that_never_listens.getsockname()
+
+            def getaddrinfo(*_args: object, **_kwargs: object) -> list[object]:
+                return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", address)] * addresses
+
+            monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(
+                    base_url=f"http://example.com:{address[1]}",
+                    http_client=DefaultAsyncHttpxClient(trust_env=False),
+                    max_retries=0,
+                ).get("/foo", cast_to=httpx2.Response)
+
+        message = str(exc_info.value)
+        assert message.startswith(f"Connection to example.com:{address[1]} failed: ")
+        assert f"{errno.ECONNREFUSED}]" in message
+
+    async def test_connection_error_message_for_a_rejected_header_value(self, async_client: AsyncAnthropic) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(
+                    base_url=f"http://127.0.0.1:{port}", default_headers={"X-Secret": "made-up-secret\n"}, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
+        assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("error_class", "after"),
+        [
+            (httpx2.ConnectTimeout, " after 1s"),
+            (httpx2.ReadTimeout, " after 0.5s"),
+            (httpx2.WriteTimeout, " after 600s"),
+            (httpx2.PoolTimeout, ""),
+            (httpx2.TimeoutException, " after 0.5s"),
+        ],
+    )
+    async def test_timeout_error_message_gives_the_timeout_that_ran_out(
+        self, async_client: AsyncAnthropic, error_class: type[httpx2.TimeoutException], after: str
+    ) -> None:
+        with pytest.raises(APITimeoutError) as exc_info:
+            await async_client.with_options(
+                base_url="https://user:password@example.com:8443/path",
+                timeout=httpx2.Timeout(connect=1.0, read=0.5, write=600, pool=None),
+                http_client=httpx2.AsyncClient(transport=transport_that_raises(error_class("timed out"))),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Request to example.com:8443 timed out{after}"
+
+    @pytest.mark.parametrize(
+        ("os_error", "after"),
+        [
+            (OSError(errno.ETIMEDOUT, "Connection timed out"), ""),
+            (TimeoutError("timed out"), " after 600s"),
+        ],
+        ids=["the operating system gave up", "the client's timeout ran out"],
+    )
+    async def test_timeout_error_message_leaves_out_a_timeout_that_did_not_run_out(
+        self, async_client: AsyncAnthropic, os_error: OSError, after: str
+    ) -> None:
+        error = httpx2.ReadTimeout(str(os_error))
+        error.__cause__ = Exception(os_error)
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                timeout=600,
+                http_client=httpx2.AsyncClient(transport=transport_that_raises(error)),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == f"Request to example.com timed out{after}"
+
+    async def test_timeout_error_message_when_a_request_hook_replaces_the_extensions(
+        self, async_client: AsyncAnthropic
+    ) -> None:
+        async def replace_extensions(request: httpx2.Request) -> None:
+            request.extensions = {}
+
+        with pytest.raises(APITimeoutError) as exc_info:
+            await async_client.with_options(
+                base_url="https://example.com",
+                http_client=httpx2.AsyncClient(
+                    transport=transport_that_raises(httpx2.ReadTimeout("timed out")),
+                    event_hooks={"request": [replace_extensions]},
+                ),
+                max_retries=0,
+            ).get("/foo", cast_to=httpx2.Response)
+
+        assert str(exc_info.value) == "Request to example.com timed out"
+
+    async def test_timeout_error_message_for_a_server_that_never_answers(self, async_client: AsyncAnthropic) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+
+            with pytest.raises(APITimeoutError) as exc_info:
+                await async_client.with_options(base_url=f"http://127.0.0.1:{port}", timeout=0.1, max_retries=0).get(
+                    "/foo", cast_to=httpx2.Response
+                )
+
+        assert str(exc_info.value) == f"Request to 127.0.0.1:{port} timed out after 0.1s"
 
     @pytest.mark.respx(base_url=base_url)
     async def test_follow_redirects(self, respx_mock: MockRouter, async_client: AsyncAnthropic) -> None:

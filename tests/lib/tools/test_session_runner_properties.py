@@ -182,7 +182,9 @@ class Oracle(Observer):
 
     def up_to_date(self, session: FakeSession) -> bool:
         view = session.view
-        return view is not None and view.in_order and all(event["id"] in view.delivered for event in session.log)
+        if view is None or not view.in_order:
+            return False
+        return {event["id"] for event in session.log} <= view.delivered | view.filtered_out
 
     def permission(self, session: FakeSession, state: CallState) -> str:
         if state.shown_permission in (None, "allow", "deny"):

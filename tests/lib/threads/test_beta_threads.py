@@ -22,6 +22,7 @@ from anthropic import (
     AnthropicError,
     AsyncAnthropic,
     BadRequestError,
+    APIConnectionError,
     InternalServerError,
     omit,
 )
@@ -1823,7 +1824,7 @@ class TestMessageThread:
         thread = make_thread()
 
         with thread.stream(user("Count")) as stream:
-            with pytest.raises(error) if error else nullcontext():
+            with pytest.raises(APIConnectionError) if error else nullcontext():
                 stream.until_done()
             thread.send(user("Just the total"))
 

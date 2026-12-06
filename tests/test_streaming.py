@@ -6,7 +6,13 @@ from typing_extensions import override
 import httpx2
 import pytest
 
-from anthropic import Anthropic, AsyncAnthropic
+from anthropic import (
+    Anthropic,
+    AnthropicError,
+    AsyncAnthropic,
+    APITimeoutError,
+    APIConnectionError,
+)
 from anthropic._streaming import Stream, AsyncStream, ServerSentEvent
 from anthropic._exceptions import APIStatusError
 
@@ -16,6 +22,7 @@ from .utils import (
     Body,
     Held,
     AsyncHeld,
+    FailingBody,
     collect,
     requester,
     async_collect,
@@ -210,6 +217,13 @@ async def test_special_new_line_character(
     await assert_empty_iter(iterator)
 
 
+READ_FAILURES: dict[str, tuple[type[Exception], type[APIConnectionError], str]] = {
+    "dropped": (httpx2.RemoteProtocolError, APIConnectionError, "Connection to example.com failed: failed"),
+    "timed out": (httpx2.ReadTimeout, APITimeoutError, "Request to example.com timed out after 5s"),
+    "not an httpx2 error": (RuntimeError, APIConnectionError, "Connection error."),
+}
+
+
 # The test suite turns warnings, and exceptions that nothing can catch, into failures, so every test checks for silence.
 
 
@@ -258,6 +272,35 @@ class TestSync:
 
         assert next(requester(client, Body(), stream_cls=Tagged)()) == "tag"
 
+    @pytest.mark.parametrize("error, raised, message", READ_FAILURES.values(), ids=READ_FAILURES)
+    def test_failed_read_raises_connection_error(
+        self,
+        client: Anthropic,
+        error: type[Exception],
+        raised: type[APIConnectionError],
+        message: str,
+    ) -> None:
+        body = FailingBody(error("failed"))
+        stream = requester(client.with_options(base_url="https://example.com", timeout=5), body)()
+        next(stream)
+
+        with pytest.raises(raised) as exc_info:
+            next(stream)
+
+        assert type(exc_info.value) is raised
+        assert str(exc_info.value) == message
+        assert exc_info.value.__cause__ is body.error
+
+    def test_sdk_error_from_read_is_not_wrapped(self, client: Anthropic) -> None:
+        body = FailingBody(AnthropicError("failed"))
+        stream = requester(client, body)()
+        next(stream)
+
+        with pytest.raises(AnthropicError) as exc_info:
+            next(stream)
+
+        assert exc_info.value is body.error
+
 
 class TestAsync:
     @pytest.mark.parametrize("held", ASYNC_STREAMS.values(), ids=ASYNC_STREAMS)
@@ -304,6 +347,35 @@ class TestAsync:
                     yield self.tag
 
         assert await anext(await async_requester(async_client, Body(), stream_cls=Tagged)()) == "tag"
+
+    @pytest.mark.parametrize("error, raised, message", READ_FAILURES.values(), ids=READ_FAILURES)
+    async def test_failed_read_raises_connection_error(
+        self,
+        async_client: AsyncAnthropic,
+        error: type[Exception],
+        raised: type[APIConnectionError],
+        message: str,
+    ) -> None:
+        body = FailingBody(error("failed"))
+        stream = await async_requester(async_client.with_options(base_url="https://example.com", timeout=5), body)()
+        await anext(stream)
+
+        with pytest.raises(raised) as exc_info:
+            await anext(stream)
+
+        assert type(exc_info.value) is raised
+        assert str(exc_info.value) == message
+        assert exc_info.value.__cause__ is body.error
+
+    async def test_sdk_error_from_read_is_not_wrapped(self, async_client: AsyncAnthropic) -> None:
+        body = FailingBody(AnthropicError("failed"))
+        stream = await async_requester(async_client, body)()
+        await anext(stream)
+
+        with pytest.raises(AnthropicError) as exc_info:
+            await anext(stream)
+
+        assert exc_info.value is body.error
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])

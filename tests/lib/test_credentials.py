@@ -2462,6 +2462,34 @@ def _send_message(client: Anthropic) -> None:
     )
 
 
+_URL_LEFT_OUT = "(the URL is left out because it may hold a password)"
+
+_UNREACHABLE_BASE_URLS = [
+    ("https://user:pw-dummy@gw.invalid", _URL_LEFT_OUT),
+    ("https://user:a@b/dummy@gw.invalid", _URL_LEFT_OUT),
+    ("https://gw.invalid", "https://gw.invalid/v1/oauth/token"),
+]
+
+_LOOPBACK_BASE_URLS = [
+    ("http://localhost", "localhost"),
+    ("http://localhost:8080", "localhost"),
+    ("http://localhost/path", "localhost"),
+    ("http://127.0.0.1:1234", "127.0.0.1"),
+    ("http://[::1]:8080", "::1"),
+    ("HTTP://LOCALHOST:8080", "localhost"),
+    ("http://user:pw-dummy@localhost:8080", "localhost"),
+]
+
+_LOOPBACK_LOOKALIKE_BASE_URLS = [
+    "http://localhost.gw.invalid",
+    "http://127.0.0.1.gw.invalid",
+    "http://localhost@gw.invalid",
+    "http://localhost:pw-dummy@gw.invalid",
+    "http://[::1]@gw.invalid",
+    "http://localhost:not-a-port",
+]
+
+
 class _RevocableLogin:
     """A provider that serves `tok-1` until it is forced to refresh, and a server that accepts only `valid`."""
 
@@ -2794,6 +2822,102 @@ class TestAnthropicCredentials:
         assert (
             str(Anthropic(config=cfg, base_url="https://kwarg.example").base_url).rstrip("/") == "https://kwarg.example"
         )
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    @pytest.mark.parametrize(
+        ("base_url", "shown"),
+        [
+            ("http://user:pw-dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:a@b/dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:pw?dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:pw#dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://gw.invalid", "(got 'http://gw.invalid')"),
+            ("http://gw.invalid:8080/v1", "(got 'http://gw.invalid:8080/v1')"),
+            # `httpx2.URL.host` raises `idna.IDNAError` for this host.
+            ("http://gw-xn--.invalid", "(got 'http://gw-xn--.invalid')"),
+        ],
+    )
+    def test_http_base_url_error_leaves_out_url_with_password(
+        self, base_url: str, shown: str, auth_type: str, client_cls: type[Anthropic] | type[AsyncAnthropic]
+    ) -> None:
+        with pytest.raises(CredentialsError) as exc_info:
+            client_cls(
+                config={"base_url": base_url, "authentication": {"type": auth_type, "credentials_path": "creds.json"}}
+            )
+        assert str(exc_info.value) == (
+            f"config: base_url must use https {shown}; the token-exchange endpoint "
+            "carries secret material and cannot be used over cleartext HTTP."
+        )
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("source", ["argument", "environment", "profile"])
+    def test_http_base_url_error_leaves_out_password_from_any_source(
+        self,
+        source: str,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        clean_env: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        base_url = "http://user:pw-dummy@gw.invalid"
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        _write_profile(
+            tmp_path,
+            "default",
+            {"type": "external", **({"base_url": base_url} if source == "profile" else {})},
+            {"access_token": "sk-ant-oat01-file"},
+        )
+        if source == "environment":
+            clean_env.setenv("ANTHROPIC_BASE_URL", base_url)
+
+        with pytest.raises(CredentialsError) as exc_info:
+            client_cls(base_url=base_url if source == "argument" else None)
+        assert str(exc_info.value) == (
+            f"{tmp_path / 'configs' / 'default.json'}: base_url must use https {_URL_LEFT_OUT}; the token-exchange "
+            "endpoint carries secret material and cannot be used over cleartext HTTP."
+        )
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "shown"), _UNREACHABLE_BASE_URLS)
+    def test_unreachable_token_endpoint_error_leaves_out_url_with_password(
+        self, respx_mock: MockRouter, base_url: str, shown: str
+    ) -> None:
+        respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        client = Anthropic(credentials=_workload_credentials(), base_url=base_url)
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            _send_message(client)
+        assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    def test_http_base_url_that_only_starts_like_loopback_rejected(
+        self, base_url: str, auth_type: str, client_cls: type[Anthropic] | type[AsyncAnthropic]
+    ) -> None:
+        with pytest.raises(CredentialsError, match="config: base_url must use https"):
+            client_cls(
+                config={"base_url": base_url, "authentication": {"type": auth_type, "credentials_path": "creds.json"}}
+            )
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    def test_http_base_url_that_only_starts_like_loopback_gets_no_request(
+        self, respx_mock: MockRouter, base_url: str
+    ) -> None:
+        route = respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        with pytest.raises(CredentialsError, match="base_url must use https"):
+            _send_message(Anthropic(credentials=_workload_credentials(), base_url=base_url))
+        assert not route.called
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "host"), _LOOPBACK_BASE_URLS)
+    def test_http_loopback_base_url_gets_the_exchange(self, respx_mock: MockRouter, base_url: str, host: str) -> None:
+        _mock_deployment(respx_mock, base_url, "tok")
+        _send_message(Anthropic(credentials=_workload_credentials(), base_url=base_url))
+        exchange = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+        assert (exchange.url.scheme, exchange.url.host) == ("http", host)
+        assert json.loads(exchange.content)["assertion"] == "ext-jwt"
 
     @pytest.mark.respx()
     def test_workspace_id_header_from_config(
@@ -3610,6 +3734,38 @@ class TestAsyncAnthropicCredentials:
         ]
         assert len(msg_calls) == 1
         assert msg_calls[0].request.headers["Authorization"] == "Bearer sk-ant-oat01-test"
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "shown"), _UNREACHABLE_BASE_URLS)
+    async def test_async_unreachable_token_endpoint_error_leaves_out_url_with_password(
+        self, respx_mock: MockRouter, base_url: str, shown: str
+    ) -> None:
+        respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url)
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            await _send_message_async(client)
+        assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    async def test_async_http_base_url_that_only_starts_like_loopback_gets_no_request(
+        self, respx_mock: MockRouter, base_url: str
+    ) -> None:
+        route = respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        with pytest.raises(CredentialsError, match="base_url must use https"):
+            await _send_message_async(AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url))
+        assert not route.called
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "host"), _LOOPBACK_BASE_URLS)
+    async def test_async_http_loopback_base_url_gets_the_exchange(
+        self, respx_mock: MockRouter, base_url: str, host: str
+    ) -> None:
+        _mock_deployment(respx_mock, base_url, "tok")
+        await _send_message_async(AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url))
+        exchange = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+        assert (exchange.url.scheme, exchange.url.host) == ("http", host)
+        assert json.loads(exchange.content)["assertion"] == "ext-jwt"
 
     @pytest.mark.respx()
     async def test_async_copy_with_different_base_url_exchanges_per_client(self, respx_mock: MockRouter) -> None:

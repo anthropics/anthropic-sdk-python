@@ -103,7 +103,8 @@ class Rules(SyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
@@ -564,7 +565,8 @@ class AsyncRules(AsyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
