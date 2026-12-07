@@ -6,10 +6,11 @@ import sys
 import time
 import base64
 import signal
+import logging
 import threading
 import subprocess
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import IO, Any, cast
 from pathlib import Path
 from functools import partial
 from collections.abc import AsyncIterator
@@ -934,6 +935,61 @@ async def test_bash_session_persistence(tmp_path: Path) -> None:
         assert (out, code) == ("bar", 0)
     finally:
         await s.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+@pytest.mark.parametrize("failure", ["watchdog", "setup", "ended"])
+async def test_bash_start_reports_missing_watchdog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
+) -> None:
+    real_popen = subprocess.Popen
+    processes: list[subprocess.Popen[bytes]] = []
+    watchdog_attempts = 0
+
+    class SetupErrorWriter:
+        def __init__(self, stream: IO[bytes]) -> None:
+            self.stream = stream
+
+        def fileno(self) -> int:
+            return self.stream.fileno()
+
+        def write(self, _data: bytes) -> int:
+            raise BlockingIOError("setup fixture would block")
+
+        def close(self) -> None:
+            self.stream.close()
+
+    def popen(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        nonlocal watchdog_attempts
+        if "-c" in args:
+            watchdog_attempts += 1
+            if failure == "watchdog":
+                raise OSError("watchdog fixture unavailable")
+        process = cast("subprocess.Popen[bytes]", real_popen(args, **kwargs))
+        processes.append(process)
+        if "-c" not in args:
+            if failure == "ended":
+                process.terminate()
+                process.wait(timeout=5)
+            elif failure == "setup":
+                assert process.stdin is not None
+                process.stdin = cast(IO[bytes], SetupErrorWriter(process.stdin))
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with caplog.at_level(logging.WARNING, logger="anthropic.lib.tools.agent_toolset"):
+        session = await BashSession.start(tmp_path)
+        try:
+            if failure == "watchdog":
+                assert await session.exec("printf alive", timeout=2) == ("alive", 0)
+                assert "watchdog" in caplog.text
+                assert "watchdog fixture unavailable" in caplog.text
+            else:
+                assert caplog.records == []
+            assert watchdog_attempts == (0 if failure == "ended" else 1)
+        finally:
+            await session.close()
+    assert all(process.poll() is not None for process in processes)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
