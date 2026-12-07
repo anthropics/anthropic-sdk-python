@@ -114,6 +114,7 @@ from ..beta.organization.beta_storage_capacity_reached_error_details import Beta
 from ..organization.rbac_group_owner_access_unconfirmed_error_details import RBACGroupOwnerAccessUnconfirmedErrorDetails
 from ..beta.organization.beta_storage_already_registered_error_details import BetaStorageAlreadyRegisteredErrorDetails
 from ..beta.organization.beta_storage_verification_failed_error_details import BetaStorageVerificationFailedErrorDetails
+from ..beta.user_profiles.beta_eligibility_list_not_found_error_details import BetaEligibilityListNotFoundErrorDetails
 from ..beta.organization.beta_storage_attach_limit_reached_error_details import (
     BetaStorageAttachLimitReachedErrorDetails,
 )
@@ -146,6 +147,9 @@ from ..beta.organization.beta_storage_profile_still_required_error_details impor
 )
 from ..beta.organization.beta_workspace_changed_concurrently_error_details import (
     BetaWorkspaceChangedConcurrentlyErrorDetails,
+)
+from ..beta.user_profiles.beta_eligibility_list_file_retired_error_details import (
+    BetaEligibilityListFileRetiredErrorDetails,
 )
 from ..beta.organization.beta_bundle_attachment_not_supported_error_details import (
     BetaBundleAttachmentNotSupportedErrorDetails,
@@ -281,12 +285,14 @@ ErrorDetails: TypeAlias = Annotated[
         BetaEnvironmentUpdateDisabledErrorDetails,
         BetaHeartbeatPreconditionFailedErrorDetails,
         BetaInvalidMetadataErrorDetails,
+        BetaAuthorizationCheckUnavailableErrorDetails,
+        BetaEligibilityListNotFoundErrorDetails,
+        BetaEligibilityListFileRetiredErrorDetails,
         BetaGrantRequiredErrorDetails,
         BetaOrganizationNotEligibleErrorDetails,
         BetaProviderNotAllowedErrorDetails,
         BetaUnsupportedRegionErrorDetails,
         BetaStorageAlreadyRegisteredErrorDetails,
-        BetaAuthorizationCheckUnavailableErrorDetails,
         BetaInvalidStorageARNErrorDetails,
         BetaExternalStorageInUseErrorDetails,
         BetaExternalStorageInWorkspacePolicyErrorDetails,

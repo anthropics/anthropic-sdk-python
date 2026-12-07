@@ -89,6 +89,11 @@ class EligibilityLists(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaEligibilityListNotFoundError:
+
+          BetaAuthorizationCheckUnavailableError:
         """
         if not eligibility_list_id:
             raise ValueError(
@@ -173,6 +178,9 @@ class EligibilityLists(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaAuthorizationCheckUnavailableError:
         """
         extra_headers = {
             **strip_not_given(
@@ -246,6 +254,13 @@ class EligibilityLists(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaEligibilityListFileRetiredError:
+
+          BetaEligibilityListNotFoundError:
+
+          BetaAuthorizationCheckUnavailableError:
         """
         if not eligibility_list_id:
             raise ValueError(
@@ -341,6 +356,11 @@ class AsyncEligibilityLists(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaEligibilityListNotFoundError:
+
+          BetaAuthorizationCheckUnavailableError:
         """
         if not eligibility_list_id:
             raise ValueError(
@@ -425,6 +445,9 @@ class AsyncEligibilityLists(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaAuthorizationCheckUnavailableError:
         """
         extra_headers = {
             **strip_not_given(
@@ -498,6 +521,13 @@ class AsyncEligibilityLists(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaEligibilityListFileRetiredError:
+
+          BetaEligibilityListNotFoundError:
+
+          BetaAuthorizationCheckUnavailableError:
         """
         if not eligibility_list_id:
             raise ValueError(

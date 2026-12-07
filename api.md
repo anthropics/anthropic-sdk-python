@@ -2946,7 +2946,14 @@ Methods:
 Types:
 
 ```python
-from anthropic.types.beta.user_profiles import BetaEligibilityList, BetaEligibilityListFile
+from anthropic.types.beta.user_profiles import (
+    BetaEligibilityList,
+    BetaEligibilityListFile,
+    BetaEligibilityListFileRetiredErrorDetails,
+    BetaEligibilityListNotFoundErrorDetails,
+    BetaEligibilityListFileRetiredError,
+    BetaEligibilityListNotFoundError,
+)
 ```
 
 Methods:
