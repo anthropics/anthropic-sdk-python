@@ -6,14 +6,25 @@ import base64
 import pathlib
 import threading
 from typing import Any, Set, Dict, List, Tuple, TypeVar, cast
+from collections.abc import Iterator, AsyncIterator
+from typing_extensions import override
 
 import httpx2
 import pytest
 from respx import MockRouter
 
-from anthropic import Anthropic, AsyncAnthropic
+from anthropic import (
+    Stream,
+    Anthropic,
+    AsyncStream,
+    AsyncAnthropic,
+    AnthropicBedrock,
+    AsyncAnthropicBedrock,
+    BetaRefusalFallbackMiddleware,
+)
 from anthropic._utils import assert_overloads_in_sync, assert_signatures_in_sync
 from anthropic._compat import PYDANTIC_V1, get_model_fields
+from anthropic.types.beta import BetaRawMessageStreamEvent
 from anthropic.types.beta.beta_message import BetaMessage
 from anthropic.lib.streaming._beta_types import (
     BetaInputJsonEvent,
@@ -27,6 +38,8 @@ from anthropic.types.beta.beta_message_delta_usage import BetaMessageDeltaUsage
 from anthropic.types.beta.beta_raw_message_delta_event import Delta as BetaRawMessageDelta, BetaRawMessageDeltaEvent
 
 from .helpers import get_response, to_async_iter
+from ..test_bedrock import _eventstream_chunk_frame
+from ..test_refusal_fallback_streaming import STREAM_A, STREAM_B, FALLBACK_MODEL
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 api_key = "my-anthropic-api-key"
@@ -35,6 +48,54 @@ sync_client = Anthropic(base_url=base_url, api_key=api_key, _strict_response_val
 async_client = AsyncAnthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True)
 
 _T = TypeVar("_T")
+
+
+class BedrockByteStream(httpx2.ByteStream):
+    closed = False
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        for wire in super().__iter__():
+            yield from (wire[offset : offset + 17] for offset in range(0, len(wire), 17))
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self:
+            yield chunk
+
+    @override
+    def close(self) -> None:
+        self.closed = True
+
+    @override
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture()
+def bedrock_fallback_responses(respx_mock: MockRouter, refuses: bool) -> list[BedrockByteStream]:
+    streams: list[BedrockByteStream] = []
+    bodies = [STREAM_A, STREAM_B] if refuses else [STREAM_B]
+    models = ["anthropic.primary", FALLBACK_MODEL] if refuses else ["anthropic.primary"]
+    for model, body in zip(models, bodies, strict=True):
+        frames = [
+            _eventstream_chunk_frame(json.loads(line.removeprefix("data: ")))
+            for line in body.splitlines()
+            if line.startswith("data: ")
+        ]
+        wire = b"".join(frames)
+        # Split inside the binary framing as well as the payloads.
+        stream = BedrockByteStream(wire)
+        response = httpx2.Response(
+            200,
+            stream=stream,
+            headers={"content-type": "application/vnd.amazon.eventstream"},
+        )
+        respx_mock.post(
+            f"https://bedrock-runtime.us-east-1.amazonaws.com/model/{model}/invoke-with-response-stream"
+        ).mock(return_value=response)
+        streams.append(stream)
+    return streams
 
 
 class WeatherTool:
@@ -420,6 +481,46 @@ def assert_input_transformations_response(message: BetaMessage, expected: List[D
 
 
 class TestSyncMessages:
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(
+        "refuses, use_middleware",
+        [(False, False), (False, True), (True, True)],
+        ids=["no-middleware", "no-refusal", "fallback"],
+    )
+    @pytest.mark.parametrize("method", ["create", "stream", "raw"])
+    def test_bedrock_refusal_fallback(
+        self, bedrock_fallback_responses: list[BedrockByteStream], refuses: bool, use_middleware: bool, method: str
+    ) -> None:
+        with AnthropicBedrock(
+            aws_region="us-east-1",
+            api_key="test-bedrock-token",
+            max_retries=0,
+            middleware=[BetaRefusalFallbackMiddleware([{"model": FALLBACK_MODEL}])] if use_middleware else [],
+        ) as client:
+            params: dict[str, Any] = {
+                "model": "anthropic.primary",
+                "max_tokens": 1024,
+                "messages": [{"role": "user", "content": "Explain a solar eclipse."}],
+            }
+            if method == "stream":
+                with client.beta.messages.stream(**params) as stream:
+                    events = list(stream)
+                    assert stream.get_final_message().stop_reason == "end_turn"
+            elif method == "raw":
+                response = client.beta.messages.with_raw_response.create(**params, stream=True)
+                events = list(response.parse(to=Stream[BetaRawMessageStreamEvent]))
+                assert response.headers["content-type"] == (
+                    "text/event-stream" if use_middleware else "application/vnd.amazon.eventstream"
+                )
+            else:
+                events = list(client.beta.messages.create(**params, stream=True))
+
+        assert sum(event.type == "message_start" for event in events) == 1
+        assert sum(event.type == "message_stop" for event in events) == 1
+        starts = [(event.index, event.content_block.type) for event in events if event.type == "content_block_start"]
+        assert starts == ([(0, "thinking"), (1, "text"), (2, "fallback"), (3, "text")] if refuses else [(0, "text")])
+        assert all(stream.closed for stream in bedrock_fallback_responses)
+
     @pytest.mark.respx(base_url=base_url)
     def test_basic_response(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(
@@ -710,6 +811,46 @@ class TestSyncMessages:
 
 
 class TestAsyncMessages:
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(
+        "refuses, use_middleware",
+        [(False, False), (False, True), (True, True)],
+        ids=["no-middleware", "no-refusal", "fallback"],
+    )
+    @pytest.mark.parametrize("method", ["create", "stream", "raw"])
+    async def test_bedrock_refusal_fallback(
+        self, bedrock_fallback_responses: list[BedrockByteStream], refuses: bool, use_middleware: bool, method: str
+    ) -> None:
+        async with AsyncAnthropicBedrock(
+            aws_region="us-east-1",
+            api_key="test-bedrock-token",
+            max_retries=0,
+            middleware=[BetaRefusalFallbackMiddleware([{"model": FALLBACK_MODEL}])] if use_middleware else [],
+        ) as client:
+            params: dict[str, Any] = {
+                "model": "anthropic.primary",
+                "max_tokens": 1024,
+                "messages": [{"role": "user", "content": "Explain a solar eclipse."}],
+            }
+            if method == "stream":
+                async with client.beta.messages.stream(**params) as stream:
+                    events = [event async for event in stream]
+                    assert (await stream.get_final_message()).stop_reason == "end_turn"
+            elif method == "raw":
+                response = await client.beta.messages.with_raw_response.create(**params, stream=True)
+                events = [event async for event in await response.parse(to=AsyncStream[BetaRawMessageStreamEvent])]
+                assert response.headers["content-type"] == (
+                    "text/event-stream" if use_middleware else "application/vnd.amazon.eventstream"
+                )
+            else:
+                events = [event async for event in await client.beta.messages.create(**params, stream=True)]
+
+        assert sum(event.type == "message_start" for event in events) == 1
+        assert sum(event.type == "message_stop" for event in events) == 1
+        starts = [(event.index, event.content_block.type) for event in events if event.type == "content_block_start"]
+        assert starts == ([(0, "thinking"), (1, "text"), (2, "fallback"), (3, "text")] if refuses else [(0, "text")])
+        assert all(stream.closed for stream in bedrock_fallback_responses)
+
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_file_input_is_read_when_the_stream_is_entered(

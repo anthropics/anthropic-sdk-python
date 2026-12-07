@@ -25,6 +25,7 @@ from anthropic import (
     InternalServerError,
     AsyncAnthropicBedrock,
     PreconditionFailedError,
+    BetaRefusalFallbackMiddleware,
     beta_tool,
     beta_async_tool,
 )
@@ -674,8 +675,9 @@ _ERROR_FRAME = _eventstream_frame(
     ],
     ids=["exception", "error"],
 )
+@pytest.mark.parametrize("use_middleware", [False, True], ids=["no-middleware", "fallback-middleware"])
 async def test_stream_raises_api_error_for_error_frame(
-    frame: bytes, error: t.Dict[str, str], sync: bool, respx_mock: MockRouter
+    frame: bytes, error: t.Dict[str, str], sync: bool, use_middleware: bool, respx_mock: MockRouter
 ) -> None:
     respx_mock.post(_STREAM_URL).mock(
         return_value=httpx2.Response(
@@ -685,18 +687,27 @@ async def test_stream_raises_api_error_for_error_frame(
         )
     )
     received: t.List[str] = []
+    middleware = [BetaRefusalFallbackMiddleware([{"model": "anthropic.fallback"}])] if use_middleware else []
 
     with pytest.raises(APIStatusError) as exc_info:
         if sync:
-            for event in sync_client.messages.create(
-                max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
-            ):
-                received.append(event.type)
+            with AnthropicBedrock(
+                aws_region="us-east-1", api_key="test-bedrock-token", middleware=middleware
+            ) as client:
+                messages = client.beta.messages if use_middleware else client.messages
+                for event in messages.create(
+                    max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
+                ):
+                    received.append(event.type)
         else:
-            async for event in await async_client.messages.create(
-                max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
-            ):
-                received.append(event.type)
+            async with AsyncAnthropicBedrock(
+                aws_region="us-east-1", api_key="test-bedrock-token", middleware=middleware
+            ) as async_bedrock:
+                async_messages = async_bedrock.beta.messages if use_middleware else async_bedrock.messages
+                async for event in await async_messages.create(
+                    max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
+                ):
+                    received.append(event.type)
 
     assert received == ["message_start"]
     assert exc_info.type is APIStatusError
