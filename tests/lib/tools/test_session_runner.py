@@ -12,6 +12,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from collections.abc import Callable, Awaitable, AsyncIterable, AsyncIterator
+from typing_extensions import override
 
 import anyio
 import httpx2
@@ -19,6 +20,7 @@ import pytest
 import anyio.to_thread
 import anyio.from_thread
 from pytest import param
+from anyio.lowlevel import checkpoint
 
 from anthropic import NotGiven, NotFoundError, AnthropicError, AsyncAnthropic, not_given, beta_async_tool
 from anthropic.lib import environments
@@ -1688,6 +1690,96 @@ def test_nothing_runs_when_the_session_ends_between_the_reads_of_a_connection() 
 
     assert trace.started == []
     assert trace.ended == about(6)
+
+
+@cases(
+    "reconnect, later_page, close_fails",
+    first_attach=(False, False, False),
+    reconnect=(True, False, False),
+    later_page=(False, True, False),
+    reconnect_with_close_error=(True, False, True),
+)
+@pytest.mark.parametrize("terminal_event", ["session.status_terminated", "session.deleted"])
+@pytest.mark.asyncio()
+async def test_terminal_session_history_stops_the_runner_before_dispatch(
+    reconnect: bool, later_page: bool, close_fails: bool, terminal_event: str
+) -> None:
+    path = "/v1/sessions/sesn_1"
+    events_path = f"{path}/events"
+    stream_path = f"{events_path}/stream"
+    headers = {"content-type": "text/event-stream"}
+    timestamp = "2026-01-01T00:00:00Z"
+    requests: list[tuple[str, str, str | None]] = []
+    inputs: list[object] = []
+    attached = 0
+
+    class LiveStream(httpx2.AsyncByteStream):
+        started = False
+        closed = False
+
+        @override
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            self.started = True
+            await anyio.sleep_forever()
+            yield b""
+
+        @override
+        async def aclose(self) -> None:
+            await checkpoint()
+            self.closed = True
+            if close_fails:
+                raise httpx2.ReadError("stream close failed")
+
+    live = LiveStream()
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal attached
+        page = request.url.params.get("page")
+        requests.append((request.method, request.url.path, page))
+        assert request.method == "GET"
+        if request.url.path == stream_path:
+            attached += 1
+            if reconnect and attached == 1:
+                return httpx2.Response(200, headers=headers, content=b"")
+            return httpx2.Response(200, headers=headers, stream=live)
+        if request.url.path == path:
+            return httpx2.Response(200, json={"id": "sesn_1", "type": "session", "status": "running"})
+        assert request.url.path == events_path
+        if reconnect and attached == 1:
+            return httpx2.Response(200, json={"data": []})
+        if page == "terminal":
+            terminal = {"type": terminal_event, "id": "sevt_2", "processed_at": timestamp}
+            return httpx2.Response(200, json={"data": [terminal], "next_page": "later" if later_page else None})
+        assert page is None, "a terminal event already ended the session"
+        unanswered: dict[str, object] = {
+            "type": "agent.tool_use",
+            "id": "sevt_1",
+            "processed_at": timestamp,
+            "name": "record",
+            "input": {},
+            "evaluated_permission": "allow",
+        }
+        return httpx2.Response(200, json={"data": [unanswered], "next_page": "terminal"})
+
+    def record(value: object) -> str:
+        inputs.append(value)
+        return "recorded"
+
+    async with AsyncAnthropic(
+        api_key="key",
+        base_url="https://example.test",
+        max_retries=0,
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)),
+    ) as client:
+        runner = client.beta.sessions.events.tool_runner("sesn_1", tools=[SyncTool("record", record)], max_idle=None)
+        with anyio.fail_after(3):
+            assert [call async for call in runner] == []
+
+    assert inputs == []
+    assert not live.started
+    assert live.closed
+    attach = [("GET", stream_path, None), ("GET", path, None), ("GET", events_path, None)]
+    assert requests == attach * (2 if reconnect else 1) + [("GET", events_path, "terminal")]
 
 
 @cases(

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, AsyncIterator
 
 import anyio
+from httpx2 import TransportError
 from anyio.abc import TaskGroup
 from anyio.lowlevel import checkpoint
 from anyio.streams.memory import MemoryObjectSendStream
@@ -468,7 +469,7 @@ class SessionRun:
         try:
             async with contextlib.AsyncExitStack() as connection:
                 try:
-                    while await self._read_connection(connection) == "reconnect":
+                    while (outcome := await self._read_connection(connection)) == "reconnect":
                         await connection.aclose()
                         await anyio.sleep(jitter(self._reconnect_delay / 2, self._reconnect_delay))
                         self._reconnect_delay = min(self._reconnect_delay * 2, STREAM_BACKOFF_CAP)
@@ -477,13 +478,17 @@ class SessionRun:
                     self._stopping.set()
                     self._running.cancel_tools_if(lambda _: True)
                     self._running.limit_tools_to(STOPPED_TOOL_TIMEOUT)
+                if outcome == "ended":
+                    # A broken attachment cannot change a confirmed terminal session state.
+                    with contextlib.suppress(TransportError):
+                        await connection.aclose()
             await self._running.wait_for_all()
             self._results.close()
         finally:
             # Calls are still running only if the consumer is gone.
             self._running.limit_posts_to(0 if self._runner._is_replaced() else DRAIN_TIMEOUT)
 
-    async def _read_connection(self, connection: contextlib.AsyncExitStack) -> Literal["reconnect", "stop"]:
+    async def _read_connection(self, connection: contextlib.AsyncExitStack) -> Literal["reconnect", "stop", "ended"]:
         runner = self._runner
         sessions = runner._sessions
         timeout = request_timeout(next(self._connection_attempts))
@@ -505,10 +510,12 @@ class SessionRun:
                 timeout=timeout,
             ):
                 view.apply(ev)
+                if view.ended:
+                    break
 
             if view.ended or session.status == "terminated":
                 log.info("session terminated")
-                return "stop"
+                return "ended"
             # API ISSUE: the newest status event can be an idle while a subagent is still running.
             if session.status != "idle":
                 self._countdown.record_activity()
@@ -535,7 +542,7 @@ class SessionRun:
 
     async def _read_stream(
         self, stream: AsyncStream[BetaManagedAgentsStreamSessionEvents], reads_began: float, *, idle: bool
-    ) -> Literal["reconnect", "stop"]:
+    ) -> Literal["reconnect", "stop", "ended"]:
         with self._countdown.new_cancel_scope():
             self._act_on_view()
             # Only reads that began after the countdown ended can confirm that the session is still idle.
@@ -550,7 +557,7 @@ class SessionRun:
                 self._view.apply(ev)
                 if self._view.ended:
                     log.info("session terminated")
-                    return "stop"
+                    return "ended"
                 self._act_on_view()
                 if ev.type == "session.status_idle" and not self._running.threads():
                     self._tasks.start_soon(self._runner._on_idle)
