@@ -9,5 +9,6 @@ class BetaComplianceReviewEnforcementAction(BaseModel):
     type: str
     """The kind of action.
 
-    New values can appear, so accept a value that you don't know.
+    `request_blocked` means that the API refused a message that the case lists. New
+    values can appear, so accept a value that you don't know.
     """
