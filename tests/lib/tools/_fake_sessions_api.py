@@ -13,6 +13,7 @@ import math
 import asyncio
 import itertools
 import selectors
+import threading
 import contextlib
 from typing import Any
 from unittest import mock
@@ -814,7 +815,7 @@ class Tool(BetaAsyncBuiltinFunctionTool):
 
 class SyncTool(BetaBuiltinFunctionTool):
     def __init__(self, name: str, fn: Callable[[object], str]) -> None:
-        self._name, self._fn = name, fn
+        self._name, self._fn, self.started = name, fn, threading.Event()
 
     @override
     def to_dict(self) -> BetaToolParam:
@@ -822,6 +823,7 @@ class SyncTool(BetaBuiltinFunctionTool):
 
     @override
     def call(self, input: object) -> str:
+        self.started.set()
         return self._fn(input)
 
 
@@ -882,6 +884,10 @@ def timed(at: float, actions: Iterable[Step]) -> list[Step]:
 
 def wait_until(condition: Callable[[Trace], object]) -> Step:
     return ("wait_until", condition)
+
+
+def once_started(tool: SyncTool) -> Step:
+    return (0.1, *wait_until(lambda _: tool.started.is_set()))
 
 
 def running(thread: str, at: float = 0) -> list[Step]:

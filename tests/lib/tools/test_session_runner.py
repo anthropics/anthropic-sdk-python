@@ -54,6 +54,7 @@ from ._fake_sessions_api import (
     running,
     returning,
     wait_until,
+    once_started,
     once_cancelled,
     requiring_action,
 )
@@ -1154,7 +1155,10 @@ def test_cancelled_sync_tool_is_awaited_until_it_returns(ending: str, backend: s
         time.sleep(0.5)
         return "finished"
 
-    trace = run([*requiring_action(A), (0.2, ending)], backend=backend, tools=[SyncTool("bash", blocking)], until=1)
+    tool = SyncTool("bash", blocking)
+    steps = [*requiring_action(A), once_started(tool), (0.2, ending)]
+
+    trace = run(steps, backend=backend, tools=[tool], until=1)
 
     assert trace.texts_sent("a")[0] == "finished"
 
