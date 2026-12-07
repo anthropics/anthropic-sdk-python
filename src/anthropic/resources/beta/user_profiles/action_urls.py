@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List
-from itertools import chain
 
 import httpx2
 
@@ -93,15 +92,12 @@ class ActionURLs(SyncAPIResource):
         extra_headers = {
             **strip_not_given(
                 {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["user-profiles-2026-08-18"]))
-                    if is_given(betas)
-                    else not_given,
+                    "anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given,
                     "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "user-profiles-2026-08-18", **(extra_headers or {})}
         return self._post(
             path_template("/v1/user_profiles/{user_profile_id}/action_urls", user_profile_id=user_profile_id),
             body={"action": action},
@@ -187,15 +183,12 @@ class AsyncActionURLs(AsyncAPIResource):
         extra_headers = {
             **strip_not_given(
                 {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["user-profiles-2026-08-18"]))
-                    if is_given(betas)
-                    else not_given,
+                    "anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given,
                     "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "user-profiles-2026-08-18", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/user_profiles/{user_profile_id}/action_urls", user_profile_id=user_profile_id),
             body={"action": action},
