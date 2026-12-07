@@ -14,6 +14,7 @@ from .cmek_key_unreachable_error_details import CMEKKeyUnreachableErrorDetails
 from .organization_on_hold_error_details import OrganizationOnHoldErrorDetails
 from ..file_not_downloadable_error_details import FileNotDownloadableErrorDetails
 from ..user_profile_required_error_details import UserProfileRequiredErrorDetails
+from .inference_geo_required_error_details import InferenceGeoRequiredErrorDetails
 from ..beta_cmek_not_approved_error_details import BetaCMEKNotApprovedErrorDetails
 from ..change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDetails
 from ..compaction_unavailable_error_details import CompactionUnavailableErrorDetails
@@ -221,6 +222,7 @@ ErrorDetails: TypeAlias = Annotated[
         CompactionTooManyToolReferencesErrorDetails,
         CompactionToolChangesMismatchErrorDetails,
         ImageDimensionsTooLargeErrorDetails,
+        InferenceGeoRequiredErrorDetails,
         OrganizationOnHoldErrorDetails,
         OrganizationURLFetchDisabledErrorDetails,
         RequestBodyEncodingInvalidErrorDetails,

@@ -418,6 +418,8 @@ class Messages(SyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -793,6 +795,8 @@ class Messages(SyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1167,6 +1171,8 @@ class Messages(SyncAPIResource):
           CompactionToolChangesMismatchError:
 
           ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
 
           OrganizationOnHoldError:
 
@@ -2241,6 +2247,8 @@ class AsyncMessages(AsyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2616,6 +2624,8 @@ class AsyncMessages(AsyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2990,6 +3000,8 @@ class AsyncMessages(AsyncAPIResource):
           CompactionToolChangesMismatchError:
 
           ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
 
           OrganizationOnHoldError:
 

@@ -68,6 +68,7 @@ from .types.compaction_signature_invalid_error import CompactionSignatureInvalid
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
 from .types.api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError
 from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError
+from .types.shared.inference_geo_required_error import InferenceGeoRequiredError
 from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExceededError
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
 from .types.beta.beta_environment_not_found_error import BetaEnvironmentNotFoundError
@@ -255,6 +256,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "human_review_not_available"): BetaHumanReviewNotAvailableError,
     (400, "human_review_on_with_external_storage"): BetaHumanReviewOnWithExternalStorageError,
     (400, "image_dimensions_too_large"): ImageDimensionsTooLargeError,
+    (400, "inference_geo_required"): InferenceGeoRequiredError,
     (400, "invalid_config_type_change"): BetaInvalidConfigTypeChangeError,
     (400, "invalid_metadata"): BetaInvalidMetadataError,
     (400, "invalid_storage_arn"): BetaInvalidStorageARNError,
