@@ -69,7 +69,7 @@ class Workspaces(SyncAPIResource):
         is empty. The list includes archived workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -152,7 +152,7 @@ class Workspaces(SyncAPIResource):
         `workspaces`.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -231,7 +231,7 @@ class Workspaces(SyncAPIResource):
         `workspaces.type` is `all` doesn't have a list, so the API returns 400.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -329,7 +329,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         is empty. The list includes archived workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -412,7 +412,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         `workspaces`.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -491,7 +491,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         `workspaces.type` is `all` doesn't have a list, so the API returns 400.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
