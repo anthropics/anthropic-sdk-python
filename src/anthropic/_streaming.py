@@ -7,13 +7,16 @@ import inspect
 from copy import copy
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, Iterator, Optional, AsyncIterator, cast
+from weakref import ref
+from datetime import timedelta
+from contextlib import contextmanager
 from typing_extensions import Self, Protocol, TypeGuard, override, get_origin, runtime_checkable
 
 import httpx2
 
 from ._utils import extract_type_var_from_base
 from ._compat import cached_property
-from ._exceptions import AnthropicError
+from ._exceptions import APIConnectionError
 
 if TYPE_CHECKING:
     from ._client import Anthropic, AsyncAnthropic
@@ -457,17 +460,88 @@ class SSEBytesDecoder(Protocol):
         ...
 
 
+def is_connection_failure(err: Exception) -> bool:
+    """Whether reading a body failed because of the connection, and not in the application's code around the body.
+
+    `httpx2` lets some errors of the libraries that it uses through as they are.
+    """
+    library = type(err).__module__.partition(".")[0]
+    return isinstance(err, (httpx2.RequestError, ConnectionError)) or library in ("httpcore2", "h2", "aiohttp", "ssl")
+
+
+class BaseResponseBody:
+    """The body of a response, without the errors of `httpx2`.
+
+    If the connection is lost while it is read, it raises a connection error. The body of an error response ends there
+    instead, as its status is enough to raise its error.
+    """
+
+    def __init__(self, response: httpx2.Response, client: BaseClient[Any, Any]) -> None:
+        self._body = response.stream
+        self._request = response.request
+        self._is_success = response.is_success
+        self._client = client
+        # Weak, as a response that is dropped unread is closed at once only if no cycle keeps it.
+        self._response = ref(response)
+
+    @property
+    def elapsed(self) -> timedelta | None:
+        """The `elapsed` of the wrapped body. `httpx2.Response.elapsed` reads it from `response.stream`."""
+        return getattr(self._body, "elapsed", None)
+
+    @contextmanager
+    def _reading(self) -> Iterator[None]:
+        try:
+            yield
+        except Exception as err:
+            if not is_connection_failure(err):
+                raise
+            if not self._is_success:
+                return
+            raise self._make_error(err) from err
+
+    def _make_error(self, err: Exception) -> APIConnectionError:
+        if isinstance(err, httpx2.TimeoutException):
+            error = self._client._make_timeout_error(self._request, err)
+        else:
+            error = self._client._make_connection_error(self._request, err)
+        return self._client._transport_error(error, self._response())
+
+
+class ResponseBody(BaseResponseBody, httpx2.SyncByteStream):
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        with self._reading():
+            yield from cast(httpx2.SyncByteStream, self._body)
+
+    @override
+    def close(self) -> None:
+        cast(httpx2.SyncByteStream, self._body).close()
+
+
+class AsyncResponseBody(BaseResponseBody, httpx2.AsyncByteStream):
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        with self._reading():
+            async for chunk in cast(httpx2.AsyncByteStream, self._body):
+                yield chunk
+
+    @override
+    async def aclose(self) -> None:
+        await cast(httpx2.AsyncByteStream, self._body).aclose()
+
+
 def iter_response_bytes(response: httpx2.Response, client: BaseClient[Any, Any]) -> Iterator[bytes]:
     chunks = response.iter_bytes()
     while True:
         # Covers the read alone, so that only a failure to read the body becomes a connection error.
         try:
             chunk = next(chunks, None)
-        except AnthropicError:
-            raise
         except httpx2.TimeoutException as err:
             raise client._make_timeout_error(response.request, err) from err
         except Exception as err:
+            if not is_connection_failure(err):
+                raise
             raise client._make_connection_error(response.request, err) from err
 
         if chunk is None:
@@ -481,11 +555,11 @@ async def async_iter_response_bytes(response: httpx2.Response, client: BaseClien
         # Covers the read alone, so that only a failure to read the body becomes a connection error.
         try:
             chunk = await anext(chunks, None)
-        except AnthropicError:
-            raise
         except httpx2.TimeoutException as err:
             raise client._make_timeout_error(response.request, err) from err
         except Exception as err:
+            if not is_connection_failure(err):
+                raise
             raise client._make_connection_error(response.request, err) from err
 
         if chunk is None:

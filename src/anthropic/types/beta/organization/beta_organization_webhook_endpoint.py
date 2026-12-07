@@ -1,8 +1,8 @@
 from typing import List
 from datetime import datetime
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ...._models import BaseModel
+from ...._models import BaseModel, Sensitive
 from .beta_organization_webhook_endpoint_state import BetaOrganizationWebhookEndpointState
 
 __all__ = ["BetaOrganizationWebhookEndpoint"]
@@ -51,5 +51,5 @@ class BetaOrganizationWebhookEndpoint(BaseModel):
     updated_at: datetime
     """When the endpoint was last changed, in RFC 3339 format."""
 
-    url: str
+    url: Annotated[str, Sensitive()]
     """The HTTPS URL that deliveries are sent to."""

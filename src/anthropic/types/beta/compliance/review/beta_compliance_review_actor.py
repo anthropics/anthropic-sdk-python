@@ -12,4 +12,4 @@ BetaComplianceReviewActor: TypeAlias = Annotated[
     Union[BetaComplianceReviewUserActor, BetaComplianceReviewAPIActor, BetaComplianceReviewServiceAccountActor],
     UnionDiscriminator("type"),
 ]
-"""Who sent a message."""
+"""Who a message is attributed to."""

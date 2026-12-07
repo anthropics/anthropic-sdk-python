@@ -2891,10 +2891,29 @@ Types:
 from anthropic.types.beta import (
     BetaDeletedUserProfile,
     BetaUserProfile,
+    BetaUserProfileCyberProgram,
+    BetaUserProfileCyberRequirements,
+    BetaUserProfileCyberTier,
+    BetaUserProfileEfsFeature,
+    BetaUserProfileEfsProgram,
+    BetaUserProfileEnforcementAction,
+    BetaUserProfileEnforcementActionBan,
+    BetaUserProfileEnforcementActionNextStep,
+    BetaUserProfileEnforcementActionReason,
+    BetaUserProfileEnforcementActionRestriction,
+    BetaUserProfileEnforcementStatus,
     BetaUserProfileEnrollmentURL,
     BetaUserProfileExternalUserDetails,
     BetaUserProfileExternalUserDetailsParams,
-    BetaUserProfileTrustGrant,
+    BetaUserProfilePolicyAttestation,
+    BetaUserProfilePolicyAttestationDefinition,
+    BetaUserProfilePolicyAttestationDefinitionParam,
+    BetaUserProfilePolicyAttestationListMatch,
+    BetaUserProfilePolicyAttestationListMatchParam,
+    BetaUserProfilePolicyAttestationParams,
+    BetaUserProfilePolicyAttestationUnspecified,
+    BetaUserProfileProgramStatus,
+    BetaUserProfilePrograms,
 )
 ```
 
@@ -2921,6 +2940,27 @@ from anthropic.types.beta.user_profiles import (
 Methods:
 
 - <code title="post /v1/user_profiles/{user_profile_id}/action_urls">client.beta.user_profiles.action_urls.<a href="./src/anthropic/resources/beta/user_profiles/action_urls.py">create</a>(user_profile_id, \*\*<a href="src/anthropic/types/beta/user_profiles/action_url_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/user_profiles/beta_user_profile_action_url.py">BetaUserProfileActionURL</a></code>
+
+### EligibilityLists
+
+Types:
+
+```python
+from anthropic.types.beta.user_profiles import (
+    BetaEligibilityList,
+    BetaEligibilityListFile,
+    BetaEligibilityListFileRetiredErrorDetails,
+    BetaEligibilityListNotFoundErrorDetails,
+    BetaEligibilityListFileRetiredError,
+    BetaEligibilityListNotFoundError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/user_profiles/eligibility_lists/{eligibility_list_id}">client.beta.user_profiles.eligibility_lists.<a href="./src/anthropic/resources/beta/user_profiles/eligibility_lists.py">retrieve</a>(eligibility_list_id) -> <a href="./src/anthropic/types/beta/user_profiles/beta_eligibility_list.py">BetaEligibilityList</a></code>
+- <code title="get /v1/user_profiles/eligibility_lists">client.beta.user_profiles.eligibility_lists.<a href="./src/anthropic/resources/beta/user_profiles/eligibility_lists.py">list</a>(\*\*<a href="src/anthropic/types/beta/user_profiles/eligibility_list_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/user_profiles/beta_eligibility_list.py">SyncPageCursor[BetaEligibilityList]</a></code>
+- <code title="get /v1/user_profiles/eligibility_lists/{eligibility_list_id}/content">client.beta.user_profiles.eligibility_lists.<a href="./src/anthropic/resources/beta/user_profiles/eligibility_lists.py">download</a>(eligibility_list_id) -> BinaryAPIResponse</code>
 
 ### Providers
 
@@ -3328,6 +3368,7 @@ from anthropic.types.beta.organization import (
     BetaProviderNotAllowedErrorDetails,
     BetaStorageAlreadyRegisteredErrorDetails,
     BetaStorageAttachLimitReachedErrorDetails,
+    BetaStorageCapacityReachedErrorDetails,
     BetaStorageChangedConcurrentlyErrorDetails,
     BetaStorageNotAttachableErrorDetails,
     BetaStorageProfileStillRequiredErrorDetails,
@@ -3340,6 +3381,7 @@ from anthropic.types.beta.organization import (
     BetaInvalidStorageARNError,
     BetaProviderNotAllowedError,
     BetaStorageAttachLimitReachedError,
+    BetaStorageCapacityReachedError,
     BetaStorageNotAttachableError,
     BetaStorageProfileStillRequiredError,
     BetaStorageVerificationFailedError,

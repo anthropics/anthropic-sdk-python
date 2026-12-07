@@ -5,7 +5,6 @@ import json
 import asyncio
 import inspect
 import logging
-import operator
 from typing import Any, Callable
 from functools import reduce
 from contextlib import nullcontext
@@ -2252,7 +2251,7 @@ def without_omit(hints: dict[str, Any]) -> dict[str, Any]:
     """`hints` with the `| Omit` that every optional field of a thread params type adds to the type `create()` gives it."""
     assert all(Omit in get_args(hint) for hint in hints.values())
     return {
-        field: reduce(operator.or_, (member for member in get_args(hint) if member is not Omit))
+        field: reduce(lambda a, b: a | b, (member for member in get_args(hint) if member is not Omit))
         for field, hint in hints.items()
     }
 

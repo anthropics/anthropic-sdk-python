@@ -12,6 +12,7 @@ from typing import Any, Set, TypeVar, Iterator, cast
 import httpx2
 import pytest
 from respx import MockRouter
+from opentelemetry.sdk.trace import TracerProvider
 
 from anthropic import Stream, Anthropic, AsyncStream, AsyncAnthropic
 from anthropic._utils import assert_signatures_in_sync
@@ -556,11 +557,14 @@ class TestSyncMessages:
             assert list(stream.text_stream) == ["Hello", " there", "!"]
 
     @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
     @pytest.mark.parametrize("beta", [False, True])
     @pytest.mark.respx(base_url=base_url)
     def test_finished_stream_is_freed_without_a_gc_run(
-        self, beta: bool, client: Anthropic, respx_mock: MockRouter
+        self, beta: bool, spans: bool, client: Anthropic, respx_mock: MockRouter
     ) -> None:
+        if spans:
+            client = client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
         )
@@ -887,12 +891,15 @@ class TestAsyncMessages:
             assert [text async for text in stream.text_stream] == ["Hello", " there", "!"]
 
     @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
     @pytest.mark.parametrize("beta", [False, True])
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_finished_stream_is_freed_without_a_gc_run(
-        self, beta: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
+        self, beta: bool, spans: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
     ) -> None:
+        if spans:
+            async_client = async_client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
         )

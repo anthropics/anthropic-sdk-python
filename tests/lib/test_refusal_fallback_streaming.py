@@ -339,7 +339,8 @@ class TestShapeBContinuation:
         respx_mock.post("/v1/messages").mock(side_effect=[sse_response(STREAM_A), sse_response(STREAM_B)])
         client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
 
-        collect(client.beta.messages.create(**PARAMS, thinking={"type": "between_tools"}, stream=True))
+        params: dict[str, Any] = {**PARAMS, "thinking": {"type": "between_tools"}}
+        collect(client.beta.messages.create(**params, stream=True))
 
         bodies = request_bodies(respx_mock)
         assert bodies[0]["thinking"] == {"type": "between_tools"}
@@ -1617,6 +1618,31 @@ class TestToolUseRefusals:
         body_b = request_bodies(respx_mock)[1]
         assert body_b["fallback_credit_token"] == redeemed_token("tok_abc")
         assert body_b["messages"] == PARAMS["messages"]
+
+
+class TestCompactionRefusals:
+    @pytest.mark.parametrize("values", [{"content": "SUMMARY", "encrypted_content": "ENC"}, {"content": "SUMMARY"}])
+    @pytest.mark.respx(base_url=base_url)
+    def test_a_streamed_compaction_block_is_replayed_with_its_delta_values(
+        self, respx_mock: MockRouter, values: dict[str, str]
+    ) -> None:
+        placeholder = {"type": "compaction", "content": None}
+        stream_a = "".join(
+            [
+                message_start(),
+                ev({"type": "content_block_start", "index": 0, "content_block": placeholder}),
+                ev({"type": "content_block_delta", "index": 0, "delta": {"type": "compaction_delta", **values}}),
+                ev({"type": "content_block_stop", "index": 0}),
+                refusal_delta(),
+                ev({"type": "message_stop"}),
+            ]
+        )
+        respx_mock.post("/v1/messages").mock(side_effect=[sse_response(stream_a), sse_response(STREAM_B)])
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
+
+        collect(create_stream(client))
+
+        assert request_bodies(respx_mock)[1]["messages"][1]["content"] == [{**placeholder, **values}]
 
 
 # --- rate-limited fast hops ---------------------------------------------------

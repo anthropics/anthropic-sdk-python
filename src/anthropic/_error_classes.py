@@ -135,9 +135,11 @@ from .types.beta.organization.beta_external_storage_in_use_error import BetaExte
 from .types.organization.external_key_validation_timed_out_error import ExternalKeyValidationTimedOutError
 from .types.shared.linked_organization_billing_unavailable_error import LinkedOrganizationBillingUnavailableError
 from .types.shared.linked_organization_spend_limit_reached_error import LinkedOrganizationSpendLimitReachedError
+from .types.beta.organization.beta_storage_capacity_reached_error import BetaStorageCapacityReachedError
 from .types.organization.rbac_group_owner_access_unconfirmed_error import RBACGroupOwnerAccessUnconfirmedError
 from .types.beta.organization.beta_storage_already_registered_error import BetaStorageAlreadyRegisteredError
 from .types.beta.organization.beta_storage_verification_failed_error import BetaStorageVerificationFailedError
+from .types.beta.user_profiles.beta_eligibility_list_not_found_error import BetaEligibilityListNotFoundError
 from .types.beta.organization.beta_storage_attach_limit_reached_error import BetaStorageAttachLimitReachedError
 from .types.beta.organization.beta_storage_changed_concurrently_error import BetaStorageChangedConcurrentlyError
 from .types.beta.organization.beta_transcripts_storage_required_error import BetaTranscriptsStorageRequiredError
@@ -151,6 +153,7 @@ from .types.beta.organization.beta_cannot_sign_out_managed_member_error import B
 from .types.beta.organization.beta_external_storage_not_available_error import BetaExternalStorageNotAvailableError
 from .types.beta.organization.beta_storage_profile_still_required_error import BetaStorageProfileStillRequiredError
 from .types.beta.organization.beta_workspace_changed_concurrently_error import BetaWorkspaceChangedConcurrentlyError
+from .types.beta.user_profiles.beta_eligibility_list_file_retired_error import BetaEligibilityListFileRetiredError
 from .types.beta.organization.beta_bundle_attachment_not_supported_error import BetaBundleAttachmentNotSupportedError
 from .types.beta.organization.beta_cannot_sign_out_membership_admin_error import BetaCannotSignOutMembershipAdminError
 from .types.beta.organization.beta_cannot_sign_out_privileged_member_error import BetaCannotSignOutPrivilegedMemberError
@@ -279,6 +282,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "settings_history_limit_exceeded"): BetaSettingsHistoryLimitExceededError,
     (400, "slack_channel_set_up_settings_refused"): BetaSlackChannelSetUpSettingsRefusedError,
     (400, "storage_attach_limit_reached"): BetaStorageAttachLimitReachedError,
+    (400, "storage_capacity_reached"): BetaStorageCapacityReachedError,
     (400, "storage_not_approved"): BetaStorageNotApprovedError,
     (400, "storage_not_attachable"): BetaStorageNotAttachableError,
     (400, "storage_profile_mismatch"): StorageProfileMismatchError,
@@ -319,6 +323,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "spend_limits_admin_api_writes_not_enabled"): BetaSpendLimitsAdminAPIWritesNotEnabledError,
     (403, "user_profile_billing_not_authorized"): UserProfileBillingNotAuthorizedError,
     (403, "user_profile_not_billable"): UserProfileNotBillableError,
+    (404, "eligibility_list_file_retired"): BetaEligibilityListFileRetiredError,
+    (404, "eligibility_list_not_found"): BetaEligibilityListNotFoundError,
     (404, "environment_not_found"): BetaEnvironmentNotFoundError,
     (404, "file_expired"): FileExpiredError,
     (404, "rbac_group_managed_settings_not_found"): BetaRBACGroupManagedSettingsNotFoundError,

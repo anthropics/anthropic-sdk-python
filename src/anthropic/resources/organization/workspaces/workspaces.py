@@ -126,7 +126,7 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           extra_headers: Send extra headers
 
@@ -262,9 +262,10 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. It can't be set on a Workspace whose External Key isn't bound to this
-              user profile. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
 
           extra_headers: Send extra headers
 
@@ -328,6 +329,7 @@ class Workspaces(SyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -357,6 +359,10 @@ class Workspaces(SyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -380,6 +386,7 @@ class Workspaces(SyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 span_name="anthropic.organization.workspaces.list",
                 span_route="/v1/organizations/workspaces",
@@ -511,7 +518,7 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           extra_headers: Send extra headers
 
@@ -647,9 +654,10 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. It can't be set on a Workspace whose External Key isn't bound to this
-              user profile. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
 
           extra_headers: Send extra headers
 
@@ -713,6 +721,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -742,6 +751,10 @@ class AsyncWorkspaces(AsyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -765,6 +778,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 span_name="anthropic.organization.workspaces.list",
                 span_route="/v1/organizations/workspaces",

@@ -211,6 +211,7 @@ class TestWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
@@ -489,6 +490,7 @@ class TestAsyncWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )

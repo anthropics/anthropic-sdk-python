@@ -13,7 +13,7 @@ Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runner
 - **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them.
 - **Everything else comes from the generator, with custom code mixed in.** Generated files carry no marker comment. Hand-written methods, imports, and whole blocks sit inside many of them, including core modules such as `_client.py` and `_base_client.py`. So a file's location doesn't tell you who owns a given line. The next section says how to tell.
 - **`.stats.yml` and `.github/workflows` are generator-owned too.** Avoid editing them, because the next codegen push rewrites them and a change tends to conflict.
-- **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it.
+- **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it. Each package's `NOTICE.md` lists any local changes, so carry those over when you re-copy.
 - **Release-please writes `src/anthropic/_version.py`, `.release-please-manifest.json`, and `CHANGELOG.md`.** It rewrites them in each release PR, so a manual edit is overwritten or conflicts with it.
 
 ### Editing generated files

@@ -48,6 +48,14 @@ class APIRequest:
         return self.options.url
 
     @property
+    def path(self) -> str:
+        """The path of `url` without the query string.
+
+        The client's base URL and any rewriting of the path are applied later.
+        """
+        return httpx2.URL(self.url).path
+
+    @property
     def headers(self) -> Headers:
         """The client's default headers merged with this call's headers, including credentials such as the API key.
 

@@ -24,11 +24,20 @@ from respx import MockRouter
 from pydantic import ValidationError
 
 from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
-from anthropic._types import Omit, Timeout, NotGiven, not_given
+from anthropic._types import Omit, Headers, Timeout, NotGiven, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions
+from anthropic._request import APIRequest
+from anthropic._response import APIResponse, AsyncAPIResponse
 from anthropic._streaming import Stream, AsyncStream
-from anthropic._exceptions import APIStatusError, APITimeoutError, APIConnectionError, APIResponseValidationError
+from anthropic._exceptions import (
+    APIStatusError,
+    RetryableError,
+    APITimeoutError,
+    APIConnectionError,
+    APIResponseValidationError,
+)
+from anthropic._middleware import CallNext, AsyncCallNext
 from anthropic._base_client import (
     DEFAULT_TIMEOUT,
     HTTPX_DEFAULT_TIMEOUT,
@@ -38,6 +47,7 @@ from anthropic._base_client import (
     DefaultAsyncHttpxClient,
     get_platform,
     get_architecture,
+    errors_not_to_retry,
     make_request_options,
 )
 
@@ -55,7 +65,7 @@ def _get_params(client: BaseClient[Any, Any]) -> dict[str, str]:
 
 
 def _low_retry_timeout(*_args: Any, **_kwargs: Any) -> float:
-    return 0.1
+    return 0.001
 
 
 def mirror_request_content(request: httpx2.Request) -> httpx2.Response:
@@ -320,7 +330,6 @@ class TestAnthropic:
 
         with pytest.raises(
             ValueError,
-            # TODO: update
             match="`default_query` and `set_default_query` arguments are mutually exclusive",
         ):
             client.copy(set_default_query={}, default_query={"foo": "Bar"})
@@ -1610,6 +1619,216 @@ class TestAnthropic:
 
         assert seen == [{"variant": "b"}, {"variant": "b"}]
 
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_runs_in_order_for_every_attempt(
+        self, respx_mock: MockRouter, client: Anthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        events: list[str] = []
+        sent: list[str] = []
+
+        def outer(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            assert "x-trail" not in request.headers
+            events.append(f"outer {request.retries_taken}")
+            response = call_next(request.copy(headers={**request.headers, "x-trail": "outer"}))
+            events.append(f"outer got {response.status_code}")
+            return response
+
+        def inner(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            events.append(f"inner {request.retries_taken}")
+            return call_next(
+                request.copy(headers={**request.headers, "x-trail": f"{request.headers['x-trail']}, inner"})
+            )
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.headers["x-trail"])
+            return httpx2.Response(500 if len(sent) == 1 else 200, json={"foo": "bar"})
+
+        respx_mock.get("/foo").mock(side_effect=handler)
+
+        client.with_options(middleware=[outer, inner], max_retries=1).get("/foo", cast_to=object)
+
+        assert events == ["outer 0", "inner 0", "outer got 500", "outer 1", "inner 1", "outer got 200"]
+        assert sent == ["outer, inner", "outer, inner"]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_error_response_raises_for_the_caller(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        statuses: list[int] = []
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            response = call_next(request)
+            statuses.append(response.status_code)
+            return response
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(404, json={}))
+
+        with pytest.raises(APIStatusError) as exc_info:
+            client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert exc_info.value.status_code == 404
+        assert statuses == [404]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_keeps_the_status_handling_of_a_raw_httpx_response(
+        self, respx_mock: MockRouter, client: Anthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request)
+
+        route = respx_mock.get("/foo").mock(side_effect=[httpx2.Response(500), httpx2.Response(404)])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            client.with_options(middleware=[middleware], max_retries=1).get("/foo", cast_to=httpx2.Response)
+
+        assert exc_info.value.status_code == 404
+        assert route.call_count == 2
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_can_answer_without_a_request(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        answers: list[APIResponse[Any]] = []
+
+        def cached(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            if not answers:
+                answers.append(call_next(request))
+            return answers[0]
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+        client = client.with_options(middleware=[cached])
+
+        assert client.get("/foo", cast_to=object) == {"foo": "bar"}
+        assert client.get("/foo", cast_to=object) == {"foo": "bar"}
+        assert route.call_count == 1
+
+    @pytest.mark.parametrize(("error", "expected"), [(RetryableError("again"), [0, 1]), (ValueError("oops"), [0])])
+    @pytest.mark.respx(base_url=base_url)
+    def test_only_a_retryable_middleware_error_is_retried(
+        self,
+        respx_mock: MockRouter,
+        client: Anthropic,
+        error: Exception,
+        expected: list[int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        attempts: list[int] = []
+
+        def failing(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            attempts.append(request.retries_taken)
+            call_next(request)
+            raise error
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(type(error)) as exc_info:
+            client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert exc_info.value is error
+        assert attempts == expected
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_error_marked_not_to_retry_is_not_retried(
+        self, respx_mock: MockRouter, client: Anthropic
+    ) -> None:
+        error = RetryableError("again")
+        errors_not_to_retry[id(error)] = error
+
+        def failing(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            call_next(request)
+            raise error
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(RetryableError):
+            client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert route.call_count == 1
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_sees_and_changes_client_headers(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        seen: list[Headers] = []
+        sent: list[httpx2.Headers] = []
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            seen.append(request.headers)
+            return call_next(request.copy(headers={"x-removed": Omit(), "x-changed": "middleware"}))
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.headers)
+            return httpx2.Response(200, json={})
+
+        respx_mock.get("/foo").mock(side_effect=handler)
+        client = client.with_options(
+            middleware=[middleware],
+            default_headers={"X-Kept": "client", "X-Removed": "client", "X-Changed": "client", "X-Call": "client"},
+        )
+
+        client.get("/foo", cast_to=object, options={"headers": {"x-call": "call"}})
+
+        assert seen[0]["x-kept"] == "client"
+        assert seen[0]["x-call"] == "call"
+        assert sent[0]["x-kept"] == "client"
+        assert "x-removed" not in sent[0]
+        assert sent[0].get_list("x-changed") == ["middleware"]
+
+    @pytest.mark.parametrize("url", ["/foo", "/foo?bar=baz", f"{base_url}/foo?bar=baz"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_sees_the_path_without_the_query(
+        self, respx_mock: MockRouter, client: Anthropic, url: str
+    ) -> None:
+        paths: list[str] = []
+
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            paths.append(request.path)
+            return call_next(request)
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        client.with_options(middleware=[middleware]).get(url, cast_to=object)
+
+        assert paths == ["/foo"]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_with_a_streaming_response(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            assert request.stream
+            return call_next(request)
+
+        respx_mock.post("/foo").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        stream = client.with_options(middleware=[middleware]).post(
+            "/foo", cast_to=object, stream=True, stream_cls=Stream[object]
+        )
+
+        assert isinstance(stream, Stream)
+        stream.response.close()
+
+    def test_copies_keep_replace_or_extend_the_middleware(self, client: Anthropic) -> None:
+        def first(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request)
+
+        def second(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request)
+
+        client = client.with_options(middleware=[first])
+
+        assert client.middleware == (first,)
+        assert client.copy().middleware == (first,)
+        assert client.copy(middleware=[second]).middleware == (second,)
+        assert client.copy(middleware=None).middleware == ()
+        assert client.with_middleware(second).middleware == (first, second)
+        assert client.middleware == (first,)
+
+    def test_rejects_middleware_for_the_other_client(self, client: Anthropic) -> None:
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request)
+
+        with pytest.raises(TypeError):
+            client.with_options(middleware=[middleware])
+
     def test_proxy_environment_variables(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Test that the proxy environment variables are set correctly
         monkeypatch.setenv("HTTPS_PROXY", "https://example.org")
@@ -2064,7 +2283,6 @@ class TestAsyncAnthropic:
 
         with pytest.raises(
             ValueError,
-            # TODO: update
             match="`default_query` and `set_default_query` arguments are mutually exclusive",
         ):
             client.copy(set_default_query={}, default_query={"foo": "Bar"})
@@ -3376,6 +3594,224 @@ class TestAsyncAnthropic:
         await client.get("/foo", cast_to=httpx2.Response, options=make_request_options(qualifiers={"variant": "b"}))
 
         assert seen == [{"variant": "b"}, {"variant": "b"}]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_runs_in_order_for_every_attempt(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        events: list[str] = []
+        sent: list[str] = []
+
+        async def outer(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            assert "x-trail" not in request.headers
+            events.append(f"outer {request.retries_taken}")
+            response = await call_next(request.copy(headers={**request.headers, "x-trail": "outer"}))
+            events.append(f"outer got {response.status_code}")
+            return response
+
+        async def inner(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            events.append(f"inner {request.retries_taken}")
+            return await call_next(
+                request.copy(headers={**request.headers, "x-trail": f"{request.headers['x-trail']}, inner"})
+            )
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.headers["x-trail"])
+            return httpx2.Response(500 if len(sent) == 1 else 200, json={"foo": "bar"})
+
+        respx_mock.get("/foo").mock(side_effect=handler)
+
+        await async_client.with_options(middleware=[outer, inner], max_retries=1).get("/foo", cast_to=object)
+
+        assert events == ["outer 0", "inner 0", "outer got 500", "outer 1", "inner 1", "outer got 200"]
+        assert sent == ["outer, inner", "outer, inner"]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_error_response_raises_for_the_caller(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        statuses: list[int] = []
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            response = await call_next(request)
+            statuses.append(response.status_code)
+            return response
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(404, json={}))
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await async_client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert exc_info.value.status_code == 404
+        assert statuses == [404]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_keeps_the_status_handling_of_a_raw_httpx_response(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request)
+
+        route = respx_mock.get("/foo").mock(side_effect=[httpx2.Response(500), httpx2.Response(404)])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await async_client.with_options(middleware=[middleware], max_retries=1).get("/foo", cast_to=httpx2.Response)
+
+        assert exc_info.value.status_code == 404
+        assert route.call_count == 2
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_can_answer_without_a_request(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        answers: list[AsyncAPIResponse[Any]] = []
+
+        async def cached(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            if not answers:
+                answers.append(await call_next(request))
+            return answers[0]
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+        client = async_client.with_options(middleware=[cached])
+
+        assert await client.get("/foo", cast_to=object) == {"foo": "bar"}
+        assert await client.get("/foo", cast_to=object) == {"foo": "bar"}
+        assert route.call_count == 1
+
+    @pytest.mark.parametrize(("error", "expected"), [(RetryableError("again"), [0, 1]), (ValueError("oops"), [0])])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_only_a_retryable_middleware_error_is_retried(
+        self,
+        respx_mock: MockRouter,
+        async_client: AsyncAnthropic,
+        error: Exception,
+        expected: list[int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", _low_retry_timeout)
+
+        attempts: list[int] = []
+
+        async def failing(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            attempts.append(request.retries_taken)
+            await call_next(request)
+            raise error
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(type(error)) as exc_info:
+            await async_client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert exc_info.value is error
+        assert attempts == expected
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_error_marked_not_to_retry_is_not_retried(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        error = RetryableError("again")
+        errors_not_to_retry[id(error)] = error
+
+        async def failing(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            await call_next(request)
+            raise error
+
+        route = respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        with pytest.raises(RetryableError):
+            await async_client.with_options(middleware=[failing], max_retries=1).get("/foo", cast_to=object)
+
+        assert route.call_count == 1
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_sees_and_changes_client_headers(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        seen: list[Headers] = []
+        sent: list[httpx2.Headers] = []
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            seen.append(request.headers)
+            return await call_next(request.copy(headers={"x-removed": Omit(), "x-changed": "middleware"}))
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.headers)
+            return httpx2.Response(200, json={})
+
+        respx_mock.get("/foo").mock(side_effect=handler)
+        client = async_client.with_options(
+            middleware=[middleware],
+            default_headers={"X-Kept": "client", "X-Removed": "client", "X-Changed": "client", "X-Call": "client"},
+        )
+
+        await client.get("/foo", cast_to=object, options={"headers": {"x-call": "call"}})
+
+        assert seen[0]["x-kept"] == "client"
+        assert seen[0]["x-call"] == "call"
+        assert sent[0]["x-kept"] == "client"
+        assert "x-removed" not in sent[0]
+        assert sent[0].get_list("x-changed") == ["middleware"]
+
+    @pytest.mark.parametrize("url", ["/foo", "/foo?bar=baz", f"{base_url}/foo?bar=baz"])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_sees_the_path_without_the_query(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, url: str
+    ) -> None:
+        paths: list[str] = []
+
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            paths.append(request.path)
+            return await call_next(request)
+
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200, json={}))
+
+        await async_client.with_options(middleware=[middleware]).get(url, cast_to=object)
+
+        assert paths == ["/foo"]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_with_a_streaming_response(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            assert request.stream
+            return await call_next(request)
+
+        respx_mock.post("/foo").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        stream = await async_client.with_options(middleware=[middleware]).post(
+            "/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]
+        )
+
+        assert isinstance(stream, AsyncStream)
+        await stream.response.aclose()
+
+    def test_copies_keep_replace_or_extend_the_middleware(self, async_client: AsyncAnthropic) -> None:
+        async def first(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request)
+
+        async def second(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request)
+
+        client = async_client.with_options(middleware=[first])
+
+        assert client.middleware == (first,)
+        assert client.copy().middleware == (first,)
+        assert client.copy(middleware=[second]).middleware == (second,)
+        assert client.copy(middleware=None).middleware == ()
+        assert client.with_middleware(second).middleware == (first, second)
+        assert client.middleware == (first,)
+
+    def test_rejects_middleware_for_the_other_client(self, async_client: AsyncAnthropic) -> None:
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request)
+
+        with pytest.raises(TypeError):
+            async_client.with_options(middleware=[middleware])
 
     async def test_get_platform(self) -> None:
         platform = await asyncify(get_platform)()

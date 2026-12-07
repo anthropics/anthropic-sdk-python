@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import os
+import sys
 import json
 import errno
+import shutil
+import subprocess
 from typing import Any
 from pathlib import Path
+from collections.abc import Callable
 
 import anyio
 import pytest
@@ -14,7 +19,7 @@ from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.environments import EnvironmentWorker
 from anthropic.lib.tools._memories import MARKER_PATH
 from anthropic.lib.tools._file_store import FileStore
-from anthropic.lib.tools.agent_toolset import AgentToolContext
+from anthropic.lib.tools.agent_toolset import BashResult, BashSession, AgentToolContext
 
 from ._fake_anthropic import created, deleted, updated
 from .._fake_sessions_api import CHILD, Call, Step, requiring_action
@@ -29,6 +34,11 @@ REMOVED_LAST: Step = (45, "remove_memory_file", "note.md")
 NOT_SAVED = "not saved to memory, so the change was not made"
 NOT_CONFIRMED = "the memory store did not confirm the change, so read the file again before you retry"
 NO_ANSWER = f"{NOT_CONFIRMED}: no answer within 30 seconds"
+NOT_YET = "not uploaded yet, and the upload will be tried again"
+CHANGED_BY_ANOTHER_SESSION = (
+    "another session changed this memory, so the next sync replaces this file with that version. "
+    "Then read the file and make your change again"
+)
 NEEDS_PYDANTIC_V2 = pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
 WITH_TOKEN = IDS | {"work_secret": secret_of("token_0")}
 
@@ -55,6 +65,14 @@ def accepting_8_bytes(api: FakeApi) -> list[Step]:
     return []
 
 
+def written_by_another_session(name: str) -> Callable[[FakeApi], list[Step]]:
+    def write(api: FakeApi) -> list[Step]:
+        api.memory.write(name, "theirs")
+        return []
+
+    return write
+
+
 def texts_sent(trace: Trace) -> list[list[str]]:
     events = [json.loads(request.http.content)["events"][0] for request in trace.of("send")]
     return [[block["text"] for block in event["content"]] for event in events]
@@ -70,6 +88,30 @@ def writing(path: Path, content: str, id: str = "a") -> Call:
 
 def reading(path: Path) -> Call:
     return Call("read", "read", extra={"input": {"file_path": str(path)}})
+
+
+def running(command: str, id: str = "a") -> Call:
+    return Call(id, "bash", extra={"input": {"command": command}})
+
+
+def note_about(*lines: str) -> str:
+    return (
+        "[These memory files are not saved, so each one is the only copy of its current content, including anything "
+        "you merged into it from files you deleted. That content is lost if the session ends first. Each line says why. "
+        "Fix what you can, for example by splitting a file that is too large. "
+        "A file is listed again only if it or its reason changes.\n" + "\n".join(lines) + "]"
+    )
+
+
+@pytest.fixture
+def in_notes(notes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs commands in `notes` while the virtual clock stands still."""
+
+    async def execute(_shell: BashSession, cmd: str, **_: object) -> BashResult:
+        done = subprocess.run(["bash", "-c", cmd], cwd=notes, capture_output=True, text=True)
+        return BashResult(done.stdout, done.returncode)
+
+    monkeypatch.setattr(BashSession, "exec", execute)
 
 
 @pytest.mark.parametrize("access, read_only", [("read_write", False), ("read_only", True)])
@@ -126,6 +168,229 @@ def test_write_is_saved_before_its_result_and_without_a_listing(notes: Path, nam
     assert kinds == ["memory_write", "send"]
     assert trace.api.memory.files[name] == "v2"
     assert texts_sent(trace) == [[f"wrote 2 bytes to {notes / name}"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_file_that_bash_changed_is_saved_before_the_result_and_without_a_listing(notes: Path, name: str) -> None:
+    calls = requiring_action(running(f"printf v2 >{name}; printf done"), at=2)
+
+    trace = run([attached(notes), *calls], until=5, tools=None, workdir=notes.parent)
+
+    kinds = [request.kind for request in trace.of("memory_read", "memory_write", "send") if 1 < request.at < 5]
+    assert kinds == ["memory_write", "send"]
+    assert trace.api.memory.files[name] == "v2"
+    assert texts_sent(trace) == [["done"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_results_name_a_refused_file_once_for_each_content(notes: Path) -> None:
+    commands = [
+        "printf 123456789 >note.md; exit 1",
+        "printf same",
+        "printf 0 >>note.md; printf longer",
+        "printf 12345678 >note.md; printf fixed",
+    ]
+    calls = requiring_action(*(running(command, id=str(n)) for n, command in enumerate(commands)), at=2)
+
+    trace = run([attached(notes), (0, accepting_8_bytes), *calls], until=5, tools=None, workdir=notes.parent)
+
+    note = note_about(f"{notes / 'note.md'}: refused")
+    assert texts_sent(trace) == [[f"(no output)\n{note}"], ["same"], [f"longer\n{note}"], ["fixed"]]
+    assert errors_sent(trace) == [True, False, False, False]
+    assert len(trace.times("memory_write")) == 3
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_result_names_a_file_again_when_a_sync_finds_the_reason(notes: Path) -> None:
+    steps = [
+        (0, accepting_8_bytes),
+        (1, "fail", "a", "memory_write", 503, 2),
+        *requiring_action(running("printf 123456789 >note.md"), at=20),
+        (22, "process_input"),
+        (22, "emit_calls", running("true", "b")),
+        (22, "require_action"),
+    ]
+
+    trace = run([attached(notes), *steps], until=25, tools=None, workdir=notes.parent, client_options=NO_CLIENT_RETRIES)
+
+    assert texts_sent(trace) == [
+        [f"(no output)\n{note_about(f'{notes}/note.md: {why}')}"] for why in (NOT_YET, "refused")
+    ]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_file_that_is_not_saved_is_named_again_after_a_call_that_is_interrupted_during_the_upload(
+    notes: Path, exit_code: int
+) -> None:
+    calls = requiring_action(running(f"echo >note.md; printf done; exit {exit_code}"), at=2)
+    steps = [(1, "fail", "a", "memory_write", "hang", 99), *calls, (4, "interrupt")]
+    next_call = requiring_action(running("true", "b"), at=8)
+
+    trace = run([attached(notes), *steps, *next_call], until=20, tools=None, workdir=notes.parent)
+
+    note = note_about(f"{notes}/note.md: {NOT_YET}")
+    stopped = "tool 'bash' was stopped, and may have already done some or all of its work"
+    assert texts_sent(trace) == [[stopped if exit_code else f"done\n{note}"], [f"(no output)\n{note}"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize(
+    "access, steps, command, line",
+    [
+        param("read_write", [], r"printf '\xff' >new.md", "new.md: the file is not valid utf-8", id="binary"),
+        param("read_write", [], r"echo >'a\b'", r"a\b: a path with a backslash cannot sync", id="backslash"),
+        param("read_only", [], "echo >new.md", "new.md: the memory store is read-only", id="read_only"),
+        param(
+            "read_write",
+            [],
+            f"rm {MARKER_PATH}; echo >new.md",
+            f"new.md: the folder cannot sync without its original {MARKER_PATH} file",
+            id="no_marker",
+        ),
+        param("read_write", [(1, "fail", "a", "memory_write", 403, 2)], "echo >new.md", "new.md: injected", id="403"),
+        param(
+            "read_write",
+            [(1, "fail", "a", "memory_write", "html_413", 2)],
+            "echo >new.md",
+            "new.md: status 413",
+            id="413_from_a_proxy",
+        ),
+        param("read_write", [(1, "fail", "a", "memory_write", 429, 2)], "echo >new.md", f"new.md: {NOT_YET}", id="429"),
+        param("read_write", [(1, "fail", "a", "memory_write", 503, 2)], "echo >new.md", f"new.md: {NOT_YET}", id="503"),
+    ],
+)
+def test_bash_result_says_why_a_file_is_not_saved(
+    notes: Path, access: str, steps: list[Step], command: str, line: str
+) -> None:
+    calls = requiring_action(running(command), at=2)
+
+    trace = run(
+        [attached(notes, access), *steps, *calls],
+        until=5,
+        tools=None,
+        workdir=notes.parent,
+        client_options=NO_CLIENT_RETRIES,
+    )
+
+    assert texts_sent(trace) == [[f"(no output)\n{note_about(f'{notes}/{line}')}"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_bash_upload_does_not_overwrite_another_session(notes: Path, name: str) -> None:
+    steps = [(1, written_by_another_session(name)), *requiring_action(running(f"echo mine >{name}"), at=2)]
+
+    trace = run([attached(notes), *steps], until=5, tools=None, workdir=notes.parent)
+
+    assert trace.api.memory.files[name] == "theirs"
+    assert texts_sent(trace) == [[f"(no output)\n{note_about(f'{notes / name}: {CHANGED_BY_ANOTHER_SESSION}')}"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_result_names_ten_files_at_a_time_by_their_mount_path(tmp_path: Path, notes: Path) -> None:
+    (tmp_path / "link").symlink_to(tmp_path)
+    mount = tmp_path / "link" / notes.name
+    calls = requiring_action(running("for n in {10..21}; do printf 123456789 >$n; done"), running("true", "b"), at=2)
+
+    trace = run([attached(mount), (0, accepting_8_bytes), *calls], until=5, tools=None, workdir=notes.parent)
+
+    named = [f"{mount}/{n}: refused" for n in range(10, 22)]
+    notes_sent = [
+        note_about(*named[:10], "and 2 more files, which the next bash results list"),
+        note_about(*named[10:]),
+    ]
+    assert texts_sent(trace) == [[f"(no output)\n{note}"] for note in notes_sent]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_result_waits_five_seconds_for_an_upload_once(notes: Path) -> None:
+    calls = requiring_action(running("touch {10..21}"), running("true", "b"), at=2)
+    steps = [(1, "fail", "a", "memory_write", "hang", 99), *calls]
+
+    trace = run([attached(notes), *steps], until=10, tools=None, workdir=notes.parent)
+
+    assert trace.times("send") == about([7, 7])
+    named = [f"{notes}/{n}: {NOT_YET}" for n in range(10, 22)]
+    later = "and 2 more files, which the next bash results list"
+    assert texts_sent(trace) == [[f"(no output)\n{note_about(*lines)}"] for lines in ([*named[:10], later], named[10:])]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize("first", ["true", "printf 123456789 >note.md"])
+def test_bash_call_that_has_nothing_to_upload_does_not_wait_for_a_sync(notes: Path, first: str) -> None:
+    calls = requiring_action(running(first), running("true", id="b"), at=20)
+    steps = [(0, accepting_8_bytes), (19, "fail", "a", "memory_read", "hang"), *calls]
+
+    trace = run([attached(notes), *steps], until=25, tools=None, workdir=notes.parent)
+
+    assert trace.times("send") == about([20, 20])
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_result_says_that_the_folder_cannot_be_read(notes: Path) -> None:
+    calls = requiring_action(running("cd ..; rm -r notes; touch notes"), at=2)
+
+    trace = run([attached(notes), *calls], until=5, tools=None, workdir=notes.parent)
+
+    assert texts_sent(trace) == [
+        [f"(no output)\n{note_about(f'{notes}: the folder or a file in it cannot be read, so it cannot sync')}"]
+    ]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_upload_waits_for_a_sync(notes: Path) -> None:
+    calls = requiring_action(running("true"), running("echo >note.md", id="b"), at=20)
+    steps = [(19, "fail", "a", "memory_read", "hang"), *calls]
+
+    trace = run([attached(notes), *steps], until=30, tools=None, workdir=notes.parent)
+
+    assert trace.times("send") == about([20, 25])
+    assert trace.times("memory_write") == about([30])
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+@pytest.mark.parametrize("name", ["note.md", "new.md"])
+def test_bash_result_does_not_name_a_file_that_was_saved_without_a_response(notes: Path, name: str) -> None:
+    steps = [(1, "fail", "a", "memory_write", "reset", 1, True), *requiring_action(running(f"echo >{name}"), at=2)]
+
+    trace = run([attached(notes), *steps], until=5, tools=None, workdir=notes.parent, client_options=NO_CLIENT_RETRIES)
+
+    assert texts_sent(trace) == [["(no output)"]]
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("in_notes")
+def test_bash_change_is_saved_when_it_is_made_again_after_a_conflict(notes: Path) -> None:
+    calls = [
+        *requiring_action(running("printf mine >note.md"), at=2),
+        (4, "process_input"),
+        (4, "emit_calls", running("printf mine >note.md", "b")),
+        (4, "require_action"),
+    ]
+
+    trace = run(
+        [attached(notes), (1, written_by_another_session("note.md")), *calls],
+        until=25,
+        tools=None,
+        workdir=notes.parent,
+    )
+
+    assert texts_sent(trace)[1] == ["(no output)"]
+    assert trace.api.memory.files == {"note.md": "mine"}
 
 
 @NEEDS_PYDANTIC_V2
@@ -379,12 +644,94 @@ def test_edit_fails_when_a_sync_replaces_the_file_while_it_waits(notes: Path) ->
 
 
 @NEEDS_PYDANTIC_V2
-@pytest.mark.parametrize("name", [MARKER_PATH, "a\\b.md"])
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper(), f"{MARKER_PATH}\u200c", "a\\b.md"])
 def test_write_to_a_path_that_cannot_sync_fails(notes: Path, name: str) -> None:
     trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"))], until=5, tools=None)
 
     assert errors_sent(trace) == [True]
     assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize(
+    "name, files",
+    [
+        ("NOTE.md", {"note.md": "v2", "dir/a.md": "v1"}),
+        ("note.md\u200c", {"note.md": "v2", "dir/a.md": "v1"}),
+        ("DIR/A.md", {"note.md": "v1", "dir/a.md": "v2"}),
+        ("DIR/b.md", {"note.md": "v1", "dir/a.md": "v1", "dir/b.md": "v2"}),
+    ],
+)
+def test_write_uses_the_name_that_the_folder_lists(notes: Path, name: str, files: dict[str, str]) -> None:
+    store: Step = (0, "attach_memory", {"note.md": "v1", "dir/a.md": "v1"}, notes)
+
+    trace = run([store, *requiring_action(writing(notes / name, "v2"), at=2)], until=5, tools=None)
+
+    assert errors_sent(trace) == [False]
+    assert trace.api.memory.files == files
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.parametrize("access", ["read_write", "read_only"])
+@pytest.mark.parametrize(
+    "folder, removed", [("NOTES", False), ("notes\u200c", False), ("NOTES", True), ("notes\u200c", True)]
+)
+def test_write_to_another_spelling_of_a_memory_folder_fails(
+    notes: Path, tmp_path: Path, access: str, folder: str, removed: bool
+) -> None:
+    def remove(_api: FakeApi) -> list[Step]:
+        shutil.rmtree(notes)
+        return []
+
+    removal: list[Step] = [(1, remove)] * removed
+    calls = requiring_action(writing(tmp_path / folder / "note.md", "v2"), at=2)
+
+    trace = run([attached(notes, access), *removal, *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [True]
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+@pytest.mark.skipif(sys.platform == "darwin", reason="the disk may not tell the two folders apart")
+@pytest.mark.parametrize("exists", [True, False])
+def test_write_to_a_folder_that_differs_from_a_memory_folder_only_in_case_succeeds(
+    notes: Path, tmp_path: Path, exists: bool
+) -> None:
+    if exists:
+        (tmp_path / "NOTES").mkdir()
+    calls = requiring_action(writing(tmp_path / "NOTES" / "note.md", "v2"), at=2)
+
+    trace = run([attached(notes), *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [False]
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_fails_when_a_memory_folder_cannot_be_looked_up(
+    notes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lstat, folder = os.lstat, str(notes.resolve())
+
+    def denied(path: Any, **options: Any) -> os.stat_result:
+        if str(path) == folder:
+            raise PermissionError(errno.EACCES, "denied")
+        return lstat(path, **options)
+
+    def deny(_api: FakeApi) -> list[Step]:
+        monkeypatch.setattr(os, "lstat", denied)
+        return []
+
+    calls = requiring_action(writing(tmp_path / "scratch.txt", "v2"), at=2)
+
+    trace = run([attached(notes), (1, deny), *calls], until=5, tools=None, workdir=tmp_path)
+
+    assert errors_sent(trace) == [True]
+    assert not (tmp_path / "scratch.txt").exists()
 
 
 @NEEDS_PYDANTIC_V2
@@ -428,6 +775,15 @@ def test_reconnect_to_a_running_session_uploads_nothing(notes: Path) -> None:
     trace = run([attached(notes), (0, "start_turn"), edit(5), (10, "close_stream")], until=20)
 
     assert trace.times("memory_write") == about([20])
+
+
+def test_conflict_at_an_idle_does_not_bring_the_next_sync_forward(notes: Path) -> None:
+    call: list[Step] = [(6, "start_turn"), (6, "emit_calls", Call("a"))]
+    steps = [(1, written_by_another_session("note.md")), edit(2), *short_turn(3), *call]
+
+    trace = run([attached(notes), *steps], until=10)
+
+    assert [time for time in trace.times("memory_read") if 1 < time < 10] == about([3])
 
 
 def test_upload_after_an_idle_does_not_delay_a_result(notes: Path) -> None:
