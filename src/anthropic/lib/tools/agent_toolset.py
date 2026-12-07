@@ -302,6 +302,10 @@ class AgentToolContext:
     _write_memory_file: Callable[[Path, str, str | None], Awaitable[bool]] | None = field(
         default=None, init=False, repr=False, compare=False
     )
+    # Set by the environment worker. It returns a note that lists the memory files that are still not saved.
+    _save_memory_files: Callable[[], Awaitable[str | None]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     # Whoever started a shell keeps it alive and closes it.
     _shells: WeakSet[BashSession] = field(default_factory=lambda: WeakSet(), init=False, repr=False, compare=False)
     # Skill directories downloaded by `setup_skills`; removed again on
@@ -922,6 +926,8 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
                 if shell.session.closed:
                     out = f"{out or '(no output)'}\n{_BASH_SHELL_GONE}"
 
+            if ctx._save_memory_files is not None and (note := await ctx._save_memory_files()):
+                out = f"{out or '(no output)'}\n{note}"
             if code != 0:
                 # The API refuses an error result with no content.
                 raise ToolError(out or "(no output)")
