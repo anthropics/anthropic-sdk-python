@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import gc
 import os
 import json
 import base64
 import pathlib
+import weakref
 import threading
 from typing import Any, Set, TypeVar, Iterator, cast
 
 import httpx2
 import pytest
 from respx import MockRouter
+from opentelemetry.sdk.trace import TracerProvider
 
 from anthropic import Stream, Anthropic, AsyncStream, AsyncAnthropic
 from anthropic._utils import assert_signatures_in_sync
@@ -201,6 +204,14 @@ def assert_server_tool_use_response(events: list[ParsedMessageStreamEvent[None]]
     assert input_json_events[-1].snapshot == {"query": "anthropic claude release notes"}
 
 
+def assert_citations_response(events: list[ParsedMessageStreamEvent[None]]) -> None:
+    snapshots = [event.snapshot for event in events if event.type == "citation"]
+    assert [[citation.cited_text for citation in snapshot] for snapshot in snapshots] == [
+        ["The sky is blue. "],
+        ["The sky is blue. ", "Grass is green. "],
+    ]
+
+
 def get_tool_use_response_without_caller() -> Iterator[bytes]:
     return (line.replace(b'"caller":{"type":"direct"},', b"") for line in get_response("tool_use_response.txt"))
 
@@ -251,6 +262,15 @@ def assert_message_delta_omitted_usage_response(message: Message) -> None:
     assert message.usage.cache_creation is not None
     assert message.usage.cache_creation.ephemeral_5m_input_tokens == 10
     assert message.container is None
+
+
+@pytest.fixture
+def gc_disabled() -> Iterator[None]:
+    was_enabled = gc.isenabled()
+    gc.disable()
+    yield
+    if was_enabled:
+        gc.enable()
 
 
 class TestSyncMessages:
@@ -369,6 +389,19 @@ class TestSyncMessages:
             model="claude-sonnet-5-5",
         ) as stream:
             assert_server_tool_use_response([event for event in stream], stream.get_final_message())
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("citations_response.txt"))
+        )
+
+        with sync_client.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event for event in stream])
 
     @pytest.mark.respx(base_url=base_url)
     def test_tool_use_invalid_json(self, respx_mock: MockRouter) -> None:
@@ -508,6 +541,45 @@ class TestSyncMessages:
 
         request_body = json.loads(route.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.respx(base_url=base_url)
+    def test_text_stream(self, beta: bool, client: Anthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
+        )
+
+        with (client.beta.messages if beta else client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert stream.text_stream is stream.text_stream
+            assert list(stream.text_stream) == ["Hello", " there", "!"]
+
+    @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.respx(base_url=base_url)
+    def test_finished_stream_is_freed_without_a_gc_run(
+        self, beta: bool, spans: bool, client: Anthropic, respx_mock: MockRouter
+    ) -> None:
+        if spans:
+            client = client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
+        )
+
+        with (client.beta.messages if beta else client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            stream.until_done()
+
+        stream_ref = weakref.ref(stream)
+        del stream
+        assert stream_ref() is None
 
 
 class TestAsyncMessages:
@@ -679,6 +751,20 @@ class TestAsyncMessages:
 
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
+    async def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("citations_response.txt")))
+        )
+
+        async with async_client.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event async for event in stream])
+
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
     async def test_tool_use_invalid_json(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=to_async_iter(get_response("tool_use_invalid_json_response.txt")))
@@ -789,6 +875,47 @@ class TestAsyncMessages:
 
         request_body = json.loads(route.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_text_stream(self, beta: bool, async_client: AsyncAnthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
+        )
+
+        async with (async_client.beta.messages if beta else async_client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert stream.text_stream is stream.text_stream
+            assert [text async for text in stream.text_stream] == ["Hello", " there", "!"]
+
+    @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_finished_stream_is_freed_without_a_gc_run(
+        self, beta: bool, spans: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
+    ) -> None:
+        if spans:
+            async_client = async_client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
+        )
+
+        async with (async_client.beta.messages if beta else async_client.messages).stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            await stream.until_done()
+
+        stream_ref = weakref.ref(stream)
+        del stream
+        assert stream_ref() is None
 
 
 def test_message_delta_fields_are_all_accumulated() -> None:

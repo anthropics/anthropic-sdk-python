@@ -90,7 +90,7 @@ class TelemetryDestinations(SyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -185,7 +185,7 @@ class TelemetryDestinations(SyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
@@ -262,7 +262,7 @@ class TelemetryDestinations(SyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -375,7 +375,7 @@ class TelemetryDestinations(SyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -455,7 +455,7 @@ class TelemetryDestinations(SyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:
@@ -614,7 +614,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -709,7 +709,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
@@ -786,7 +786,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -899,7 +899,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -979,7 +979,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:

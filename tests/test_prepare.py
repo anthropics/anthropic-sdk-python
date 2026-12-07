@@ -69,9 +69,15 @@ class Send:
         self.request = request
         return httpx2.Response(200, json={})
 
-    async def __call__(self, body: object, *, extra_body: Mapping[str, object] | None = None) -> Any:
+    async def __call__(
+        self,
+        body: object,
+        *,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_body: Mapping[str, object] | None = None,
+    ) -> Any:
         """The JSON that `body` is sent as, or `None` when the request went out without content."""
-        options = make_request_options(extra_body=extra_body)
+        options = make_request_options(extra_headers=extra_headers, extra_body=extra_body)
         if isinstance(self._client, Anthropic):
             self._client.post("/foo", body=body, options=options, cast_to=httpx2.Response)
         else:
@@ -517,6 +523,17 @@ async def test_empty_query_params_are_left_unset(send: Send, caplog: pytest.LogC
     assert "'params': {'limit': 10}" in logged_options()
 
 
+async def test_debug_log_masks_credentials(send: Send, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="anthropic._base_client")
+
+    await send({"a": 1}, extra_headers={"X-Api-Key": "FAKE_not_a_secret", "x-other": "kept"})
+
+    assert "'X-Api-Key': 'REDACTED'" in caplog.text
+    assert "'x-other': 'kept'" in caplog.text
+    assert "FAKE_not_a_secret" not in caplog.text
+    assert send.request.headers["x-api-key"] == "FAKE_not_a_secret"
+
+
 async def test_extra_query_omit_removes_default_query(send: Send) -> None:
     default_query = {"foo": "bar", "keep": "1"}
 
@@ -730,7 +747,7 @@ async def test_deep_nesting(send: Send, client: Anthropic | AsyncAnthropic, monk
     def nested(depth: int) -> object:
         data: object = {"type": "base64", "dropped": omit, "data": SAMPLE_FILE_PATH}
         for i in range(depth):
-            data = {"k": data} if i % 2 else (data,)
+            data = cast(object, {"k": data} if i % 2 else (data,))
         return data
 
     depth = 5 * sys.getrecursionlimit()

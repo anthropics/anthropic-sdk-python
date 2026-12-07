@@ -339,7 +339,8 @@ class TestShapeBContinuation:
         respx_mock.post("/v1/messages").mock(side_effect=[sse_response(STREAM_A), sse_response(STREAM_B)])
         client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
 
-        collect(client.beta.messages.create(**PARAMS, thinking={"type": "between_tools"}, stream=True))
+        params: dict[str, Any] = {**PARAMS, "thinking": {"type": "between_tools"}}
+        collect(client.beta.messages.create(**params, stream=True))
 
         bodies = request_bodies(respx_mock)
         assert bodies[0]["thinking"] == {"type": "between_tools"}
@@ -504,6 +505,7 @@ class TestEdgeCases:
         delta = next(e for e in events if e.type == "message_delta")
         assert delta.delta.stop_reason == "refusal"
         assert delta.delta.stop_details is not None
+        assert delta.delta.stop_details.type == "refusal"
         assert delta.delta.stop_details.fallback_credit_token is not None
         assert delta.delta.stop_details.recommended_model is None
         assert [(i.type, i.model) for i in (delta.usage.iterations or [])] == [  # type: ignore[union-attr]
@@ -531,6 +533,7 @@ class TestEdgeCases:
         # a capacity failure (429/529) stamps the failed model as the recommendation
         delta = next(e for e in events if e.type == "message_delta")
         assert delta.delta.stop_details is not None
+        assert delta.delta.stop_details.type == "refusal"
         assert delta.delta.stop_details.recommended_model == FALLBACK_MODEL
 
     @pytest.mark.respx(base_url=base_url)
@@ -547,7 +550,7 @@ class TestEdgeCases:
         errors = error_logs(caplog)
         assert len(errors) == 1
         # the raised error reaches the log as the SDK's connection error
-        assert "Connection error." in errors[0]
+        assert "failed: connection reset" in errors[0]
         assert FALLBACK_MODEL in errors[0]
 
         # The stream still closes cleanly: A's refusal is replayed and
@@ -875,6 +878,7 @@ class TestFallbackChain:
         assert delta.delta.stop_reason == "refusal"
         # The fresh token reaches the client for a manual retry.
         assert delta.delta.stop_details is not None
+        assert delta.delta.stop_details.type == "refusal"
         assert delta.delta.stop_details.fallback_credit_token == "tok_b"
         assert [(i.type, i.model) for i in (delta.usage.iterations or [])] == [  # type: ignore[union-attr]
             ("message", "claude-fable-5"),
@@ -952,7 +956,7 @@ class TestFallbackChain:
 
         errors = error_logs(caplog)
         assert len(errors) == 1
-        assert "Connection error." in errors[0]
+        assert "failed: connection reset" in errors[0]
         assert FALLBACK_MODEL in errors[0]
         assert len(respx_mock.calls) == 3
 
@@ -1614,6 +1618,31 @@ class TestToolUseRefusals:
         body_b = request_bodies(respx_mock)[1]
         assert body_b["fallback_credit_token"] == redeemed_token("tok_abc")
         assert body_b["messages"] == PARAMS["messages"]
+
+
+class TestCompactionRefusals:
+    @pytest.mark.parametrize("values", [{"content": "SUMMARY", "encrypted_content": "ENC"}, {"content": "SUMMARY"}])
+    @pytest.mark.respx(base_url=base_url)
+    def test_a_streamed_compaction_block_is_replayed_with_its_delta_values(
+        self, respx_mock: MockRouter, values: dict[str, str]
+    ) -> None:
+        placeholder = {"type": "compaction", "content": None}
+        stream_a = "".join(
+            [
+                message_start(),
+                ev({"type": "content_block_start", "index": 0, "content_block": placeholder}),
+                ev({"type": "content_block_delta", "index": 0, "delta": {"type": "compaction_delta", **values}}),
+                ev({"type": "content_block_stop", "index": 0}),
+                refusal_delta(),
+                ev({"type": "message_stop"}),
+            ]
+        )
+        respx_mock.post("/v1/messages").mock(side_effect=[sse_response(stream_a), sse_response(STREAM_B)])
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
+
+        collect(create_stream(client))
+
+        assert request_bodies(respx_mock)[1]["messages"][1]["content"] == [{**placeholder, **values}]
 
 
 # --- rate-limited fast hops ---------------------------------------------------

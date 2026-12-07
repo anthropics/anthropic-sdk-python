@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import httpx2
 
 from ..._utils import lru_cache
+from ..._exceptions import APIConnectionError
 
 if TYPE_CHECKING:
     import boto3
@@ -45,6 +47,7 @@ def get_auth_headers(
 ) -> dict[str, str]:
     from botocore.auth import SigV4Auth
     from botocore.awsrequest import AWSRequest
+    from botocore.exceptions import BotoCoreError, ConnectionError as BotoConnectionError, HTTPClientError
 
     session = _get_session(
         profile=profile,
@@ -60,12 +63,27 @@ def get_auth_headers(
     new_headers = {k: v for k, v in dict(headers).items() if k.lower() != "connection"}
 
     request = AWSRequest(method=method.upper(), url=url, headers=new_headers, data=data)
-    credentials = session.get_credentials()
-    if not credentials:
-        raise RuntimeError("Could not resolve AWS credentials from session")
+    handled = sys.exc_info()[1]
+    try:
+        credentials = session.get_credentials()
+        if not credentials:
+            raise RuntimeError("Could not resolve AWS credentials from session")
 
-    signer = SigV4Auth(credentials, service_name, session.region_name)
-    signer.add_auth(request)
+        signer = SigV4Auth(credentials, service_name, session.region_name)
+        signer.add_auth(request)
+    except BotoCoreError as err:
+        # `botocore` wraps the error of a credentials endpoint without `from`, so only `__context__` leads to it.
+        # It also leads to `handled`, which has nothing to do with this call.
+        current: BaseException | None = err
+        while current is not None and current is not handled:
+            if isinstance(current, (BotoConnectionError, HTTPClientError)):
+                # The text of `err` can quote the URL of the credentials endpoint.
+                raise APIConnectionError(
+                    message="Could not get AWS credentials", request=httpx2.Request(method, url)
+                ) from err
+            current = current.__cause__ or current.__context__
+
+        raise
 
     prepped = request.prepare()
 

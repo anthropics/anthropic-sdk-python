@@ -61,6 +61,7 @@ from ._utils import (
     lru_cache,
     is_mapping,
     parse_date,
+    is_list_type,
     coerce_boolean,
     parse_datetime,
     strip_not_given,
@@ -290,6 +291,11 @@ class BaseModel(pydantic.BaseModel):
         # mypy complains about an invalid self arg
         return f"{self.__repr_name__()}({self.__repr_str__(', ')})"  # type: ignore[misc]
 
+    @override
+    def __repr_args__(self) -> list[tuple[str | None, Any]]:
+        sensitive = sensitive_fields(type(self))
+        return [(name, REDACTED if name in sensitive else value) for name, value in super().__repr_args__()]
+
     # Override the 'construct' method in a way that supports recursive parsing without validation.
     # Based on https://github.com/samuelcolvin/pydantic/issues/1168#issuecomment-817742836.
     @classmethod
@@ -325,10 +331,11 @@ class BaseModel(pydantic.BaseModel):
                 fields_values[name] = field_get_default(field)
 
         extra_field_type = _get_extra_fields_type(__cls)
+        aliases = {field.alias for field in model_fields.values()}
 
         _extra = {}
         for key, value in values.items():
-            if key not in model_fields:
+            if key not in model_fields and key not in aliases:
                 parsed = construct_type(value=value, type_=extra_field_type) if extra_field_type is not None else value
 
                 if PYDANTIC_V1:
@@ -498,6 +505,38 @@ class BaseModel(pydantic.BaseModel):
             )
 
 
+class Sensitive:
+    """Annotated metadata for a field that holds a secret, e.g.
+
+    ```py
+    class Webhook(BaseModel):
+        signing_secret: Annotated[str, Sensitive()]
+    ```
+
+    Printing a `Webhook` shows `signing_secret=REDACTED`, and `webhook.signing_secret` still returns the value.
+    """
+
+
+class Redacted:
+    @override
+    def __repr__(self) -> str:
+        return "REDACTED"
+
+
+REDACTED = Redacted()
+
+
+@lru_cache(maxsize=8096)
+def sensitive_fields(model: type[pydantic.BaseModel]) -> set[str]:
+    sensitive: set[str] = set()
+    for name, field in get_model_fields(model).items():
+        # pydantic v1 keeps the metadata only in the whole annotation
+        metadata = get_args(cast(type, field.annotation))[1:] if PYDANTIC_V1 else field.metadata
+        if any(isinstance(item, Sensitive) for item in metadata):
+            sensitive.add(name)
+    return sensitive
+
+
 class _EagerIterable(list[_T], Generic[_T]):
     """
     Accepts any Iterable[T] input (including generators), consumes it
@@ -585,7 +624,6 @@ def _construct_field(value: object, field: FieldInfo, key: str) -> object:
 
 def _get_extra_fields_type(cls: type[pydantic.BaseModel]) -> type | None:
     if PYDANTIC_V1:
-        # TODO
         return None
 
     schema = _get_own_core_schema(cls)
@@ -734,6 +772,9 @@ def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]
                 if variant_type:
                     return construct_type(type_=variant_type, value=value)
 
+        if is_list(value) and any(is_list_type(variant) for variant in args):
+            args = tuple(variant for variant in args if not is_basemodel_type(variant))
+
         # if the data is not valid, use the first variant that doesn't fail while deserializing
         for variant in args:
             try:
@@ -759,9 +800,6 @@ def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]
             return [cast(Any, type_).construct(**entry) if is_mapping(entry) else entry for entry in value]
 
         if is_mapping(value):
-            if issubclass(type_, BaseModel):
-                return type_.construct(**value)  # type: ignore[arg-type]
-
             return cast(Any, type_).construct(**value)
 
     if origin == list:
@@ -1002,11 +1040,6 @@ class DiscriminatorDetails:
 
 
 def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any, ...]) -> DiscriminatorDetails | None:
-    key = _discriminator_cache_key(union)
-    cached = DISCRIMINATOR_CACHE.get(key)
-    if cached is not None:
-        return cached
-
     discriminator_field_name: str | None = None
 
     for annotation in meta_annotations:
@@ -1017,6 +1050,11 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
     if not discriminator_field_name:
         return None
 
+    key = _discriminator_cache_key(union)
+    cached = DISCRIMINATOR_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     mapping: dict[str, type] = {}
     discriminator_alias: str | None = None
 
@@ -1024,7 +1062,7 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
         variant = strip_annotated_type(variant)
         if is_basemodel_type(variant):
             if PYDANTIC_V1:
-                field_info = cast("dict[str, FieldInfo]", variant.__fields__).get(discriminator_field_name)  # pyright: ignore[reportDeprecated, reportUnnecessaryCast]
+                field_info = get_model_fields(get_origin(variant) or variant).get(discriminator_field_name)
                 if not field_info:
                     continue
 
@@ -1129,7 +1167,7 @@ else:
 if not PYDANTIC_V1:
     from pydantic import TypeAdapter as _TypeAdapter, computed_field as computed_field
 
-    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=None)(_TypeAdapter))
+    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=512)(_TypeAdapter))
 
     if TYPE_CHECKING:
         from pydantic import TypeAdapter
@@ -1139,7 +1177,7 @@ if not PYDANTIC_V1:
     def _validate_non_model_type(*, type_: type[_T], value: object) -> _T:
         return TypeAdapter(type_).validate_python(value)
 
-elif not TYPE_CHECKING:  # TODO: condition is weird
+elif not TYPE_CHECKING:
     from pydantic.typing import display_as_type
 
     class RootModel(GenericModel, Generic[_T]):

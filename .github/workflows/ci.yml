@@ -61,8 +61,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: oldest python
+          - name: oldest python with pydantic v2
             python: '>=3.10.0'
+            pydantic: v2
+          - name: oldest python with pydantic v1
+            python: '>=3.10.0'
+            pydantic: v1
           - name: newest python
             python: '>=3.14.0'
           - name: newest python with deferred pydantic builds
@@ -83,6 +87,7 @@ jobs:
         env:
           UV_PYTHON: ${{ matrix.python }}
           DEFER_PYDANTIC_BUILD: ${{ matrix.defer_pydantic_build }}
+          TEST_PYDANTIC: ${{ matrix.pydantic }}
         run: ./scripts/test
 
   detect_breaking_changes:

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Dict, List, Union, Optional
-from datetime import datetime
+from typing import Dict, List, Optional
 from typing_extensions import Literal, TypedDict
 
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_user_profile_policy_attestation_params import BetaUserProfilePolicyAttestationParams
 from .beta_user_profile_external_user_details_params import BetaUserProfileExternalUserDetailsParams
 
 __all__ = ["UserProfileUpdateParams"]
@@ -21,14 +21,6 @@ class UserProfileUpdateParams(TypedDict, total=False):
       resells Claude access to.
     """
 
-    external_id: Optional[str]
-    """If present, replaces the stored external_id.
-
-    Omit to leave unchanged. Maximum 255 characters. Legacy field, accepted only
-    under the `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta
-    headers; without one of them, send `external_user_details.reference_id`.
-    """
-
     external_user_details: BetaUserProfileExternalUserDetailsParams
     """Details about the entity this profile represents, as the platform states them.
 
@@ -36,15 +28,6 @@ class UserProfileUpdateParams(TypedDict, total=False):
     Once set, a value cannot be cleared and `null` is rejected. Not accepted under
     the legacy `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta
     headers.
-    """
-
-    external_user_onboarded_at: Union[str, datetime]
-    """If present, replaces the stored account creation time.
-
-    Omit to leave unchanged; once set, the value cannot be cleared and `null` is
-    rejected. Must be a complete RFC 3339 timestamp no more than 1 minute in the
-    future. Legacy field, accepted only under the `user-profiles-2026-08-18` beta
-    header; without a legacy header, send `external_user_details.onboarded_at`.
     """
 
     metadata: Dict[str, str]
@@ -59,6 +42,17 @@ class UserProfileUpdateParams(TypedDict, total=False):
     """If present, replaces the stored name.
 
     Omit to leave unchanged. Maximum 255 characters.
+    """
+
+    policy_attestations: Dict[str, Optional[BetaUserProfilePolicyAttestationParams]]
+    """
+    Policy attestations to merge into the stored set, keyed by attestation key (for
+    example `efs_edc_20261119`). Each value says how the platform established the
+    attestation, and replaces the stored value whole. A key sent with `null` is
+    withdrawn. Keys not provided are left unchanged. Keys must be attestation keys
+    that Anthropic has published; any other key is rejected. Needs the
+    `platform-efs-attestation-2026-11-05` beta header, and only platforms that
+    Anthropic has approved for this can send it.
     """
 
     betas: List[AnthropicBetaParam]

@@ -1,8 +1,21 @@
 import os
 import logging
+from typing_extensions import override
+
+from ._utils import is_mapping
 
 logger: logging.Logger = logging.getLogger("anthropic")
 httpx_logger: logging.Logger = logging.getLogger("httpx2")
+
+SENSITIVE_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "api-key",
+    "x-api-key",
+    "x-amz-security-token",
+    "cookie",
+    "set-cookie",
+}
 
 
 def _basic_config() -> None:
@@ -23,3 +36,14 @@ def setup_logging() -> None:
         _basic_config()
         logger.setLevel(logging.INFO)
         httpx_logger.setLevel(logging.INFO)
+
+
+class SensitiveHeadersFilter(logging.Filter):
+    """Masks the headers that carry credentials in the logged request options."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        if is_mapping(record.args) and is_mapping(headers := record.args.get("headers")):
+            masked = {name: "REDACTED" for name in headers if name.lower() in SENSITIVE_HEADERS}
+            record.args = {**record.args, "headers": {**headers, **masked}}
+        return True

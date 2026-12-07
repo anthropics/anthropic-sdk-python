@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List
-from itertools import chain
 
 import httpx2
 
@@ -60,7 +59,11 @@ class ActionURLs(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfileActionURL:
         """
-        Create Action URL
+        Create a link that sends the profile's end customer to the Verification Portal.
+
+        See
+        [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
+        for when to create the link and what the end customer sees.
 
         Args:
           user_profile_id: The ID of the user profile the action is for (`uprof_...`).
@@ -89,15 +92,12 @@ class ActionURLs(SyncAPIResource):
         extra_headers = {
             **strip_not_given(
                 {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["user-profiles-2026-08-18"]))
-                    if is_given(betas)
-                    else not_given,
+                    "anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given,
                     "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "user-profiles-2026-08-18", **(extra_headers or {})}
         return self._post(
             path_template("/v1/user_profiles/{user_profile_id}/action_urls", user_profile_id=user_profile_id),
             body={"action": action},
@@ -150,7 +150,11 @@ class AsyncActionURLs(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaUserProfileActionURL:
         """
-        Create Action URL
+        Create a link that sends the profile's end customer to the Verification Portal.
+
+        See
+        [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
+        for when to create the link and what the end customer sees.
 
         Args:
           user_profile_id: The ID of the user profile the action is for (`uprof_...`).
@@ -179,15 +183,12 @@ class AsyncActionURLs(AsyncAPIResource):
         extra_headers = {
             **strip_not_given(
                 {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["user-profiles-2026-08-18"]))
-                    if is_given(betas)
-                    else not_given,
+                    "anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given,
                     "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "user-profiles-2026-08-18", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/user_profiles/{user_profile_id}/action_urls", user_profile_id=user_profile_id),
             body={"action": action},

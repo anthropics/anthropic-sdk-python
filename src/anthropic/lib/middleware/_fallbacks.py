@@ -1344,6 +1344,11 @@ def _apply_delta(blocks: list[tuple[int, dict[str, Any]]], index: int, delta: di
         block["thinking"] = str(block.get("thinking") or "") + str(delta.get("thinking") or "")
     elif delta_type == "signature_delta":
         block["signature"] = delta.get("signature")
+    elif delta_type == "compaction_delta":
+        # a single delta carries the block's final values
+        for key in ("content", "encrypted_content"):
+            if key in delta:
+                block[key] = delta[key]
 
 
 def _to_prefill_blocks(response_blocks: list[dict[str, Any]]) -> list[Any]:
@@ -1423,14 +1428,14 @@ def _with_middleware_headers(request: APIRequest, betas: tuple[AnthropicBetaPara
 
 def _credit_token(message: Message | BetaMessage) -> str | None:
     """The refusal's minted credit token; only the beta surface carries one."""
-    if isinstance(message, BetaMessage) and message.stop_details is not None:
+    if isinstance(message, BetaMessage) and message.stop_details is not None and message.stop_details.type == "refusal":
         return message.stop_details.fallback_credit_token
     return None
 
 
 def _refusal_category(message: Message | BetaMessage) -> str | None:
     """The policy category that caused the refusal; only the beta surface carries one."""
-    if isinstance(message, BetaMessage) and message.stop_details is not None:
+    if isinstance(message, BetaMessage) and message.stop_details is not None and message.stop_details.type == "refusal":
         return message.stop_details.category
     return None
 

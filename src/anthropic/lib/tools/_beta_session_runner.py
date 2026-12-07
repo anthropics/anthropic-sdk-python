@@ -1,38 +1,45 @@
-"""The sessions-side tool runner — the managed-agents counterpart to
+"""The sessions-side tool runner, the managed-agents counterpart to
 `client.beta.messages.tool_runner`.
 
-`SessionToolRunner` attaches to a managed-agents session's event stream,
-reconciles against the events-list endpoint, dispatches every `agent.tool_use`
-*and* `agent.custom_tool_use` event against a local tool registry, posts the
-matching result event back (`user.tool_result` / `user.custom_tool_result`),
-and yields one `DispatchedToolCall` per completed call. A call the
-server gated behind user confirmation (`evaluated_permission` `ask`, e.g.
-an `always_ask` tool) is held until its `user.tool_confirmation` event
-arrives — executed on `allow`, never executed on `deny`. It also stops
-itself once the session has been idle (any `stop_reason` but `requires_action`)
-for `max_idle` seconds. It does **not** touch the work-item lease — wrap it in
-`anthropic.lib.environments.EnvironmentWorker` if you need heartbeating /
-force-stop.
+`SessionToolRunner` attaches to a managed-agents session, runs the tool calls
+that the session is waiting on against a local tool registry, posts each result
+back, and yields one `DispatchedToolCall` per call. It does **not** touch the
+work-item lease. Wrap it in `anthropic.lib.environments.EnvironmentWorker` if
+you need heartbeating / force-stop.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import time
 import logging
+import functools
 import itertools
 import contextlib
 from typing import TYPE_CHECKING, Union, Literal, cast
 from dataclasses import dataclass
-from collections.abc import Callable, Sequence, AsyncIterator
+from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, AsyncIterator
 
 import anyio
+from anyio.abc import TaskGroup
+from anyio.lowlevel import checkpoint
+from anyio.streams.memory import MemoryObjectSendStream
 
-from .._retry import TRANSIENT_ERRORS, jitter, backoff, is_fatal_status_error
+from .._retry import TRANSIENT_ERRORS, jitter, backoff, rejecting_non_json, is_fatal_status_error
 from ..._types import Headers, OpenTelemetryOptions
+from ..._models import BaseModel
 from .._tracing import tool_use_span
-from ._tool_dispatch import tool_registry, run_runnable_tool, tool_error_content, tool_result_content
+from ..._streaming import AsyncStream
+from ..._exceptions import APIStatusError
+from ._tool_dispatch import (
+    _SYNC_RUNNABLES,
+    SessionThread,
+    tool_registry,
+    run_runnable_tool,
+    tool_error_content,
+    tool_result_content,
+    current_session_thread,
+)
 from .._scoped_client import copy_scoped_client, _copy_client_with_bearer_auth
 from ._beta_functions import (
     ToolError,
@@ -44,19 +51,18 @@ from ._beta_functions import (
 from .._stainless_helpers import helper_header
 from ...types.beta.sessions import (
     BetaManagedAgentsSessionEvent,
+    BetaManagedAgentsSessionEventType,
     BetaManagedAgentsAgentToolUseEvent,
     BetaManagedAgentsStreamSessionEvents,
+    BetaManagedAgentsSessionStatusIdleEvent,
     BetaManagedAgentsAgentCustomToolUseEvent,
-    BetaManagedAgentsUserToolConfirmationEvent,
+    BetaManagedAgentsUserToolResultEventParams,
+    BetaManagedAgentsSessionThreadStatusIdleEvent,
+    BetaManagedAgentsUserCustomToolResultEventParams,
+    BetaManagedAgentsSessionThreadStatusTerminatedEvent,
 )
 from ...types.beta.beta_tool_result_block_param import Content as BetaContent
-from ...types.beta.sessions.beta_managed_agents_user_tool_result_event_params import (
-    Content as _SessionContent,
-    BetaManagedAgentsUserToolResultEventParams,
-)
-from ...types.beta.sessions.beta_managed_agents_user_custom_tool_result_event_params import (
-    BetaManagedAgentsUserCustomToolResultEventParams,
-)
+from ...types.beta.sessions.beta_managed_agents_user_tool_result_event_params import Content as _SessionContent
 
 if TYPE_CHECKING:
     from ..._client import AsyncAnthropic
@@ -95,15 +101,6 @@ DispatchedToolResultParams = Union[
     BetaManagedAgentsUserCustomToolResultEventParams,
 ]
 
-# A dispatch-queue item: the tool-call event paired with the confirmation
-# verdict that released it — `"allow"` for an ask-gated call the user
-# approved, `None` for a call that needed no confirmation. (Denied calls
-# never reach the queue.) Threading the verdict with the event keeps the
-# yielded `DispatchedToolCall.confirmation` tied to the verdict that actually
-# released the call rather than whatever `_confirmations` holds by the time
-# the tool finishes.
-_WorkItem = tuple[DispatchedToolUseEvent, Union[Literal["allow"], None]]
-
 # anthropic-beta gating Sessions access to self-hosted environments. The Sessions
 # resource auto-injects this header on its own requests; this constant is kept
 # for the work-item `stop` call the worker issues against the Work resource.
@@ -111,136 +108,44 @@ MANAGED_AGENTS_BETA = "managed-agents-2026-04-01"
 
 STREAM_BACKOFF_START = 0.5
 STREAM_BACKOFF_CAP = 10.0
-# Outer per-tool-call timeout. This MUST stay strictly greater than the bash
-# tool's own `agent_toolset.BASH_DEFAULT_TIMEOUT` (120s). The bash tool wraps
-# its read in its own `anyio.fail_after(BASH_DEFAULT_TIMEOUT)` and, on
-# `TimeoutError`, tears down the subprocess. If this outer deadline equalled
-# the inner one, the *outer* fail_after could win the race; anyio then raises
-# the parent scope's cancel as a plain `Cancelled` (NOT `TimeoutError`), so
-# the bash tool's `except TimeoutError` cleanup never runs and its subprocess
-# is left alive with the timed-out command still queued — the next bash call
-# then reads stale output. The 30s margin gives the inner fail_after room to
-# fire and clean up before this one. (BashSession also now closes on any
-# outer-scope cancel as a belt-and-braces backstop, but these two timeouts must
-# still never be equal.) Invariant covered by
-# tests/lib/tools/test_session_runner.py::test_tool_timeout_exceeds_bash_default.
-TOOL_TIMEOUT = 150.0
+# Longer than the timeout of the bash tool, so that bash reports its own timeout.
+TOOL_TIMEOUT = 325.0
+# Keeps a stopping worker within the time that its item's token has left.
+STOPPED_TOOL_TIMEOUT = 150.0
 # Cap, in seconds, on the exponential backoff (1s, 2s, 4s, …) between
 # tool-result send retries.
 SEND_BACKOFF_CAP = 30.0
-# How long, in seconds, a transiently failing tool-result send keeps retrying
-# when the runner is used on its own: the server's default work-item lease TTL.
-# `EnvironmentWorker` overrides it with the live TTL from each lease heartbeat
-# (through `_run_session_tools`), so a send is only abandoned once the lease
-# can no longer be ours.
+# Seconds, from its first attempt, that a failing send may delay a runner that is stopping.
 SEND_RETRY_WINDOW = 300.0
-# Grace period, in seconds, that the runner keeps running after the session goes
-# idle with any stop_reason but `requires_action` before it stops; any new event
-# in that window but one of `IDLE_NEUTRAL_EVENTS` cancels it. `max_idle=None`
-# disables it (run until the session ends).
+# For the first attempt. It doubles, because a large body needs longer on a slow link.
+REQUEST_TIMEOUT = 15.0
+REQUEST_TIMEOUT_CAP = 240.0
+# Seconds that the posting of a result may delay a consumer that stopped iterating.
+DRAIN_TIMEOUT = 30.0
 DEFAULT_MAX_IDLE = 60.0
-# Events that leave the idle countdown as it is: they are neither agent activity
-# nor an idle. The exception is a termination that follows a failed history read.
-IDLE_NEUTRAL_EVENTS = ("user.tool_confirmation", "session.thread_status_terminated")
+DEFAULT_MAX_CONCURRENT_CALLS = 1
+
+# The events that `SessionView.apply` acts on, except `session.deleted`, which is only streamed.
+HISTORY_EVENT_TYPES: list[BetaManagedAgentsSessionEventType] = [
+    "agent.tool_use",
+    "agent.custom_tool_use",
+    "agent.tool_result",
+    "user.tool_result",
+    "user.custom_tool_result",
+    "user.tool_confirmation",
+    "session.status_idle",
+    "session.status_running",
+    "session.status_rescheduled",
+    "session.status_terminated",
+    "session.thread_status_running",
+    "session.thread_status_rescheduled",
+    "session.thread_status_idle",
+    "session.thread_status_terminated",
+]
+
+REQUEST_ERRORS: tuple[type[Exception], ...] = (*TRANSIENT_ERRORS, TimeoutError)
 
 log = logging.getLogger(__name__)
-
-
-class _IdleClock:
-    """Tracks how long the session has been idle since its turn ended.
-
-    `turn_ended_at` is the monotonic timestamp of the most recent event that
-    `ends_turn` and that no newer event but one of `IDLE_NEUTRAL_EVENTS` has
-    followed; `None` whenever the session is not in that state.
-    `SessionToolRunner._idle_watchdog` stops the runner once it has been set for
-    `max_idle` seconds.
-
-    Confirmation-gated calls pause the clock while they are unresolved:
-    `hold` / `release` count them — from the moment a call is held
-    awaiting its verdict until it is denied or, when allowed, until the dispatch
-    loop has finished with it — and an `arm` landing while any are
-    outstanding is deferred rather than applied. The last `release`
-    applies a still-pending deferral so the runner can time out once nothing
-    gated remains in flight.
-
-    The clock is event-driven, not polled: every armed-state change signals the
-    `wake` event so the watchdog wakes immediately instead of waiting out
-    a poll interval. The watchdog captures `wake` *before* it reads
-    `turn_ended_at`, so a change landing between the read and the wait still
-    wakes it.
-    """
-
-    __slots__ = ("turn_ended_at", "wake", "_holds", "_arm_deferred")
-
-    def __init__(self) -> None:
-        self.turn_ended_at: float | None = None
-        self.wake = anyio.Event()
-        self._holds = 0
-        self._arm_deferred = False
-
-    def _signal(self) -> None:
-        # Wake any current waiter and arm a fresh event for the next wait.
-        self.wake.set()
-        self.wake = anyio.Event()
-
-    def note_event(self, ev: object) -> None:
-        """Arm the clock on an idle that ends the turn, disarm it on any other event that is not neutral.
-
-        `user.tool_confirmation` events are neutral: they signal neither agent
-        activity nor an idle, and their effect on the clock flows through
-        `hold` / `release` instead — disarming here would discard
-        the deferred arm the verdict is about to settle.
-        `session.thread_status_terminated` events are neutral too: a client can
-        archive a child thread after the session goes idle, and another idle need
-        not follow.
-        """
-        if getattr(ev, "type", None) in IDLE_NEUTRAL_EVENTS:
-            return
-        if ends_turn(ev):
-            self.arm()
-        else:
-            self.disarm()
-
-    def arm(self) -> None:
-        """(Re)start the idle countdown from now and wake the watchdog.
-
-        Deferred while any gated call is held or in flight — stopping then
-        would drop the held call when its verdict later arrives, or cut the
-        runner off before a released call's result can drive the next turn.
-        """
-        if self._holds:
-            self._arm_deferred = True
-            return
-        self.turn_ended_at = time.monotonic()
-        self._signal()
-
-    def disarm(self) -> None:
-        """Cancel the idle countdown; only signals on an actual transition."""
-        self._arm_deferred = False
-        if self.turn_ended_at is not None:
-            self.turn_ended_at = None
-            self._signal()
-
-    def hold(self) -> None:
-        """Pause the countdown while a gated call is held or in flight."""
-        self._holds += 1
-        if self.turn_ended_at is not None:
-            # Defensive: a hold taken while armed converts the running
-            # countdown into a deferred one.
-            self._arm_deferred = True
-            self.turn_ended_at = None
-            self._signal()
-
-    def release(self) -> None:
-        """Drop one hold; the last release applies any deferred arm.
-
-        Once nothing gated is held or in flight, a deferred countdown starts
-        now (with a fresh grace window) so the runner can still time out — any
-        newer event disarms it again as usual.
-        """
-        self._holds -= 1
-        if self._holds == 0 and self._arm_deferred:
-            self.arm()
 
 
 @dataclass(frozen=True)
@@ -258,15 +163,16 @@ class DispatchedToolCall:
     emitted. The tool input is `event.input`."""
 
     result: DispatchedToolResultParams | None
-    """The result event the runner computed and attempted to post back to the
-    session — `user.tool_result` for an `agent.tool_use` call,
-    `user.custom_tool_result` for an `agent.custom_tool_use` call. The
-    computed content is `result["content"]`.
+    """The result event for the call: `user.tool_result` for an
+    `agent.tool_use` call, `user.custom_tool_result` for an
+    `agent.custom_tool_use` call. The content is `result["content"]`.
 
-    `None` when the runner deliberately posted nothing: the tool name is not
-    one this runner owns, so the `tool_use_id` was left pending for its
-    owner, or the call was denied and never executed (see `confirmation`).
-    `posted` is `False` in either case."""
+    If the API refused the tool's result, the runner posts an error result with
+    the error's message in its place. This is that error result when the API
+    accepted it.
+
+    `None` when the tool did not run: the runner does not own the tool name, or
+    the call was denied (see `confirmation`)."""
 
     tool_use_id: str
     """Convenience: the id of the originating tool-call event — the same value
@@ -276,30 +182,19 @@ class DispatchedToolCall:
     """Convenience: the tool name — the same value as `event.name`."""
 
     is_error: bool
-    """Convenience: whether the result is an error — the same value as
-    `result["is_error"]`. Always `False` for a skipped unowned call (the
-    runner reaches no verdict on a tool it does not own; `result` is
-    `None`) and for a denied call (nothing ran, so there is no error to
-    report; see `confirmation`)."""
+    """`result["is_error"]`, or `False` when `result` is `None`."""
 
     posted: bool = True
-    """`True` if the result event made it to the session. `False` if all
-    retries were exhausted or the server returned a permanent 4xx — in which
-    case the session-side agent will *not* see this result and the consumer may
-    want to surface that or retry at a higher level — and also `False`, with
-    `result` left `None`, when the tool name is not one this runner owns and
-    it deliberately posted nothing, leaving the `tool_use_id` pending for its
-    owner (the split-client partial-fulfillment behavior), or when the call was
-    denied and never executed (see `confirmation`). It is also `False`, with
-    `result` set, when the call's thread terminated while the tool ran: the
-    runner sent nothing, because the API takes no result for such a call."""
+    """Whether the API accepted `result`. `False` when `result` is `None`, when
+    the API refused it permanently, when the call's thread terminated while the
+    tool ran, or when the runner stopped before a send succeeded."""
 
     confirmation: Literal["allow", "deny"] | None = None
-    """The confirmation verdict that gated this call, if any.
+    """The decision on this call, if it needed one.
 
     `"allow"` — the call required user confirmation (the server evaluated its
-    permission to `ask`, e.g. under an `always_ask` policy) and the matching
-    `user.tool_confirmation` event approved it before the tool ran.
+    permission to `ask`, e.g. under an `always_ask` policy) and the first
+    `user.tool_confirmation` event for it approved it.
     `"deny"` — the user denied it, or the server itself evaluated the
     permission to `deny`; the tool was never executed and nothing was posted
     (`result=None`, `posted=False`, `is_error=False`).
@@ -344,7 +239,11 @@ def _to_session_content(
             text = cast("str", block.get("text") or "(no output)")
             out.append({"type": "text", "text": text})
             recorded.append(out[-1])
-        elif kind in ("image", "document", "search_result"):
+        elif kind == "search_result":
+            # `citations` is required here and optional in Messages.
+            out.append(cast("_SessionContent", {"citations": {"enabled": False}, **block}))
+            recorded.append(out[-1])
+        elif kind in ("image", "document"):
             out.append(cast("_SessionContent", block))
             recorded.append(block)
         else:
@@ -388,74 +287,35 @@ class SessionToolRunner:
     """Attach to a managed-agents session and dispatch its tool calls locally.
 
     The sessions-side counterpart to `client.beta.messages.tool_runner`: an
-    async iterable that, for each `agent.tool_use` or `agent.custom_tool_use`
-    event the agent emits, executes the matching tool from `tools`, posts the
-    matching result event back (`user.tool_result` for a builtin tool call,
-    `user.custom_tool_result` for a custom one), and yields one
-    `DispatchedToolCall`. Internally drives event-stream reconnect (with
-    capped backoff) and result posting via an `anyio` task group, so it works
-    under both `asyncio` and `trio`.
+    async iterable that executes the matching tool from `tools` for each
+    `agent.tool_use` or `agent.custom_tool_use` call the session is waiting on,
+    posts the matching result event back (`user.tool_result` for a builtin tool
+    call, `user.custom_tool_result` for a custom one), and yields one
+    `DispatchedToolCall` per call. It reconnects to the event stream with capped
+    backoff and works under both `asyncio` and `trio`.
 
-    Iteration ends when the session terminates (`session.status_terminated` /
-    `session.deleted`), when the consumer breaks out of the loop, or — once
-    the session has gone idle with any `stop_reason` but `requires_action` — when
-    `max_idle` seconds elapse with no new event (any new event but a tool
-    confirmation or a thread's termination cancels the countdown; it re-arms on
-    the next such idle). `max_idle=None` disables that last condition. If the
-    runner fails to read the session's event history after a reconnect, a
-    termination that then arrives on the event stream cancels the countdown too,
-    until the next idle or successful read. On exit the runner runs each tool's optional cleanup:
-    the `close` hook and, for tools defined as an (async) context manager, its
-    `__exit__` / `__aexit__`. It does **not** touch the work-item lease —
-    wrap it in an
-    `anthropic.lib.environments.EnvironmentWorker` for heartbeating /
-    force-stop.
+    A call whose `evaluated_permission` is `ask` or unrecognized waits for a
+    `user.tool_confirmation`, and runs if the first one is `allow`. A denied call
+    is never executed, and is yielded with `confirmation="deny"`.
 
-    Tool calls run one at a time and each is bounded by `TOOL_TIMEOUT`,
-    after which the runner posts an `is_error` "timed out" result. Async
-    tools are awaited on the event loop, so keep them non-blocking. Sync tools
-    (`@beta_tool`, `anthropic.lib.tools.BetaBuiltinFunctionTool`)
-    run on a worker thread so they cannot stall the loop, and should use
-    `anyio.from_thread.run` if they need to call async code. A timed-out
-    sync tool's thread is not joined, so its body may still be running during
-    later calls and the exit-time cleanup.
+    Calls run one at a time by default. With a higher `max_concurrent_calls`,
+    calls of different session threads run concurrently, so every tool must be
+    safe to call concurrently.
 
-    Pass `environment_key` to authenticate the event stream / list / send
-    calls with the self-hosted environment key (bearered, in place of the
-    client's own API key); leave it unset to use the client's own
-    credentials. `anthropic.lib.environments.EnvironmentWorker` may
-    pass a per-item sessions token here instead when the claimed work item
-    carried one — any Bearer credential the session endpoints accept works.
+    A running async tool is cancelled when the session no longer accepts its
+    result, when the runner stops, and after `TOOL_TIMEOUT`, so shield what it
+    awaits to clean up.
 
-    A self-hosted session is commonly serviced by **two** clients at once: this
-    runner inside the customer's sandbox (registered with the file/shell sandbox
-    tools) and the customer's app backend (handling the agent's `custom`
-    function tools). The Sessions API has a partial-fulfillment contract: when a
-    session pauses on `requires_action` the pending tool-call ids can mix both
-    kinds, and each client must post results **only** for the ids it owns and
-    leave the rest pending for the other client. A tool-call event whose name is
-    not in `tools` is therefore assumed to belong to the other client: the
-    runner posts no result for it, does not mark it answered, and leaves the
-    `tool_use_id` pending — but still yields a `DispatchedToolCall`
-    (`posted=False`, `is_error=False`, `result=None`) so the caller can
-    observe the unowned dispatch.
+    Iteration ends when the session terminates or is archived or deleted, when
+    the consumer closes the iterator, or when the session has been idle with any
+    `stop_reason` but `requires_action` for `max_idle` seconds with no call left
+    to run, and each tool's cleanup then runs. It raises the `APIStatusError`
+    when the API refuses one of the runner's reads permanently.
 
-    Tool calls the server gated behind user confirmation are **not** executed
-    on arrival: an `agent.tool_use` event whose `evaluated_permission` is
-    `ask` (e.g. a tool configured with the `always_ask` permission policy)
-    is held until the matching `user.tool_confirmation` event arrives. An
-    `allow` verdict releases the call to execute as normal; a `deny`
-    verdict — or a call the server already evaluated to `deny` — is never
-    executed and nothing is posted for it (the denial itself resolves the call
-    server-side), but it is still yielded (`confirmation="deny"`,
-    `posted=False`, `result=None`) so the caller can observe it.
-
-    A thread that has terminated accepts no further input, so its open tool
-    calls can never get a result. A workflow run's threads terminate when the
-    run ends, for example. The runner does not execute the open calls of a
-    thread that a `session.thread_status_terminated` event has named, and it
-    neither posts nor yields anything for them. A call whose thread terminates
-    while its tool runs is yielded with `posted=False`.
+    Pass `environment_key` to authenticate the runner's requests with the
+    self-hosted environment key (bearered, in place of the client's own API
+    key); leave it unset to use the client's own credentials. Any Bearer
+    credential that the session endpoints accept works.
 
     Usage:
 
@@ -478,31 +338,37 @@ class SessionToolRunner:
         *,
         tools: Sequence[BetaAnyRunnableTool],
         max_idle: float | None = DEFAULT_MAX_IDLE,
+        max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
         environment_key: str | None = None,
         extra_headers: Headers | None = None,
     ) -> None:
+        """
+        Args:
+          client: The async Anthropic client.
+          session_id: The managed-agents session to attach to.
+          tools: The tools that the runner executes.
+          max_idle: Seconds to keep running after the session goes idle with any `stop_reason` but
+            `requires_action`, with no call left to run. `None` disables it.
+          max_concurrent_calls: How many calls may run at once. Calls run one at a time by default, and the
+            calls of one session thread always do. `None` sets no limit. A value below 1 raises `ValueError`.
+          environment_key: The Bearer credential of the runner's requests, in place of the client's own.
+          extra_headers: Headers to send with each of the runner's requests.
+        """
+        check_max_concurrent_calls(max_concurrent_calls)
         self.session_id = session_id
         self.tools: Sequence[BetaAnyRunnableTool] = tools
         self.max_idle = max_idle
-        # All event stream / list / send requests are issued via this scoped
-        # sub-client: Bearer-only when an environment key is set, otherwise the
-        # caller's own client with the helper-telemetry header layered on.
+        self._max_concurrent_calls = max_concurrent_calls
         self._scoped = _scoped_client(client, environment_key)
+        self._sessions = rejecting_non_json(self._scoped.beta.sessions)
         self._bearer_scoped = environment_key is not None
-        # Per-request passthrough headers: threaded into every event stream /
-        # list / send via that call's `extra_headers=` (make_request_options)
-        # — never assigned onto the client, so client state is not mutated.
-        # Auth and `x-stainless-helper` come from the scoped sub-client and
-        # the parent client's `default_headers` propagate via its
-        # `client.copy()`; per the SDK's standard `extra_headers`
-        # precedence a caller header overrides the scoped client's same-named
-        # default for that request (`x-stainless-helper` is the exception —
-        # a caller value appends to the runner's tag rather than replacing it),
-        # so this is for caller passthrough (trace ids etc.), not auth.
         self.extra_headers = extra_headers
-        # Override for SEND_RETRY_WINDOW, re-read before every send retry;
-        # `_run_session_tools` installs EnvironmentWorker's live lease TTL.
-        self._send_retry_window: Callable[[], float | None] = lambda: None
+        self._events_by_conversation: dict[str, AsyncEvents] = {}
+        self._send_retry_window: Callable[[], float] = lambda: SEND_RETRY_WINDOW
+        self._is_replaced: Callable[[], bool] = lambda: False
+        self._on_idle: Callable[[], Awaitable[None]] = checkpoint
+        self._on_yield: Callable[[], Awaitable[None]] = checkpoint
+        self._on_call_stopped: Callable[[], Awaitable[None]] = checkpoint
 
     async def __aiter__(self) -> AsyncIterator[DispatchedToolCall]:
         async with self._run() as calls:
@@ -521,535 +387,28 @@ class SessionToolRunner:
 
     @contextlib.asynccontextmanager
     async def _run(self) -> AsyncIterator[AsyncIterator[DispatchedToolCall]]:
-        """Drive the session tool loop, yielding an iterator of
-        `DispatchedToolCall`. `__aiter__` (and the module-level
-        `_run_session_tools` shim used by `EnvironmentWorker`) wrap this.
-
-        Per-run state lives on `self` as private attributes so the loops below
-        — `_stream_loop`, `_dispatch_loop`, `_reconcile`,
-        `_idle_watchdog`, `_stop_watcher` — can mutate it as methods
-        rather than threading a shared state object through free functions.
-        """
-        self._events: AsyncEvents = self._scoped.beta.sessions.events
-        # The events resources of the copies of the client that `_events_for` makes, by conversation ID.
-        self._events_by_conversation: dict[str, AsyncEvents] = {}
-        # The session's primary thread, whose tool events name no thread (`_note_primary_thread`). The live stream
-        # tells it only while `_history_read`: after a history read that failed, its events may start mid-log.
-        self._primary_thread_id: str | None = None
-        self._history_read = False
         log.info("session tool runner starting session_id=%s", self.session_id)
-        self._tools_by_name: dict[str, BetaAnyRunnableTool] = tool_registry(self.tools)
-        # `_seen` dedups tool-call events across the stream and the reconcile
-        # pass (by event id); `_answered` holds the ids whose result post has
-        # actually landed, so a failed post is retried on the next reconcile.
-        self._seen: set[str] = set()
-        self._answered: set[str] = set()
-        # Confirmation gating (`always_ask` tools): `_confirmations` records
-        # every `user.tool_confirmation` verdict by `tool_use_id`;
-        # `_awaiting_confirmation` holds the tool-call events whose
-        # `evaluated_permission` is `ask` and whose verdict has not arrived
-        # yet — they are released to the dispatch loop (or resolved as denied)
-        # by `_note_confirmation` / the next reconcile pass. Like `_seen`
-        # and `_answered`, `_confirmations` is per-session O(tool calls):
-        # recorded verdicts persist for the life of the run.
-        self._confirmations: dict[str, Literal["allow", "deny"]] = {}
-        self._awaiting_confirmation: dict[str, DispatchedToolUseEvent] = {}
-        # Threads named by a `session.thread_status_terminated` event. The API
-        # takes no result for their calls.
-        self._terminated_threads: set[str] = set()
-        # True from the start of a history read until a read succeeds or a live event outside `IDLE_NEUTRAL_EVENTS`
-        # arrives. While True, the countdown may come from an idle that the session has since left.
-        self._idle_may_be_stale = False
-        self._stop = anyio.Event()
-        self._idle_clock = _IdleClock()
-
-        self._send_work, self._recv_work = anyio.create_memory_object_stream[_WorkItem](
-            max_buffer_size=100,
-        )
-        self._send_results, self._recv_results = anyio.create_memory_object_stream[DispatchedToolCall](
-            max_buffer_size=math.inf,
-        )
-
-        async def iterator() -> AsyncIterator[DispatchedToolCall]:
-            # `_recv_results` is explicitly closed in the outer `finally` to
-            # keep cleanup deterministic regardless of whether the consumer
-            # iterated at all (e.g. `async with runner._run(): pass`).
-            async for call in self._recv_results:
-                yield call
-
+        # Unbounded, so that a slow consumer never delays a tool.
+        send, receive = anyio.create_memory_object_stream[DispatchedToolCall](math.inf)
+        exit_stacks = ThreadExitStacks(self.session_id)
+        refusal = None
         try:
-            # The outer `CancelScope` absorbs the task-group cancellation we
-            # trigger in the `finally` below, so it doesn't surface to the
-            # consumer as `Cancelled`.
-            with anyio.CancelScope():
+            with send, receive:
                 async with anyio.create_task_group() as tg:
-                    # The stop watcher closes `_send_work` when `_stop` is
-                    # set so the dispatch loop's `receive()` raises
-                    # EndOfStream and the loop exits cleanly without us having
-                    # to inject a sentinel or race two awaitables.
-                    tg.start_soon(self._stop_watcher)
-                    tg.start_soon(self._stream_loop)
-                    tg.start_soon(self._dispatch_loop)
-                    if self.max_idle is not None:
-                        tg.start_soon(self._idle_watchdog)
-                    try:
-                        yield iterator()
-                    finally:
-                        # Signal every loop to exit. Most exit voluntarily on
-                        # `_stop`; cancelling the task group's scope wakes
-                        # anything still blocked on an unrelated await (e.g. an
-                        # uncancellable test fake). anyio absorbs the resulting
-                        # cancel via the outer `CancelScope`.
-                        self._stop.set()
-                        tg.cancel_scope.cancel()
+                    run = SessionRun(runner=self, results=send, exit_stacks=exit_stacks, tasks=tg)
+                    tg.start_soon(run.read_until_stop)
+                    # Closing the iterator is a normal exit, which the task group would report as a failure.
+                    with contextlib.suppress(GeneratorExit):
+                        yield receive
+                        refusal = run.refusal
+                    tg.cancel_scope.cancel()
         finally:
-            # Explicitly close every stream so anyio doesn't warn on GC.
-            # `aclose` is idempotent, so it's fine if the producer already
-            # closed its end during normal shutdown.
             with anyio.CancelScope(shield=True):
-                for stream in (self._recv_results, self._send_results, self._recv_work, self._send_work):
-                    try:
-                        await stream.aclose()
-                    except Exception:
-                        pass
-            # Run each tool's optional cleanup (`close` hook and, for
-            # context-manager tools, `__exit__` / `__aexit__`). Shielded so
-            # the hooks survive the surrounding cancellation.
-            with anyio.CancelScope(shield=True):
+                await exit_stacks.close_all()
                 for tool in self.tools:
                     await aclose_runnable_tool(tool)
-
-    async def _reconcile(self) -> None:
-        """Read full history and enqueue every tool-call event still unanswered.
-
-        Two-pass: read the whole history before emitting so a tool-call whose
-        result appears later in the same history is not re-dispatched. Pairs
-        `agent.tool_use` with `user.tool_result` and `agent.custom_tool_use`
-        with `user.custom_tool_result` when computing which calls are answered.
-        Leaves out the calls of terminated threads.
-        """
-        pending: list[DispatchedToolUseEvent] = []
-        last_ended_turn = False
-        list_failed = False
-        self._idle_may_be_stale = True
-        try:
-            async for ev in self._events.list(self.session_id, limit=1000, extra_headers=self.extra_headers):
-                self._note_primary_thread(ev)
-                if ev.type == "agent.tool_use" or ev.type == "agent.custom_tool_use":
-                    # Mark the event seen so the live stream doesn't re-enqueue it, but
-                    # decide whether it still needs executing from `_answered`, not
-                    # `_seen`: a call whose result post failed is seen-but-unanswered
-                    # and must be retried on the next reconcile pass rather than dropped.
-                    self._seen.add(ev.id)
-                    pending.append(ev)
-                elif ev.type == "user.tool_result":
-                    self._answered.add(ev.tool_use_id)
-                elif ev.type == "user.custom_tool_result":
-                    self._answered.add(ev.custom_tool_use_id)
-                elif ev.type == "user.tool_confirmation":
-                    # Record the verdict only, before the pending pass below, so
-                    # a tool call whose confirmation appears later in the same
-                    # history is routed with its verdict already known. Releasing
-                    # a held call here as well would enqueue it a second time
-                    # when the routing pass reaches its tool_use event. Calls
-                    # already answered are never re-routed, so skip re-recording
-                    # their verdict on every reconcile.
-                    if ev.tool_use_id not in self._answered:
-                        self._confirmations[ev.tool_use_id] = ev.result
-                elif ev.type == "session.thread_status_terminated":
-                    self._terminated_threads.add(ev.session_thread_id)
-                if ev.type not in IDLE_NEUTRAL_EVENTS:
-                    last_ended_turn = ends_turn(ev)
-        except Exception as e:
-            # Pagination may have failed partway through; the `_answered` set
-            # could be incomplete, so dispatching `pending` now would risk
-            # re-running a tool whose result was on a page we never reached.
-            # The next reconnect will retry the reconcile. Do not arm `_idle_clock`
-            # from the history we read, since it may be incomplete.
-            log.warning("reconcile list failed; skipping pending enqueue error=%s", e)
-            list_failed = True
-        self._history_read = not list_failed
-        self._idle_may_be_stale = list_failed
-        # A termination that the list gave before it failed still stands.
-        self._release_terminated_holds()
-        if list_failed:
-            # Roll back the ids we added to `_seen` so the live stream can
-            # re-process them rather than silently dedup what we never finished
-            # reading.
-            for ev in pending:
-                self._seen.discard(ev.id)
-            return
-        unanswered = [ev for ev in pending if ev.id not in self._answered]
-        # Disarm before routing: enqueuing below can block on a full work
-        # buffer while the clock may still be armed from before the reconnect.
-        self._idle_clock.disarm()
-        for ev in unanswered:
-            await self._route_tool_event(ev)
-        # A held call's verdict is normally applied by the routing pass above;
-        # if its tool_use event fell outside the listed window the pass never
-        # saw it, so apply the verdict to the held copy here.
-        for held in [ev for ev in self._awaiting_confirmation.values() if ev.id in self._confirmations]:
-            await self._apply_verdict(held, self._confirmations[held.id])
-        # Routing resolves denied calls in place (marking them answered) and
-        # holds ask-gated calls for their `user.tool_confirmation`. If the
-        # most recent event in history ends the turn and no tool work
-        # is outstanding, the session is done — arm the idle clock so the
-        # watchdog counts down even if that idle arrived during a
-        # disconnect. Gated calls don't count as outstanding here whether still
-        # held or just released to the dispatch queue: the clock holds them
-        # (`_IdleClock.hold`), so this `arm` is deferred until they resolve.
-        # A released call this runner doesn't own still waits on its owner.
-        outstanding = [
-            ev
-            for ev in unanswered
-            if ev.id not in self._answered
-            and not self._in_terminated_thread(ev)
-            and ev.id not in self._awaiting_confirmation
-            and not (ev.id in self._confirmations and ev.name in self._tools_by_name)
-        ]
-        if last_ended_turn and not outstanding:
-            self._idle_clock.arm()
-
-    async def _stream_loop(self) -> None:
-        backoff = STREAM_BACKOFF_START
-        while not self._stop.is_set():
-            try:
-                # Open the stream *before* reconciling: with the stream already
-                # attached, an event emitted in the gap between the list call
-                # and the attach is delivered live instead of lost. `_seen`
-                # dedups any overlap between the history and the live stream.
-                async with await self._events.stream(self.session_id, extra_headers=self.extra_headers) as stream:
-                    await self._reconcile()
-                    async for ev in stream:
-                        backoff = STREAM_BACKOFF_START
-                        # Arm/disarm the idle clock: an idle that ends the turn starts
-                        # the grace countdown, any other event but a neutral one cancels it. The
-                        # clock itself defers the countdown while gated calls
-                        # are held or in flight (see `_IdleClock.hold`).
-                        self._idle_clock.note_event(ev)
-                        if ev.type not in IDLE_NEUTRAL_EVENTS:
-                            self._idle_may_be_stale = False
-                        if self._history_read:
-                            self._note_primary_thread(ev)
-                        if ev.type == "agent.tool_use" or ev.type == "agent.custom_tool_use":
-                            if ev.id not in self._seen:
-                                self._seen.add(ev.id)
-                                await self._route_tool_event(ev)
-                        elif ev.type == "session.thread_status_terminated":
-                            self._terminated_threads.add(ev.session_thread_id)
-                            if self._idle_may_be_stale:
-                                # The session may have run since the idle, so the event is not neutral here.
-                                self._idle_clock.disarm()
-                            self._release_terminated_holds()
-                        elif ev.type == "user.tool_result":
-                            self._answered.add(ev.tool_use_id)
-                        elif ev.type == "user.custom_tool_result":
-                            self._answered.add(ev.custom_tool_use_id)
-                        elif ev.type == "user.tool_confirmation":
-                            await self._note_confirmation(ev)
-                        elif ev.type in ("session.status_terminated", "session.deleted"):
-                            log.info("session terminated")
-                            self._stop.set()
-                            return
-            except TRANSIENT_ERRORS as e:
-                if self._stop.is_set():
-                    return
-                if is_fatal_status_error(e):
-                    # No amount of backoff will fix a 401/403; bail out so the
-                    # consumer sees the runner exit instead of looping silently.
-                    log.error("stream failed permanently error=%s", e)
-                    self._stop.set()
-                    return
-                log.warning("stream disconnected, reconnecting backoff=%.1fs error=%s", backoff, e)
-            with anyio.move_on_after(backoff):
-                await self._stop.wait()
-            backoff = min(backoff * 2, STREAM_BACKOFF_CAP)
-
-    def _note_primary_thread(self, ev: BetaManagedAgentsSessionEvent | BetaManagedAgentsStreamSessionEvents) -> None:
-        """Remembers the thread of the log's first `session.thread_status_*` event as the session's primary thread.
-
-        Only the primary thread exists when the session first runs, so the first such event of a log is its own.
-        """
-        if self._primary_thread_id is not None:
-            return
-        if (
-            ev.type == "session.thread_status_running"
-            or ev.type == "session.thread_status_idle"
-            or ev.type == "session.thread_status_rescheduled"
-            or ev.type == "session.thread_status_terminated"
-        ) and ev.session_thread_id:
-            self._primary_thread_id = ev.session_thread_id
-
-    def _in_terminated_thread(self, ev: DispatchedToolUseEvent) -> bool:
-        """Whether `ev` names a thread that has terminated."""
-        return ev.session_thread_id in self._terminated_threads
-
-    def _release_terminated_holds(self) -> None:
-        """Drops the held calls of terminated threads and their idle-clock holds: the API takes no result for them."""
-        for held in [ev for ev in self._awaiting_confirmation.values() if self._in_terminated_thread(ev)]:
-            log.info("thread terminated; not executing tool=%s tool_use_id=%s", held.name, held.id)
-            del self._awaiting_confirmation[held.id]
-            self._release_hold(held)
-
-    def _release_hold(self, ev: DispatchedToolUseEvent) -> None:
-        """Drops the idle-clock hold of `ev`.
-
-        While `_idle_may_be_stale` is True, a call of a terminated thread drops the deferred countdown with its hold.
-        """
-        if self._idle_may_be_stale and self._in_terminated_thread(ev):
-            self._idle_clock.disarm()
-        self._idle_clock.release()
-
-    async def _route_tool_event(self, ev: DispatchedToolUseEvent) -> None:
-        """Enqueue `ev` for dispatch, honoring its evaluated permission.
-
-        A call of a terminated thread is not enqueued.
-
-        A builtin call the server gated behind user confirmation
-        (`evaluated_permission == "ask"`, e.g. the `always_ask` policy) is
-        held until the matching `user.tool_confirmation` event arrives
-        instead of executing immediately. The gate fails closed: only an
-        explicit `allow` verdict releases a gated call, a call the server
-        already evaluated to `deny` is never executed regardless of any
-        verdict, a stray `deny` verdict recorded for a call that never needed
-        confirmation also resolves it as denied (any deny signal wins), and —
-        because the wire can carry values newer than this SDK's types — an
-        unrecognised permission is held like `ask` and an unrecognised
-        verdict is treated as a denial, never dispatched.
-        """
-        if self._in_terminated_thread(ev):
-            log.debug("thread terminated; not executing tool=%s tool_use_id=%s", ev.name, ev.id)
-            return
-        # `getattr` rather than an event-type check: today only
-        # `agent.tool_use` carries `evaluated_permission`, but if the field
-        # ever lands on `agent.custom_tool_use` the gate must keep failing
-        # closed rather than dispatch a gated call by event type.
-        permission = getattr(ev, "evaluated_permission", None)
-        verdict = self._confirmations.get(ev.id)
-        if permission == "deny":
-            # Server already denied the call: never execute it, even if a
-            # (stray) allow verdict exists for the id.
-            await self._resolve_denied(ev)
-            return
-        if verdict is None:
-            if permission is None or permission == "allow":
-                await self._send_work.send((ev, None))
-            elif ev.id not in self._awaiting_confirmation:
-                # "ask" — or a permission value this SDK doesn't recognise,
-                # which must not dispatch unconfirmed — waits for the user's
-                # verdict. (Already-held: a reconcile after a reconnect
-                # re-routes the call; keep the existing hold.)
-                log.info(
-                    "tool %r requires user confirmation; holding tool_use_id=%s until user.tool_confirmation",
-                    ev.name,
-                    ev.id,
-                )
-                self._awaiting_confirmation[ev.id] = ev
-                self._idle_clock.hold()
-            return
-        await self._apply_verdict(ev, verdict)
-
-    async def _note_confirmation(self, ev: BetaManagedAgentsUserToolConfirmationEvent) -> None:
-        """Record an allow/deny verdict and release the held call it gates, if any."""
-        self._confirmations[ev.tool_use_id] = ev.result
-        held = self._awaiting_confirmation.get(ev.tool_use_id)
-        if held is None:
-            # Nothing held: the verdict gates a call this runner has not seen
-            # yet (or one it never gates, e.g. an `agent.mcp_tool_use`).
-            # Keeping it in `_confirmations` lets a later route of that call
-            # resolve instantly.
-            return
-        await self._apply_verdict(held, ev.result)
-
-    async def _apply_verdict(self, ev: DispatchedToolUseEvent, verdict: Literal["allow", "deny"]) -> None:
-        """Dispatch or resolve a gated call according to the user's verdict.
-
-        The idle-clock hold accounting lives here: a denial drops the held
-        call's hold, while an allow keeps one hold on the call (taking it now
-        if the verdict was already known when the call was routed, so it was
-        never held) until the dispatch loop has finished with it — the
-        countdown must not run over gated work that is still in flight.
-        """
-        was_held = self._awaiting_confirmation.pop(ev.id, None) is not None
-        if verdict == "allow":
-            log.info("tool call confirmed tool=%s tool_use_id=%s", ev.name, ev.id)
-            if not was_held:
-                self._idle_clock.hold()
-            await self._send_work.send((ev, "allow"))
-        else:
-            # "deny" — or a verdict value this SDK doesn't recognise, which
-            # must not release the call (the gate fails closed).
-            if was_held:
-                self._idle_clock.release()
-            await self._resolve_denied(ev)
-
-    async def _resolve_denied(self, ev: DispatchedToolUseEvent) -> None:
-        """Resolve a denied call without executing it.
-
-        The denial itself resolves the call server-side — no result event will
-        ever be posted for it — so mark it answered to keep reconcile from
-        re-surfacing it and the idle accounting from waiting on it, then yield
-        the observability call (nothing ran, nothing was posted).
-        """
-        self._answered.add(ev.id)
-        log.info("tool call denied; not executing tool=%s tool_use_id=%s", ev.name, ev.id)
-        await self._surface_call(
-            DispatchedToolCall(
-                event=ev,
-                result=None,
-                tool_use_id=ev.id,
-                name=ev.name,
-                is_error=False,
-                posted=False,
-                confirmation="deny",
-            )
-        )
-
-    async def _surface_call(self, call: DispatchedToolCall) -> None:
-        """Yield `call` to the consumer, tolerating a consumer that left early.
-
-        `BrokenResourceError` — the consumer broke out of the iterator;
-        `ClosedResourceError` — the dispatch loop already closed the send
-        side (possible for the deny path, which runs from the stream loop and
-        can outlive the dispatch loop). Either way the underlying work already
-        happened; only the observability event is lost.
-        """
-        try:
-            await self._send_results.send(call)
-        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
-            pass
-
-    async def _dispatch_loop(self) -> None:
-        try:
-            while True:
-                try:
-                    ev, confirmation = await self._recv_work.receive()
-                except anyio.EndOfStream:
-                    # Producer side closed — usually because `_stop` was set
-                    # (the idle watchdog or stream loop signalled it).
-                    return
-                try:
-                    if self._in_terminated_thread(ev):
-                        log.info("thread terminated; not executing tool=%s tool_use_id=%s", ev.name, ev.id)
-                    elif ev.id not in self._answered:
-                        # Shielded execute so consumer-side cancellation can't
-                        # interrupt an in-flight tool. The result will still be
-                        # posted and the DispatchedToolCall enqueued before the
-                        # cancel propagates.
-                        with anyio.CancelScope(shield=True):
-                            await self._execute(ev, confirmation)
-                finally:
-                    if confirmation == "allow":
-                        # The user-approved call is fully disposed of (executed,
-                        # or moot because it was answered elsewhere or its thread
-                        # terminated); drop the idle-clock hold `_apply_verdict` kept on it.
-                        self._release_hold(ev)
-        finally:
-            # Closing the results stream signals the iterator that no more
-            # results will arrive. Wrapped in a shield because we're often in a
-            # cancellation path on the way out.
-            with anyio.CancelScope(shield=True):
-                await self._send_results.aclose()
-
-    async def _execute(self, ev: DispatchedToolUseEvent, confirmation: Literal["allow"] | None) -> None:
-        """Run `ev`'s tool, post its result, and surface the dispatched call.
-
-        `confirmation` is the verdict that released the call onto the work
-        queue — `"allow"` for an ask-gated call the user approved, `None`
-        for a call that needed no confirmation. (Denied calls never reach this
-        method; `_resolve_denied` surfaces them.)
-        """
-        log.info("executing tool tool=%s tool_use_id=%s", ev.name, ev.id)
-        tool = self._tools_by_name.get(ev.name)
-        tool_result: DispatchedToolResultParams | None
-        if tool is None:
-            # Skip unowned (split-client partial fulfillment): a name this
-            # runner is not registered for belongs to the other client
-            # servicing this session (typically the customer's app backend
-            # handling custom tools). Post NO result, do not mark it answered,
-            # and leave the tool_use_id pending for its owner — claiming it
-            # would corrupt the conversation (the model would read "not
-            # implemented" as the tool output while the real result from the
-            # other client arrives afterwards). Still yield the call so the
-            # caller can observe the unowned dispatch; nothing was sent, so
-            # `posted` and `is_error` stay False and `result` is None.
-            # The id stays unanswered, so reconcile keeps it out of the
-            # idle/end-turn accounting and re-surfaces it after a reconnect
-            # until its owner answers it.
-            log.info(
-                "tool %r not owned by this runner; leaving tool_use_id=%s pending for its owner",
-                ev.name,
-                ev.id,
-            )
-            if confirmation == "allow":
-                # The approval kept the idle countdown deferred on this call.
-                # Drop it instead of starting it: the owner still has to answer.
-                self._idle_clock.disarm()
-            tool_result = None
-            is_error = False
-            sent = False
-        else:
-            input_ = dict(ev.input)
-            # An event of the primary thread names no thread.
-            conversation_id = ev.session_thread_id or self._primary_thread_id
-            with tool_use_span(
-                self._scoped,
-                tool,
-                tool_use_id=ev.id,
-                tool_name=ev.name,
-                input=input_,
-                # The event types do not declare the field yet, so it is read as an event that has it gives it.
-                toolset_name=getattr(ev, "toolset_name", None),
-                agent_tool=ev.type == "agent.tool_use",
-                session_id=self.session_id,
-                session_thread_id=ev.session_thread_id,
-                conversation_id=conversation_id,
-            ) as run:
-                result_event, run.content = await self._call_tool(tool, ev, input_)
-                run.result = result_event
-            tool_result = result_event
-            is_error = result_event.get("is_error") is True
-            if self._in_terminated_thread(ev):
-                log.info("thread terminated; not posting the result tool=%s tool_use_id=%s", ev.name, ev.id)
-                sent = False
-            else:
-                sent = await self._send_result(result_event, ev.id, conversation_id)
-        await self._surface_call(
-            DispatchedToolCall(
-                event=ev,
-                result=tool_result,
-                tool_use_id=ev.id,
-                name=ev.name,
-                is_error=is_error,
-                posted=sent,
-                confirmation=confirmation,
-            )
-        )
-
-    async def _call_tool(
-        self, tool: BetaAnyRunnableTool, ev: DispatchedToolUseEvent, input_: dict[str, object]
-    ) -> tuple[DispatchedToolResultParams, Sequence[_SessionContent | BetaContent]]:
-        """Runs `tool` for `ev` and builds the result event, turning a timeout or an error into an error result.
-
-        Also returns the result's content as the tool's span records it.
-        """
-        content: BetaFunctionToolResultType | None  # a tool may return None whatever its annotation says
-        is_error = False
-        try:
-            with anyio.fail_after(TOOL_TIMEOUT):
-                content = tool_result_content(await run_runnable_tool(tool, input_))
-        except TimeoutError:
-            content = f"tool {ev.name!r} timed out"
-            is_error = True
-        except ToolError as e:
-            content = tool_error_content(e)
-            is_error = True
-        except Exception as e:
-            log.exception("tool %s raised", ev.name)
-            content = tool_error_content(e)
-            is_error = True
-        session_content, recorded = _to_session_content(content)
-        return _build_result_event(ev, session_content, is_error), recorded
+        if refusal is not None:
+            raise refusal
 
     def _events_for(self, conversation_id: str | None) -> AsyncEvents:
         """The events resource that sends the result of a tool call whose span has `conversation_id`.
@@ -1059,7 +418,7 @@ class SessionToolRunner:
         The copy has the client's other OpenTelemetry options.
         """
         if conversation_id is None or self._scoped._tracer is None or self._scoped._otel.conversation_id:
-            return self._events
+            return self._sessions.events
         if conversation_id not in self._events_by_conversation:
             open_telemetry: OpenTelemetryOptions = {**self._scoped.open_telemetry, "conversation_id": conversation_id}
             client = (
@@ -1067,111 +426,648 @@ class SessionToolRunner:
                 if self._bearer_scoped
                 else self._scoped.with_options(open_telemetry=open_telemetry)
             )
-            self._events_by_conversation[conversation_id] = client.beta.sessions.events
+            self._events_by_conversation[conversation_id] = rejecting_non_json(client.beta.sessions.events)
         return self._events_by_conversation[conversation_id]
 
-    async def _send_result(
-        self, tool_result: DispatchedToolResultParams, tool_use_id: str, conversation_id: str | None
-    ) -> bool:
-        """Post `tool_result` back to the session, retrying transient failures
-        with jittered exponential backoff until the send retry window elapses.
 
-        `tool_use_id` is the originating tool-call event id — passed
-        explicitly because the result params key it differently
-        (`tool_use_id` vs `custom_tool_use_id`) depending on the kind.
+class SessionRun:
+    def __init__(
+        self,
+        *,
+        runner: SessionToolRunner,
+        results: MemoryObjectSendStream[DispatchedToolCall],
+        exit_stacks: ThreadExitStacks,
+        tasks: TaskGroup,
+    ) -> None:
+        self.refusal: Exception | None = None
+        """The error of a read that the API refused permanently."""
 
-        `conversation_id` is the ID of the thread of the tool call, when the runner knows it.
-        """
-        events = self._events_for(conversation_id)
-        start = time.monotonic()
-        last_err: Exception | None = None
-        attempt = 0
-        for attempt in itertools.count(1):
-            try:
-                await events.send(
-                    self.session_id,
-                    events=[tool_result],
-                    extra_headers=self.extra_headers,
-                )
-                self._answered.add(tool_use_id)
-                return True
-            except TRANSIENT_ERRORS as e:
-                last_err = e
-                if is_fatal_status_error(e):
-                    break
-                remaining = (self._send_retry_window() or SEND_RETRY_WINDOW) - (time.monotonic() - start)
-                if remaining <= 0:
-                    break
-                delay = backoff(attempt - 1, cap=SEND_BACKOFF_CAP)
-                wait = min(jitter(delay / 2, delay), remaining)
-                log.warning(
-                    "tool result send failed; retrying tool_use_id=%s attempt=%d backoff=%.1fs error=%s",
-                    tool_use_id,
-                    attempt,
-                    wait,
-                    e,
-                )
-                await anyio.sleep(wait)
-        log.error("failed to send tool result tool_use_id=%s attempts=%d error=%s", tool_use_id, attempt, last_err)
-        return False
+        self._runner = runner
+        self._results = results
+        self._exit_stacks = exit_stacks
+        self._tasks = tasks
+        self._tools = tool_registry(runner.tools)
+        self._view = SessionView({})
+        self._running = RunningCalls(limit=runner._max_concurrent_calls, tasks=tasks, after_each=self._act_on_view)
+        self._countdown = IdleCountdown(runner.max_idle)
+        self._reconnect_delay = STREAM_BACKOFF_START
+        self._stopping = anyio.Event()
 
-    async def _idle_watchdog(self) -> None:
-        """Stop the runner once `max_idle` seconds have passed since the turn
-        ended with no new events.
+        self._sync_tool_limiter = anyio.CapacityLimiter(math.inf) if runner._max_concurrent_calls != 1 else None
+        """Sync tools could use up the default limiter, and the wait for it would count toward `TOOL_TIMEOUT`."""
 
-        Event-driven: it blocks on the idle clock's wake event rather than
-        polling. Capturing `clock.wake` *before* reading `clock.turn_ended_at`
-        closes the race where the clock changes between the read and the wait.
-        """
-        max_idle = self.max_idle
-        assert max_idle is not None
-        clock = self._idle_clock
-        while not self._stop.is_set():
-            wake = clock.wake
-            at = clock.turn_ended_at
-            if at is None:
-                # Not armed: block until the clock arms (or the runner stops).
-                await _wait_first(wake, self._stop)
+        self._is_connected = False
+
+        self._connection_attempts = itertools.count()
+        """Counts from the last connection that read the history."""
+
+        self._handled: set[str] = set()
+        self._held: set[str] = set()
+
+    async def read_until_stop(self) -> None:
+        try:
+            async with contextlib.AsyncExitStack() as connection:
+                try:
+                    while await self._read_connection(connection) == "reconnect":
+                        await connection.aclose()
+                        await anyio.sleep(jitter(self._reconnect_delay / 2, self._reconnect_delay))
+                        self._reconnect_delay = min(self._reconnect_delay * 2, STREAM_BACKOFF_CAP)
+                finally:
+                    # Before the stream closes, because a call could start while it does.
+                    self._stopping.set()
+                    self._running.cancel_tools_if(lambda _: True)
+                    self._running.limit_tools_to(STOPPED_TOOL_TIMEOUT)
+            await self._running.wait_for_all()
+            self._results.close()
+        finally:
+            # Calls are still running only if the consumer is gone.
+            self._running.limit_posts_to(0 if self._runner._is_replaced() else DRAIN_TIMEOUT)
+
+    async def _read_connection(self, connection: contextlib.AsyncExitStack) -> Literal["reconnect", "stop"]:
+        runner = self._runner
+        sessions = runner._sessions
+        timeout = request_timeout(next(self._connection_attempts))
+        try:
+            # The stream opens first, so an event that is too new for the history arrives on the stream.
+            with anyio.fail_after(timeout):
+                stream = await sessions.events.stream(runner.session_id, extra_headers=runner.extra_headers)
+            connection.push_async_callback(stream.close)
+            reads_began = anyio.current_time()
+            # API ISSUE: archiving a session adds no event to its history, so only the status shows it. The
+            # status comes first: a thread that was running then may have made a call by the time it is idle.
+            session = await sessions.retrieve(runner.session_id, extra_headers=runner.extra_headers, timeout=timeout)
+            view = self._view.without_events()
+            async for ev in sessions.events.list(
+                runner.session_id,
+                limit=1000,
+                types=HISTORY_EVENT_TYPES,
+                extra_headers=runner.extra_headers,
+                timeout=timeout,
+            ):
+                view.apply(ev)
+
+            if view.ended or session.status == "terminated":
+                log.info("session terminated")
+                return "stop"
+            # API ISSUE: the newest status event can be an idle while a subagent is still running.
+            if session.status != "idle":
+                self._countdown.record_activity()
+
+            self._view = view
+            self._is_connected = True
+            self._connection_attempts = itertools.count()
+            return await self._read_stream(stream, reads_began, idle=session.status == "idle")
+        except REQUEST_ERRORS as e:
+            if is_fatal_status_error(e):
+                log.error("reading the session failed permanently session_id=%s error=%s", runner.session_id, e)
+                self.refusal = e
+                return "stop"
+            log.warning(
+                "reading the session failed, reconnecting session_id=%s backoff=%.1fs error=%s: %s",
+                runner.session_id,
+                self._reconnect_delay,
+                type(e).__name__,
+                e,
+            )
+            return "reconnect"
+        finally:
+            self._is_connected = False
+
+    async def _read_stream(
+        self, stream: AsyncStream[BetaManagedAgentsStreamSessionEvents], reads_began: float, *, idle: bool
+    ) -> Literal["reconnect", "stop"]:
+        with self._countdown.new_cancel_scope():
+            self._act_on_view()
+            # Only reads that began after the countdown ended can confirm that the session is still idle.
+            if self._countdown.ended_by(reads_began):
+                log.info("session idle after its turn ended; stopping max_idle=%ss", self._countdown.max_idle)
+                return "stop"
+            if idle and not self._running.threads():
+                self._tasks.start_soon(self._runner._on_idle)
+
+            async for ev in stream:
+                self._reconnect_delay = STREAM_BACKOFF_START
+                self._view.apply(ev)
+                if self._view.ended:
+                    log.info("session terminated")
+                    return "stop"
+                self._act_on_view()
+                if ev.type == "session.status_idle" and not self._running.threads():
+                    self._tasks.start_soon(self._runner._on_idle)
+        return "reconnect"
+
+    def _act_on_view(self) -> None:
+        if self._stopping.is_set():
+            return
+
+        for call in self._view.unconfirmed_calls():
+            if call.id not in self._held:
+                self._held.add(call.id)
+                log.info("tool call awaiting confirmation; holding tool=%s tool_use_id=%s", call.name, call.id)
+
+        for call, confirmation in self._view.allowed_or_denied_calls():
+            if call.id in self._handled:
                 continue
-            remaining = max_idle - (time.monotonic() - at)
-            if remaining <= 0:
-                log.info("session idle for %.0fs after its turn ended; stopping", max_idle)
-                self._stop.set()
-                return
-            # Armed: wait out the remaining grace, waking early if the clock
-            # changes (disarmed, or re-armed with a fresh timestamp) or the
-            # runner stops. Either way, loop back and re-evaluate.
-            with anyio.move_on_after(remaining):
-                await _wait_first(wake, self._stop)
+            tool = self._tools.get(call.name)
+            if confirmation == "deny" or tool is None:
+                log.info("not executing tool tool=%s tool_use_id=%s confirmation=%s", call.name, call.id, confirmation)
+                self._handled.add(call.id)
+                self._yield(call, confirmation, sent=None)
+            elif self._is_connected and not self._view.is_behind_unanswered_call(call, self._tools):
+                run = functools.partial(self._run_call, call, tool, confirmation)
+                self._running.try_start(call, run)
 
-    async def _stop_watcher(self) -> None:
-        """When `_stop` is set, close the work stream so `_dispatch_loop` exits."""
-        await self._stop.wait()
-        await self._send_work.aclose()
+        self._running.cancel_tools_if(self._view.is_resolved)
+        self._exit_stacks.close_soon_if(
+            lambda thread: self._view.has_terminated(thread) and thread not in self._running.threads(), self._tasks
+        )
+        self._countdown.count_from(self._view.idle_since if not self._running.threads() else None)
+
+    async def _run_call(
+        self,
+        call: DispatchedToolUseEvent,
+        tool: BetaAnyRunnableTool,
+        confirmation: Literal["allow"] | None,
+        running: RunningCall,
+    ) -> None:
+        # Lets the events read together with the call resolve or deny it, and a cancelled consumer cancel this task.
+        await checkpoint()
+        if self._stopping.is_set() or running.tool_scope.cancel_called:
+            return
+        if call.id in self._handled or not self._view.is_waiting_on(call.id):
+            return
+
+        self._handled.add(call.id)
+        self._exit_stacks.set_current(call.session_thread_id)
+        # An event of the primary thread names no thread.
+        conversation_id = call.session_thread_id or self._view.primary_thread_id
+        with anyio.CancelScope(shield=True):
+            result = await self._execute(call, tool, conversation_id, running)
+            sent = result, False
+            if self._view.has_terminated(call.session_thread_id):
+                log.info("thread terminated; not posting the result tool=%s tool_use_id=%s", call.name, call.id)
+            else:
+                poster = ResultPoster(
+                    runner=self._runner, call=call, conversation_id=conversation_id, stopping=self._stopping
+                )
+                with anyio.move_on_after(running.post_timeout) as running.post_scope:
+                    sent = await poster.post(result)
+            self._yield(call, confirmation, sent=sent)
+        if running.post_scope.cancelled_caught and not self._runner._is_replaced():
+            log.warning(
+                "drain timeout exceeded; results may not have been posted session_id=%s", self._runner.session_id
+            )
+        self._countdown.record_activity()
+
+    async def _execute(
+        self,
+        call: DispatchedToolUseEvent,
+        tool: BetaAnyRunnableTool,
+        conversation_id: str | None,
+        running: RunningCall,
+    ) -> DispatchedToolResultParams:
+        log.info("executing tool tool=%s tool_use_id=%s", call.name, call.id)
+        input_ = dict(call.input)
+        with tool_use_span(
+            self._runner._scoped,
+            tool,
+            tool_use_id=call.id,
+            tool_name=call.name,
+            input=input_,
+            # The event types do not declare the field yet, so it is read as an event that has it gives it.
+            toolset_name=getattr(call, "toolset_name", None),
+            agent_tool=call.type == "agent.tool_use",
+            session_id=self._runner.session_id,
+            session_thread_id=call.session_thread_id,
+            conversation_id=conversation_id,
+        ) as span:
+            result, span.content = await self._call_tool(tool, call, input_, running)
+            if not (result.get("is_error") and running.tool_scope.cancel_called):
+                span.result = result
+        return result
+
+    async def _call_tool(
+        self,
+        tool: BetaAnyRunnableTool,
+        ev: DispatchedToolUseEvent,
+        input_: dict[str, object],
+        running: RunningCall,
+    ) -> tuple[DispatchedToolResultParams, Sequence[_SessionContent | BetaContent]]:
+        """Also returns the result's content as the tool's span records it."""
+        content: BetaFunctionToolResultType | None = None  # a tool may return None whatever its annotation says
+        is_error = True
+        # A thread cannot be stopped, so only the timeout ends the wait for a sync tool.
+        running.timeout.shield = isinstance(tool, _SYNC_RUNNABLES)
+        try:
+            with running.tool_scope, running.timeout:
+                content = tool_result_content(await run_runnable_tool(tool, input_, limiter=self._sync_tool_limiter))
+                is_error = False
+        except ToolError as e:
+            content = tool_error_content(e)
+        except Exception as e:
+            log.exception("tool %s raised", ev.name)
+            content = tool_error_content(e)
+
+        if running.timeout.cancel_called and not running.tool_scope.cancel_called:
+            content, is_error = f"tool {ev.name!r} timed out", True
+            await self._runner._on_call_stopped()
+        elif is_error and running.tool_scope.cancel_called:
+            content = f"tool {ev.name!r} was stopped, and may have already done some or all of its work"
+            await self._runner._on_call_stopped()
+
+        try:
+            session_content, recorded = _to_session_content(content)
+        except Exception:
+            content, is_error = f"tool {ev.name!r} returned neither a string nor content blocks", True
+            session_content, recorded = _to_session_content(content)
+        return _build_result_event(ev, session_content, is_error), recorded
+
+    def _yield(
+        self,
+        call: DispatchedToolUseEvent,
+        confirmation: Literal["allow", "deny"] | None,
+        *,
+        sent: tuple[DispatchedToolResultParams, bool] | None,
+    ) -> None:
+        result, posted = sent or (None, False)
+        self._results.send_nowait(
+            DispatchedToolCall(
+                event=call,
+                result=result,
+                tool_use_id=call.id,
+                name=call.name,
+                is_error=result is not None and result.get("is_error") is True,
+                posted=posted,
+                confirmation=confirmation,
+            )
+        )
+        self._tasks.start_soon(self._runner._on_yield)
 
 
-def ends_turn(ev: object) -> bool:
-    """Whether `ev` is a `session.status_idle` whose turn is over.
+class SessionView:
+    def __init__(self, seen_before: Mapping[str, float]) -> None:
+        self.primary_thread_id: str | None = None
+        """Only the primary thread exists at the history's first thread status event."""
 
-    Only `requires_action` leaves the turn open: the session resumes once a
-    client resolves the events it names. Every other stop reason ends the turn,
-    including one newer than this SDK's types.
-    """
-    if getattr(ev, "type", None) != "session.status_idle":
-        return False
-    return getattr(getattr(ev, "stop_reason", None), "type", None) != "requires_action"
+        self.idle_since: float | None = None
+        """When the idle that ended the turn, or a later idle or termination of a thread, was first read.
+
+        `None` unless the newest session status is an idle that ends the turn.
+        """
+
+        self.ended = False
+
+        self._terminated: dict[str | None, bool] = {}
+        """For each thread with a status, whether its newest one is a termination."""
+
+        self._seen_before = seen_before
+
+        self._seen_at: dict[str, float] = {}
+        """When each event was first read, for this view or the ones before it."""
+
+        self._calls: dict[str, TrackedCall] = {}
+
+    def without_events(self) -> SessionView:
+        return SessionView(self._seen_at)
+
+    def is_waiting_on(self, id: str) -> bool:
+        call = self._calls.get(id)
+        return call is not None and call.is_waited_on()
+
+    def is_resolved(self, id: str) -> bool:
+        """Whether the session no longer accepts a result for a call that was read."""
+        call = self._calls.get(id)
+        return call is None or call.thread_stop_reason not in (None, "retries_exhausted")
+
+    def has_terminated(self, thread: str | None) -> bool:
+        """Late input can make a terminated thread run again."""
+        return self._terminated.get(thread, False)
+
+    def is_behind_unanswered_call(self, event: DispatchedToolUseEvent, tools: Container[str]) -> bool:
+        # A thread that sends no status events never shows that the earlier call stopped waiting.
+        if event.session_thread_id is not None and event.session_thread_id not in self._terminated:
+            return False
+        call = self._calls[event.id]
+        return any(
+            earlier.is_unanswered(event.session_thread_id, tools)
+            # The earlier call may never get a result, so an idle that lists only the later one ends the wait.
+            and earlier.listed_at >= call.listed_at
+            for earlier in itertools.takewhile(lambda earlier: earlier is not call, self._calls.values())
+        )
+
+    def allowed_or_denied_calls(self) -> Iterator[tuple[DispatchedToolUseEvent, Literal["allow", "deny"] | None]]:
+        """Oldest first."""
+        for call in self._calls.values():
+            event = call.event
+            if event is None or self.has_terminated(event.session_thread_id):
+                continue
+            if call.is_denied():
+                yield event, "deny"
+            elif call.is_waited_on() and not call.is_unconfirmed():
+                yield event, call.confirmation
+
+    def unconfirmed_calls(self) -> list[DispatchedToolUseEvent]:
+        return [c.event for c in self._calls.values() if c.event and c.is_waited_on() and c.is_unconfirmed()]
+
+    def apply(self, ev: BetaManagedAgentsSessionEvent | BetaManagedAgentsStreamSessionEvents) -> None:
+        if ev.type == "event_start" or ev.type == "event_delta" or ev.id in self._seen_at:
+            return
+        self._seen_at[ev.id] = seen_at = self._seen_before.get(ev.id, anyio.current_time())
+
+        match ev.type:
+            case "agent.tool_use" | "agent.custom_tool_use":
+                self._apply_call(ev)
+            case "user.tool_result" | "agent.tool_result":
+                self._apply_result(ev.tool_use_id)
+            case "user.custom_tool_result":
+                self._apply_result(ev.custom_tool_use_id)
+            case "user.tool_confirmation":
+                for call in self._calls_among([ev.tool_use_id]):
+                    call.confirmation = call.confirmation or ("allow" if ev.result == "allow" else "deny")
+            case "session.status_terminated" | "session.deleted":
+                self.ended = True
+            case "session.status_idle":
+                self._apply_session_idle(ev, seen_at)
+            case "session.thread_status_running" | "session.thread_status_rescheduled":
+                self._apply_thread_status(ev.session_thread_id, terminated=False)
+            case "session.thread_status_idle" | "session.thread_status_terminated":
+                self._apply_thread_status(
+                    ev.session_thread_id, terminated=ev.type == "session.thread_status_terminated"
+                )
+                self._apply_thread_idle_or_terminated(ev, seen_at)
+            case _:
+                if ev.type.startswith("session.status_"):
+                    self.idle_since = None
+
+    def _apply_call(self, ev: DispatchedToolUseEvent) -> None:
+        # Moved to the end, so that the calls stay in the order of their events.
+        call = self._calls[ev.id] = self._calls.pop(ev.id, None) or TrackedCall()
+        call.event = ev
+        # A custom call runs only once an idle lists it: the server never lists one it refused.
+        if ev.session_thread_id or evaluated_permission(ev):
+            call.session_waits = True
+
+    def _apply_result(self, id: str) -> None:
+        # A denied call is kept, because it is yielded even when its result is read together with the denial.
+        if id in self._calls and not self._calls[id].is_denied():
+            del self._calls[id]
+
+    def _apply_session_idle(self, ev: BetaManagedAgentsSessionStatusIdleEvent, seen_at: float) -> None:
+        if ev.stop_reason.type == "requires_action":
+            self.idle_since = None
+            self._apply_listed(ev.stop_reason.event_ids)
+            return
+
+        self.idle_since = seen_at
+        # After `retries_exhausted` the session still accepts the results of the calls it was waiting on.
+        for call in self._calls.values():
+            call.session_waits = ev.stop_reason.type == "retries_exhausted" and call.session_waits is True
+
+    def _apply_thread_status(self, thread: str, *, terminated: bool) -> None:
+        self.primary_thread_id = self.primary_thread_id or thread
+        self._terminated[thread] = terminated
+
+    def _apply_thread_idle_or_terminated(
+        self,
+        ev: BetaManagedAgentsSessionThreadStatusIdleEvent | BetaManagedAgentsSessionThreadStatusTerminatedEvent,
+        seen_at: float,
+    ) -> None:
+        # This can make the primary thread run again, so the countdown starts over.
+        if self.idle_since is not None:
+            self.idle_since = max(self.idle_since, seen_at)
+
+        # A subagent's results stay on its own thread, so its idle is the sign, even over a later session idle.
+        stop_reason = ev.stop_reason.type if ev.type == "session.thread_status_idle" else ev.type
+        for call in self._calls.values():
+            if call.event is not None and call.event.session_thread_id == ev.session_thread_id:
+                call.thread_stop_reason = stop_reason
+        if ev.type == "session.thread_status_idle" and ev.stop_reason.type == "requires_action":
+            for call in self._apply_listed(ev.stop_reason.event_ids):
+                call.thread_stop_reason = None
+
+    def _apply_listed(self, ids: Sequence[str]) -> list[TrackedCall]:
+        calls = self._calls_among(ids)
+        for call in calls:
+            call.session_waits = True
+            call.listed_at = len(self._seen_at)
+        return calls
+
+    def _calls_among(self, ids: Sequence[str]) -> list[TrackedCall]:
+        """A new ID can be that of a later call."""
+        return [self._calls.setdefault(id, TrackedCall()) for id in ids if id in self._calls or id not in self._seen_at]
 
 
-async def _wait_first(*events: anyio.Event) -> None:
-    """Return as soon as any of `events` is set."""
-    async with anyio.create_task_group() as tg:
+class TrackedCall(BaseModel):
+    event: DispatchedToolUseEvent | None = None
+    """The stream can deliver the events that refer to a call before the call."""
 
-        async def _waiter(ev: anyio.Event) -> None:
-            await ev.wait()
-            tg.cancel_scope.cancel()
+    session_waits: bool | None = None
+    """Whether the call was made or listed by an idle since the session last ended a turn. `None` until that shows."""
 
-        for ev in events:
-            tg.start_soon(_waiter, ev)
+    listed_at: int = 0
+    """How many events were read when an idle last listed the call."""
+
+    thread_stop_reason: str | None = None
+    """`None` unless the call is a subagent's, and the latest idle or termination of its thread does not list it."""
+
+    confirmation: Literal["allow", "deny"] | None = None
+    """The result of the first confirmation. An unknown result counts as `deny`."""
+
+    def is_waited_on(self) -> bool:
+        return self.session_waits is True and self.thread_stop_reason is None
+
+    def is_denied(self) -> bool:
+        return self.event is not None and "deny" in (evaluated_permission(self.event), self.confirmation)
+
+    def is_unconfirmed(self) -> bool:
+        return self.confirmation is None and evaluated_permission(self.event) not in (None, "allow", "deny")
+
+    def is_unanswered(self, thread: str | None, tools: Container[str]) -> bool:
+        """The session can hold back the result of any other call until the later calls have theirs."""
+        if self.event is None or self.event.session_thread_id != thread or self.event.name not in tools:
+            return False
+        return not self.is_denied() and (self.session_waits is None or (self.is_waited_on() and self.is_unconfirmed()))
+
+
+def evaluated_permission(event: DispatchedToolUseEvent | None) -> str | None:
+    # `agent.custom_tool_use` does not declare the field. It is enforced if it ever has it.
+    return getattr(event, "evaluated_permission", None)
+
+
+class RunningCall:
+    def __init__(self, id: str) -> None:
+        self.id = id
+        self.tool_scope = anyio.CancelScope()
+        self.timeout = anyio.move_on_after(TOOL_TIMEOUT)
+        self.post_scope = anyio.CancelScope()
+        self.post_timeout = math.inf
+
+
+class RunningCalls:
+    """One call for each session thread."""
+
+    def __init__(self, *, limit: int | None, tasks: TaskGroup, after_each: Callable[[], None]) -> None:
+        self._limit = math.inf if limit is None else limit
+        self._tasks = tasks
+        self._after_each = after_each
+        self._finished = anyio.Event()
+
+        self._by_thread: dict[str | None, RunningCall] = {}
+        """`None` is the primary thread."""
+
+    def threads(self) -> Set[str | None]:
+        return self._by_thread.keys()
+
+    def try_start(self, call: DispatchedToolUseEvent, run: Callable[[RunningCall], Awaitable[None]]) -> None:
+        thread = call.session_thread_id
+        if len(self._by_thread) < self._limit and thread not in self._by_thread:
+            self._by_thread[thread] = RunningCall(call.id)
+            self._tasks.start_soon(self._run, thread, run)
+
+    def cancel_tools_if(self, condition: Callable[[str], bool]) -> None:
+        for call in self._by_thread.values():
+            if condition(call.id) and not call.timeout.cancel_called:
+                call.tool_scope.cancel()
+
+    def limit_tools_to(self, seconds: float) -> None:
+        for call in self._by_thread.values():
+            call.timeout.deadline = min(call.timeout.deadline, anyio.current_time() + seconds)
+
+    def limit_posts_to(self, seconds: float) -> None:
+        """Counts from now for a post that has begun, and from its start for a later one."""
+        for call in self._by_thread.values():
+            call.post_timeout = seconds
+            call.post_scope.deadline = anyio.current_time() + seconds
+
+    async def wait_for_all(self) -> None:
+        """Returns once no call is running. It never returns after a call raised."""
+        while self._by_thread:
+            self._finished = anyio.Event()
+            await self._finished.wait()
+
+    async def _run(self, thread: str | None, run: Callable[[RunningCall], Awaitable[None]]) -> None:
+        await run(self._by_thread[thread])
+        del self._by_thread[thread]
+        self._finished.set()
+        self._after_each()
+
+
+class ThreadExitStacks:
+    def __init__(self, session_id: str) -> None:
+        self._session_id = session_id
+        self._exit_stacks: dict[str | None, contextlib.AsyncExitStack[bool | None]] = {}
+
+    def set_current(self, thread: str | None) -> None:
+        exit_stack = self._exit_stacks.setdefault(thread, contextlib.AsyncExitStack())
+        current_session_thread.set(SessionThread((self._session_id, thread), exit_stack))
+
+    def close_soon_if(self, condition: Callable[[str | None], bool], tasks: TaskGroup) -> None:
+        for thread in list(filter(condition, self._exit_stacks)):
+            tasks.start_soon(self._close, self._exit_stacks.pop(thread))
+
+    async def close_all(self) -> None:
+        for exit_stack in self._exit_stacks.values():
+            await self._close(exit_stack)
+
+    async def _close(self, exit_stack: contextlib.AsyncExitStack[bool | None]) -> None:
+        with anyio.CancelScope(shield=True):
+            await aclose_runnable_tool(exit_stack)
+
+
+class IdleCountdown:
+    def __init__(self, max_idle: float | None) -> None:
+        self.max_idle = max_idle
+
+        self._active_at = anyio.current_time()
+        self._scope = anyio.CancelScope()
+
+    def new_cancel_scope(self) -> anyio.CancelScope:
+        """The end of the countdown cancels it."""
+        self._scope = anyio.CancelScope()
+        return self._scope
+
+    def record_activity(self) -> None:
+        self._active_at = anyio.current_time()
+
+    def count_from(self, idle_since: float | None) -> None:
+        if idle_since is None or self.max_idle is None:
+            self._scope.deadline = math.inf
+        else:
+            self._scope.deadline = max(idle_since, self._active_at) + self.max_idle
+
+    def ended_by(self, time: float) -> bool:
+        return self._scope.deadline <= time
+
+
+class ResultPoster:
+    """All its sends share one backoff and one retry window."""
+
+    def __init__(
+        self,
+        *,
+        runner: SessionToolRunner,
+        call: DispatchedToolUseEvent,
+        conversation_id: str | None,
+        stopping: anyio.Event,
+    ) -> None:
+        self._runner = runner
+        self._call = call
+        self._events = runner._events_for(conversation_id)
+        self._stopping = stopping
+        self._began_at = anyio.current_time()
+        self._attempts = itertools.count()
+
+    async def post(self, result: DispatchedToolResultParams) -> tuple[DispatchedToolResultParams, bool]:
+        """Returns `result`, or the error result that the API accepted in its place, and whether it was accepted."""
+        failure = await self._send(result)
+        if failure is None:
+            return result, True
+
+        # The call stays open after a refusal, so it needs a result.
+        if isinstance(failure, APIStatusError) and failure.status_code in (400, 413):
+            text = f"The API refused the result of tool {self._call.name!r}: {failure.message}"
+            error_result = _build_result_event(self._call, [{"type": "text", "text": text}], True)
+            if await self._send(error_result) is None:
+                return error_result, True
+
+        log.error("failed to send tool result session_id=%s tool_use_id=%s", self._runner.session_id, self._call.id)
+        return result, False
+
+    async def _send(self, result: DispatchedToolResultParams) -> Exception | None:
+        runner = self._runner
+        while not runner._is_replaced():
+            attempt = next(self._attempts)
+            try:
+                with anyio.fail_after(request_timeout(attempt)):
+                    await self._events.send(runner.session_id, events=[result], extra_headers=runner.extra_headers)
+                return None
+            except REQUEST_ERRORS as e:
+                log.warning(
+                    "tool result send failed session_id=%s tool_use_id=%s error=%r", runner.session_id, self._call.id, e
+                )
+                if is_fatal_status_error(e) or not await self._wait_to_retry(attempt):
+                    return e
+        return TimeoutError()
+
+    async def _wait_to_retry(self, attempt: int) -> bool:
+        delay = backoff(attempt, cap=SEND_BACKOFF_CAP)
+        with anyio.move_on_after(jitter(delay / 2, delay)):
+            # Only a stopping run stops retrying, after a last attempt at the end of the window.
+            await self._stopping.wait()
+            window_end = self._began_at + self._runner._send_retry_window()
+            if anyio.current_time() >= window_end:
+                return False
+            await anyio.sleep_until(window_end)
+        return True
+
+
+def request_timeout(attempt: int) -> float:
+    return REQUEST_TIMEOUT * backoff(attempt, cap=REQUEST_TIMEOUT_CAP / REQUEST_TIMEOUT)
+
+
+def check_max_concurrent_calls(value: int | None) -> None:
+    if value is not None and value < 1:
+        raise ValueError(f"max_concurrent_calls must be at least 1, or None for no limit (got {value})")
 
 
 @contextlib.asynccontextmanager
@@ -1181,29 +1077,33 @@ async def _run_session_tools(
     *,
     tools: Sequence[BetaAnyRunnableTool],
     max_idle: float | None = DEFAULT_MAX_IDLE,
+    max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
     environment_key: str | None = None,
     extra_headers: Headers | None = None,
-    send_retry_window: Callable[[], float | None] | None = None,
+    send_retry_window: Callable[[], float] = lambda: SEND_RETRY_WINDOW,
+    is_replaced: Callable[[], bool] = lambda: False,
+    on_idle: Callable[[], Awaitable[None]] = checkpoint,
+    on_yield: Callable[[], Awaitable[None]] = checkpoint,
+    on_call_stopped: Callable[[], Awaitable[None]] = checkpoint,
 ) -> AsyncIterator[AsyncIterator[DispatchedToolCall]]:
     """Internal: drive a `SessionToolRunner` as an async context manager.
 
-    Kept as a thin module-level shim because
-    `anthropic.lib.environments.EnvironmentWorker` enters the runner
-    inside its own task group and wants the context-manager shape for
-    deterministic cleanup, and feeds it the work-item lease TTL as the
-    tool-result send retry window via `send_retry_window` (re-read before
-    every retry; `None` until the first heartbeat means the default). New
-    code should iterate `SessionToolRunner` directly.
+    No result is posted once `is_replaced` is true. `on_idle` and `on_yield` run in tasks that end with the runner.
+    `on_call_stopped` is awaited after a tool was stopped or timed out, before its result is posted.
     """
     runner = SessionToolRunner(
         client,
         session_id,
         tools=tools,
         max_idle=max_idle,
+        max_concurrent_calls=max_concurrent_calls,
         environment_key=environment_key,
         extra_headers=extra_headers,
     )
-    if send_retry_window is not None:
-        runner._send_retry_window = send_retry_window  # noqa: SLF001
-    async with runner._run() as calls:  # noqa: SLF001
+    runner._send_retry_window = send_retry_window
+    runner._is_replaced = is_replaced
+    runner._on_idle = on_idle
+    runner._on_yield = on_yield
+    runner._on_call_stopped = on_call_stopped
+    async with runner._run() as calls:
         yield calls

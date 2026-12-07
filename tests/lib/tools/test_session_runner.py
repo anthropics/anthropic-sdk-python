@@ -1,2255 +1,2256 @@
-"""Tests for `SessionToolRunner` (the implementation behind
-`client.beta.sessions.events.tool_runner()`).
-
-We use lightweight stand-ins for `AsyncEvents` so each test can script the
-sequence of stream events, list events (for the reconcile pass), and per-call
-send failures. `asyncio.sleep` is left real so `await asyncio.sleep(0)` in
-the fake stream actually yields control to the event loop.
-"""
-
 from __future__ import annotations
 
+import os
+import sys
 import time
-import asyncio
+import logging
+import itertools
 import threading
-from typing import Any, Optional, cast
-from collections.abc import Callable, Sequence, Awaitable, AsyncIterator
-from typing_extensions import override
+import importlib.util
+from typing import Any, cast
+from pathlib import Path
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from collections.abc import Callable, Awaitable, AsyncIterable, AsyncIterator
 
+import anyio
 import httpx2
 import pytest
+import anyio.to_thread
+import anyio.from_thread
+from pytest import param
 
-from anthropic import APIStatusError
+from anthropic import NotGiven, NotFoundError, AnthropicError, AsyncAnthropic, not_given, beta_async_tool
+from anthropic.lib import environments
 from anthropic._compat import PYDANTIC_V1
-from anthropic.lib.tools import ToolError, BetaBuiltinFunctionTool, _beta_session_runner as session_runner_mod
-from anthropic.types.beta import BetaToolParam
-from anthropic.lib.tools._beta_session_runner import (
-    SessionToolRunner,
-    DispatchedToolCall,
+from anthropic.lib.tools import ToolError
+from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
+from anthropic.types.beta.sessions import (
+    BetaManagedAgentsSessionEvent,
+    BetaManagedAgentsStreamSessionEvents,
+    beta_managed_agents_session_status_idle_event as session_idle,
+    beta_managed_agents_session_thread_status_idle_event as thread_idle,
+)
+from anthropic.lib.tools.agent_toolset import BASH_DEFAULT_TIMEOUT, BashSession, AgentToolContext, beta_bash_tool
+
+from . import _fake_sessions_api
+from ._fake_sessions_api import (
+    MCP,
+    CHILD,
+    IMAGE,
+    GRADER,
+    PRIMARY,
+    MIN_LATENCY,
+    TOOL_OVERHEAD,
+    Call,
+    Step,
+    Tool,
+    SyncTool,
+    run,
+    cases,
+    timed,
+    target,
+    raising,
+    running,
+    returning,
+    wait_until,
+    once_cancelled,
+    requiring_action,
+)
+from .test_agent_toolset import COMMAND_NOT_RUN, is_running
+from ...test_open_telemetry import type_names
+
+A, B = Call("a", "bash"), Call("b", "bash")
+A_FOR_10S = Call("a", seconds=10)
+ASK_A, ASK_B = Call("a", permission="ask"), Call("b", permission="ask")
+CUSTOM_A, CUSTOM_B = Call("a", "lookup", custom=True), Call("b", "lookup", custom=True)
+CHILD_A, CHILD_B = Call("a", thread=CHILD), Call("b", thread=CHILD)
+CHILD_A_FOR_10S = Call("a", thread=CHILD, seconds=10)
+UNOWNED_A, UNOWNED_B = Call("a", "other_clients_tool"), Call("b", "other_clients_tool")
+UNOWNED_CHILD_A = Call("a", "other_clients_tool", CHILD)
+CHILD_ASK_A = Call("a", thread=CHILD, permission="ask")
+DENY_A = Call("a", permission="deny")
+REFUSED_A = replace(CUSTOM_A, permission="deny")
+APPS_A = Call("a", "other_clients_tool", custom=True)
+SERVERS_A = Call("a", "web_fetch", by_server=True)
+MCP_ASK_A = Call("a", "lookup", by_server=True, permission="ask", extra=MCP)
+TIMED_OUT = "tool 'bash' timed out"
+STOPPED = "tool 'bash' was stopped, and may have already done some or all of its work"
+ENDED_TURN: list[Step] = [(0, "start_turn"), (0, "end_turn")]
+IDLE_WHILE_A_SUBAGENT_RUNS: list[Step] = [*running(CHILD), (0, "exhaust_retries")]
+
+IN_HISTORY_OR_LIVE = pytest.mark.parametrize("at", [0, 1], ids=["in_history", "live"])
+ON_A_REAL_CLOCK = pytest.mark.parametrize(
+    "backend",
+    ["asyncio", param("trio", marks=pytest.mark.skipif(not importlib.util.find_spec("trio"), reason="no trio"))],
 )
 
 
-@pytest.fixture(autouse=True)
-def _intercept_scoped_client(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
-    """Make `_scoped_client` return the parent client unchanged so the runner's
-    requests land on the test fakes.
+def about(seconds: float | list[float]) -> object:
+    return pytest.approx(seconds, abs=0.05)  # pyright: ignore[reportUnknownMemberType]
 
-    The real `_scoped_client` builds an `AsyncAnthropic` sub-client for
-    request scoping; the tests use a `_FakeClient` whose only API surface is
-    `.beta.sessions.events`, so the sub-client construction would fail. The
-    auth-specific tests further down install their own `_scoped_client`
-    override (via the `scoped_calls` fixture) to assert on the args.
-    """
 
-    def passthrough(client: Any, _key: str | None) -> Any:
-        return client
+def text(value: object) -> dict[str, object]:
+    return {"type": "text", "text": value}
 
-    monkeypatch.setattr(session_runner_mod, "_scoped_client", passthrough)
 
+def content(call: DispatchedToolCall) -> Any:
+    return cast(Any, call.result)["content"]
 
-@pytest.fixture()
-def scoped_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Record every `_scoped_client(client, environment_key)` call; still
-    returns the parent client (the autouse fixture's behaviour) so the runner
-    keeps using the test fakes."""
-    calls: list[dict[str, Any]] = []
 
-    def fake_factory(client: Any, environment_key: str | None) -> Any:
-        calls.append({"environment_key": environment_key})
-        return client
+def emitting(*calls: Call) -> list[Step]:
+    return [*running(calls[0].thread), (1, "emit_calls", *calls)]
 
-    monkeypatch.setattr(session_runner_mod, "_scoped_client", fake_factory)
-    return calls
 
+def in_one_chunk(call: Call) -> list[Step]:
+    return [(0, "start_turn"), (1, "deliver_in_one_chunk"), (1, "emit_calls", call)]
 
-class _StubEvent:
-    """Stand-in for the various session event types — only the fields the
-    runner reads are populated."""
 
-    def __init__(self, type: str, **kw: Any) -> None:
-        self.type = type
-        for k, v in kw.items():
-            setattr(self, k, v)
+def new_turn_with(call: Call) -> list[Step]:
+    return [(1, "start_turn", call.thread), (1, "emit_calls", call)]
 
 
-def _tool_use(
-    id: str,
-    name: str,
-    input: dict[str, Any],
-    *,
-    evaluated_permission: str | None = None,
-    session_thread_id: str | None = None,
-) -> _StubEvent:
-    # `evaluated_permission` is always present on the real (typed) event —
-    # `None` unless the server evaluated a permission policy for the call.
-    # So is `session_thread_id`, which is `None` for a call of the primary thread.
-    return _StubEvent(
-        "agent.tool_use",
-        id=id,
-        name=name,
-        input=input,
-        evaluated_permission=evaluated_permission,
-        session_thread_id=session_thread_id,
-    )
+def cleaning_up_for(seconds: float, seen: list[str]) -> Callable[[Any], Awaitable[Any]]:
+    async def fn(_input: object) -> None:
+        try:
+            await anyio.sleep_forever()
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.sleep(seconds)
+            seen.append("cleaned up")
 
+    return fn
 
-def _tool_result(tool_use_id: str) -> _StubEvent:
-    return _StubEvent("user.tool_result", tool_use_id=tool_use_id)
 
+def setting(name: str, value: object) -> Callable[[SessionToolRunner], Awaitable[None]]:
+    async def consumer(runner: SessionToolRunner) -> None:
+        async for _ in runner:
+            setattr(runner, name, value)
 
-def _tool_confirmation(tool_use_id: str, result: str) -> _StubEvent:
-    """The user's allow/deny verdict for an ask-gated (`always_ask`) tool call."""
-    return _StubEvent("user.tool_confirmation", id=f"conf_{tool_use_id}", tool_use_id=tool_use_id, result=result)
+    return consumer
 
 
-def _custom_tool_use(id: str, name: str, input: dict[str, Any], *, session_thread_id: str | None = None) -> _StubEvent:
-    """A CUSTOM (user-defined) tool call — the agent emits `agent.custom_tool_use`
-    rather than `agent.tool_use` for these."""
-    return _StubEvent("agent.custom_tool_use", id=id, name=name, input=input, session_thread_id=session_thread_id)
+async def stop_at_the_first_call(runner: SessionToolRunner) -> None:
+    iterator: Any = aiter(runner)
+    await anext(iterator)
+    await iterator.aclose()
 
 
-def _custom_tool_result(custom_tool_use_id: str) -> _StubEvent:
-    return _StubEvent("user.custom_tool_result", custom_tool_use_id=custom_tool_use_id)
+async def until_done_twice(runner: SessionToolRunner) -> None:
+    await runner.until_done()
+    await runner.until_done()
 
 
-def _terminated() -> _StubEvent:
-    return _StubEvent("session.status_terminated")
-
-
-def _thread_terminated(session_thread_id: str) -> _StubEvent:
-    return _StubEvent("session.thread_status_terminated", session_thread_id=session_thread_id)
-
-
-def _idle(stop_reason: str) -> _StubEvent:
-    return _StubEvent("session.status_idle", stop_reason=_StubEvent(stop_reason))
-
-
-def _idle_end_turn() -> _StubEvent:
-    return _idle("end_turn")
-
-
-def _result_content(item: DispatchedToolCall) -> Any:
-    """The content blocks the runner computed and posted back, as carried in
-    `result` (the flat `content` convenience field was removed)."""
-    return cast(Any, item.result)["content"]
-
-
-def _result_text(item: DispatchedToolCall) -> str:
-    """Concatenated text of the posted-back result's text blocks."""
-    return "".join(b.get("text", "") for b in _result_content(item) if b.get("type") == "text")
-
-
-def _api_status_error(code: int) -> APIStatusError:
-    request = httpx2.Request("POST", "https://api.example/x")
-    response = httpx2.Response(status_code=code, request=request, content=b"{}")
-    return APIStatusError("boom", response=response, body=None)
-
-
-class _FakeStream:
-    """Stand-in for the AsyncStream returned by `events.stream()`.
-
-    Yields scripted events in order; once exhausted, blocks forever (the real
-    stream stays open until a network event closes it). If `raise_after` is
-    set, raises `raise_with` after producing that many events — used to
-    exercise the reconnect-with-backoff path.
-    """
-
-    def __init__(
-        self,
-        events: list[_StubEvent],
-        *,
-        raise_after: int | None = None,
-        raise_with: BaseException | None = None,
-    ) -> None:
-        self._events = events
-        self._raise_after = raise_after
-        self._raise_with = raise_with
-
-    async def __aenter__(self) -> _FakeStream:
-        return self
-
-    async def __aexit__(self, *exc: object) -> None:
-        return None
-
-    def __aiter__(self) -> Any:
-        return self._gen()
-
-    async def _gen(self) -> Any:
-        for i, ev in enumerate(self._events):
-            yield ev
-            # Yield control so the dispatch task can pick up the event we just
-            # produced before we run on to the next one.
-            await asyncio.sleep(0)
-            if self._raise_after is not None and i + 1 == self._raise_after:
-                assert self._raise_with is not None
-                raise self._raise_with
-        # Keep the connection "open" until cancelled.
-        await asyncio.Event().wait()
-
-
-class FakeAsyncEvents:
-    def __init__(
-        self,
-        *,
-        streams: list[_FakeStream | BaseException] | None = None,
-        stream_events: list[_StubEvent] | None = None,
-        list_events: list[_StubEvent] | None = None,
-        list_events_per_call: list[list[_StubEvent | BaseException]] | None = None,
-        list_raises: BaseException | None = None,
-        send_failures: Sequence[BaseException | None] | None = None,
-    ) -> None:
-        if streams is not None:
-            self._streams: list[_FakeStream | BaseException] = list(streams)
-        elif stream_events is not None:
-            self._streams = [_FakeStream(stream_events)]
-        else:
-            self._streams = [_FakeStream([])]
-        self._list_events = list(list_events or [])
-        # When set, each `list()` call consumes the next entry (falling back
-        # to `list_events` once exhausted) so reconnect tests can script a
-        # different history per reconcile pass. An exception in an entry is raised at that point.
-        self._list_events_per_call = [list(evs) for evs in (list_events_per_call or [])]
-        self._list_raises = list_raises
-        self._send_failures: list[BaseException | None] = list(send_failures or [])
-        self.send_calls: list[dict[str, Any]] = []
-        self.stream_calls: int = 0
-        self.stream_headers: list[Any] = []
-        self.list_headers: list[Any] = []
-
-    async def stream(self, _session_id: str, *, extra_headers: Any = None) -> _FakeStream:
-        self.stream_calls += 1
-        self.stream_headers.append(extra_headers)
-        if not self._streams:
-            return _FakeStream([])  # block forever; mirrors a fresh connection
-        nxt = self._streams.pop(0)
-        if isinstance(nxt, BaseException):
-            raise nxt
-        return nxt
-
-    def list(self, _session_id: str, *, limit: int = 1000, extra_headers: Any = None) -> Any:  # noqa: ARG002
-        list_raises = self._list_raises
-        self.list_headers.append(extra_headers)
-        list_events = self._list_events_per_call.pop(0) if self._list_events_per_call else self._list_events
-
-        async def _gen() -> Any:
-            for ev in list_events:
-                if isinstance(ev, BaseException):
-                    raise ev
-                yield ev
-            if list_raises is not None:
-                raise list_raises
-
-        return _gen()
-
-    async def send(self, session_id: str, *, events: list[Any], extra_headers: Any = None) -> None:
-        idx = len(self.send_calls)
-        self.send_calls.append({"session_id": session_id, "events": events, "extra_headers": extra_headers})
-        if idx < len(self._send_failures):
-            err = self._send_failures[idx]
-            if err is not None:
-                raise err
-
-
-class _FakeTool:
-    def __init__(
-        self,
-        name: str,
-        fn: Callable[[dict[str, Any]], Awaitable[Any]],
-        *,
-        close: Callable[[], Any] | None = None,
-    ) -> None:
-        self.name = name
-        self._fn = fn
-        if close is not None:
-            self.close = close
-
-    def call(self, input: dict[str, Any]) -> Any:
-        return self._fn(input)
-
-
-class _SyncTool(BetaBuiltinFunctionTool):
-    """A real `BetaBuiltinFunctionTool`, unlike `_FakeTool`, so `run_runnable_tool`
-    takes its sync-tool branch."""
-
-    def __init__(self, name: str, fn: Callable[[object], str]) -> None:
-        self._name = name
-        self._fn = fn
-
-    @override
-    def to_dict(self) -> BetaToolParam:
-        return {"name": self._name, "input_schema": {"type": "object"}}
-
-    @override
-    def call(self, input: object) -> str:
-        return self._fn(input)
-
-
-class _FakeClient:
-    """Minimal stand-in for `AsyncAnthropic` — only exposes the resource path
-    the runner reads."""
-
-    _tracer = None
-
-    def __init__(self, events: FakeAsyncEvents) -> None:
-        self.beta = type(
-            "_Beta",
-            (),
-            {"sessions": type("_Sessions", (), {"events": events})()},
-        )()
-
-    @property
-    def open_telemetry(self) -> dict[str, Any]:
-        return {}
-
-    def with_options(self, **_options: Any) -> _FakeClient:
-        """The copy that sends a thread's tool results is this client: the fake events record every send."""
-        return self
-
-
-async def _run_with_fakes(
-    *,
-    events: FakeAsyncEvents,
-    tools: list[Any],
-    max_idle: float | None = None,
-    environment_key: str | None = None,
-    extra_headers: dict[str, Any] | None = None,
-) -> AsyncIterator[DispatchedToolCall]:
-    client = _FakeClient(events)
-    runner = SessionToolRunner(
-        cast(Any, client),
-        "s_1",
-        tools=tools,
-        max_idle=max_idle,
-        environment_key=environment_key,
-        extra_headers=extra_headers,
-    )
-    async for call in runner:
-        yield call
-
-
-# ---------- happy-path / basic termination ---------------------------------
-
-
-@pytest.mark.asyncio()
-async def test_yields_completed_tool_call() -> None:
-    async def echo(input: dict[str, Any]) -> str:
-        return f"got {input.get('x')}"
-
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {"x": 42}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    item = items[0]
-    assert isinstance(item, DispatchedToolCall)
-    assert item.tool_use_id == "tu_1"
-    assert item.name == "echo"
-    assert item.event.input == {"x": 42}
-    assert item.is_error is False
-    assert item.posted is True
-    assert _result_text(item) == "got 42"
-    # The reshaped DispatchedToolCall embeds the originating event and the
-    # posted-back result block, alongside the flat convenience fields.
-    assert item.event.id == "tu_1"
-    assert item.result is not None
-    assert item.result["type"] == "user.tool_result"
-    assert item.result["tool_use_id"] == "tu_1"
-    assert item.result.get("is_error") is False
-
-    assert len(events.send_calls) == 1
-    sent = events.send_calls[0]["events"][0]
-    assert sent["type"] == "user.tool_result"
-    assert sent["tool_use_id"] == "tu_1"
-    assert sent["is_error"] is False
-
-
-@pytest.mark.asyncio()
-async def test_a_tool_that_returns_none_posts_no_output_and_the_loop_goes_on() -> None:
-    # A tool with nothing to say returns None: the result reads "(no output)", it is not an error, and the next
-    # call in the stream is still dispatched.
-    async def silent(_input: dict[str, Any]) -> Any:
-        return None
-
-    async def echo(input: dict[str, Any]) -> str:
-        return f"got {input.get('x')}"
-
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "silent", {}), _tool_use("tu_2", "echo", {"x": 1}), _terminated()]
-    )
-
-    items = [
-        item
-        async for item in _run_with_fakes(events=events, tools=[_FakeTool("silent", silent), _FakeTool("echo", echo)])
-    ]
-
-    assert [item.tool_use_id for item in items] == ["tu_1", "tu_2"]
-    assert items[0].is_error is False and items[0].posted is True
-    assert _result_text(items[0]) == "(no output)"
-    assert _result_text(items[1]) == "got 1"
-    assert len(events.send_calls) == 2
-
-
-@pytest.mark.asyncio()
-async def test_yields_error_for_failing_tool() -> None:
-    async def boom(_input: dict[str, Any]) -> str:
-        raise RuntimeError("nope")
-
-    tool = _FakeTool("boom", boom)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "boom", {}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    assert items[0].is_error is True
-    assert items[0].posted is True
-    assert "RuntimeError" in _result_text(items[0])
-
-
-@pytest.mark.asyncio()
-async def test_unknown_tool_skipped_by_default() -> None:
-    """An unregistered tool name is assumed to belong to the other client
-    servicing the session, so it is skipped — not answered in place. The call
-    is still yielded (`posted=False` / `is_error=False` / `result=None`)
-    and nothing is posted."""
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "missing", {}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[])]
-
-    assert len(items) == 1
-    assert items[0].is_error is False
-    assert items[0].posted is False
-    assert items[0].result is None
-    assert events.send_calls == []
-
-
-@pytest.mark.asyncio()
-async def test_skips_already_answered_events() -> None:
-    """Tool result already in history (via reconcile) should suppress
-    re-execution of the same tool_use seen on the live stream."""
-    counter = {"calls": 0}
-
-    async def increment(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "done"
-
-    tool = _FakeTool("inc", increment)
-    events = FakeAsyncEvents(
-        list_events=[_tool_use("tu_1", "inc", {}), _tool_result("tu_1")],
-        stream_events=[_tool_use("tu_1", "inc", {}), _terminated()],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0
-    assert items == []
-
-
-# ---------- custom-tool dispatch ------------------------------------------
-
-
-@pytest.mark.asyncio()
-async def test_yields_completed_custom_tool_call() -> None:
-    """A CUSTOM (user-defined) tool call arrives as `agent.custom_tool_use` and
-    must be answered with `user.custom_tool_result` — keyed by
-    `custom_tool_use_id` — not `user.tool_result`."""
-
-    async def weather(input: dict[str, Any]) -> str:
-        return f"sunny in {input.get('city')}"
-
-    tool = _FakeTool("get_weather", weather)
-    events = FakeAsyncEvents(stream_events=[_custom_tool_use("ctu_1", "get_weather", {"city": "SF"}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    item = items[0]
-    assert item.tool_use_id == "ctu_1"
-    assert item.name == "get_weather"
-    assert item.event.input == {"city": "SF"}
-    assert item.is_error is False
-    assert item.posted is True
-    assert _result_text(item) == "sunny in SF"
-    # The embedded event is the custom-tool-use event, and the posted-back
-    # result is a custom tool result keyed by custom_tool_use_id.
-    assert item.event.type == "agent.custom_tool_use"
-    result = cast(Any, item.result)
-    assert result["type"] == "user.custom_tool_result"
-    assert result["custom_tool_use_id"] == "ctu_1"
-    assert result.get("is_error") is False
-
-    assert len(events.send_calls) == 1
-    sent = events.send_calls[0]["events"][0]
-    assert sent["type"] == "user.custom_tool_result"
-    assert sent["custom_tool_use_id"] == "ctu_1"
-    assert sent["is_error"] is False
-
-
-@pytest.mark.asyncio()
-async def test_dispatches_builtin_and_custom_tools_in_one_stream() -> None:
-    """A single stream carrying both an `agent.tool_use` and an
-    `agent.custom_tool_use` dispatches both, each answered with its matching
-    result-event type."""
-
-    async def echo(input: dict[str, Any]) -> str:
-        return f"echo {input.get('x')}"
-
-    async def weather(_input: dict[str, Any]) -> str:
-        return "sunny"
-
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_1", "echo", {"x": 1}),
-            _custom_tool_use("ctu_1", "get_weather", {}),
-            _terminated(),
-        ]
-    )
-
-    items = [
-        item
-        async for item in _run_with_fakes(
-            events=events, tools=[_FakeTool("echo", echo), _FakeTool("get_weather", weather)]
-        )
-    ]
-
-    by_id = {it.tool_use_id: it for it in items}
-    assert set(by_id) == {"tu_1", "ctu_1"}
-    builtin_result = by_id["tu_1"].result
-    custom_result = by_id["ctu_1"].result
-    assert builtin_result is not None and custom_result is not None
-    assert by_id["tu_1"].event.type == "agent.tool_use"
-    assert builtin_result["type"] == "user.tool_result"
-    assert by_id["ctu_1"].event.type == "agent.custom_tool_use"
-    assert custom_result["type"] == "user.custom_tool_result"
-    # Both result events were posted, each with the matching type.
-    posted = {call["events"][0]["type"] for call in events.send_calls}
-    assert posted == {"user.tool_result", "user.custom_tool_result"}
-
-
-@pytest.mark.asyncio()
-async def test_skips_already_answered_custom_tool() -> None:
-    """A custom tool whose `user.custom_tool_result` is already in history (via
-    reconcile) is not re-executed when the same `agent.custom_tool_use` is then
-    seen on the live stream."""
-    counter = {"calls": 0}
-
-    async def weather(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "sunny"
-
-    events = FakeAsyncEvents(
-        list_events=[_custom_tool_use("ctu_1", "get_weather", {}), _custom_tool_result("ctu_1")],
-        stream_events=[_custom_tool_use("ctu_1", "get_weather", {}), _terminated()],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("get_weather", weather)])]
-
-    assert counter["calls"] == 0
-    assert items == []
-
-
-# ---------- skip unowned tools (split-client partial fulfillment) -----------
-
-
-@pytest.mark.asyncio()
-async def test_skips_unowned_builtin_and_custom_tools_by_default() -> None:
-    """Default split-client behavior: a tool-call event whose name is not in
-    the runner's registry belongs to the other client servicing the session
-    (e.g. the customer's app backend handling custom tools). The runner must
-    post NO result for it, claim nothing, and leave the `tool_use_id`
-    pending — while still yielding the `DispatchedToolCall` so the caller can
-    observe the unowned dispatch (`posted=False`, `is_error=False`,
-    `result=None`). A registered tool in the same stream still runs, and the
-    registry miss must not raise."""
-    ran = {"echo": 0}
-
-    async def echo(_input: dict[str, Any]) -> str:
-        ran["echo"] += 1
-        return "ok"
-
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("evt_99", "not_ours", {}),
-            _custom_tool_use("cevt_99", "app_backend_tool", {}),
-            _tool_use("tu_ok", "echo", {}),
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)])]
-
-    by_id = {it.tool_use_id: it for it in items}
-    assert set(by_id) == {"evt_99", "cevt_99", "tu_ok"}
-
-    builtin = by_id["evt_99"]
-    assert builtin.name == "not_ours"
-    assert builtin.event.type == "agent.tool_use"
-    assert builtin.is_error is False, "a skipped call is not an error"
-    assert builtin.posted is False, "nothing was sent for an unowned tool"
-    assert builtin.result is None, "no user.tool_result was ever built"
-
-    custom = by_id["cevt_99"]
-    assert custom.name == "app_backend_tool"
-    assert custom.event.type == "agent.custom_tool_use"
-    assert custom.is_error is False, "a skipped call is not an error"
-    assert custom.posted is False, "nothing was sent for an unowned custom tool"
-    assert custom.result is None, "no user.custom_tool_result was ever built"
-
-    owned = by_id["tu_ok"]
-    assert owned.is_error is False
-    assert owned.posted is True
-    assert owned.result is not None and owned.result["type"] == "user.tool_result"
-
-    assert ran["echo"] == 1, "the registered tool should still have run"
-    # Only the owned tool's result reached the session; nothing for the unowned.
-    assert len(events.send_calls) == 1
-    assert events.send_calls[0]["events"][0]["tool_use_id"] == "tu_ok"
-
-
-@pytest.mark.asyncio()
-@pytest.mark.parametrize(
-    ("approved", "in_history"),
-    [(False, True), (True, True), (True, False)],
+@IN_HISTORY_OR_LIVE
+@cases(
+    "call, result",
+    builtin=(A, {"type": "user.tool_result", "tool_use_id": "a"}),
+    custom=(CUSTOM_A, {"type": "user.custom_tool_result", "custom_tool_use_id": "a"}),
 )
-async def test_skipped_unowned_tool_does_not_trip_idle(approved: bool, in_history: bool) -> None:
-    """A skipped (unanswered) unowned tool_use stays OUT of the end-turn
-    accounting: reconcile sees history ending on an `end_turn` idle but with
-    the unowned tool_use still unanswered, so it must NOT arm the idle
-    countdown — the runner has not handled that call, its owner still has to.
-
-    A correct runner therefore stays alive past `max_idle` (the iterator
-    never completes); a buggy one would idle-stop almost immediately.
-    """
-    # An end_turn idle with the unowned tool_use still unanswered.
-    unanswered = (
-        [
-            _tool_use("evt_pending", "not_ours", {}, evaluated_permission="ask"),
-            _idle_end_turn(),
-            _tool_confirmation("evt_pending", "allow"),
-        ]
-        if approved
-        else [_tool_use("evt_pending", "not_ours", {}), _idle_end_turn()]
-    )
-    events = FakeAsyncEvents(
-        list_events=unanswered if in_history else [],
-        stream_events=[] if in_history else unanswered,
-    )
-    seen: list[DispatchedToolCall] = []
-
-    async def drive() -> None:
-        async for call in _run_with_fakes(events=events, tools=[], max_idle=0.1):
-            seen.append(call)
-
-    # If the unowned tool wrongly armed the idle clock the runner would stop
-    # ~0.1s in and `drive()` would return; a correct runner blocks until the
-    # (never-arriving) owner answers, so `wait_for` must time out instead.
-    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
-        await asyncio.wait_for(drive(), timeout=1.0)
-
-    assert len(seen) >= 1, "the unowned call must still be surfaced"
-    call = seen[0]
-    assert call.tool_use_id == "evt_pending"
-    assert call.posted is False
-    assert call.is_error is False
-    assert call.result is None, "no result was built for the skipped call"
-    assert events.send_calls == [], "runner must not post a result it does not own"
-
-
-# ---------- confirmation gating (always_ask tools) --------------------------
-
-
-@pytest.mark.asyncio()
-async def test_ask_tool_blocks_without_confirmation() -> None:
-    """An `agent.tool_use` whose `evaluated_permission` is `ask` (an
-    `always_ask` tool) must NOT execute on arrival — it is held until the
-    matching `user.tool_confirmation` event. Here none ever arrives, so the
-    tool never runs, nothing is posted, and nothing is yielded."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "gated", {}, evaluated_permission="ask"), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0, "an ask-gated tool must not run before its confirmation"
-    assert events.send_calls == [], "no result may be posted for an unconfirmed call"
-    assert items == []
-
-
-@pytest.mark.asyncio()
-async def test_ask_tool_executes_after_allow_confirmation() -> None:
-    """An `allow` confirmation releases the held call: the tool runs, the
-    result is posted, and the yielded call records `confirmation="allow"`."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-            _tool_confirmation("tu_1", "allow"),
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 1
-    assert len(items) == 1
-    call = items[0]
-    assert call.confirmation == "allow"
-    assert call.posted is True
-    assert call.is_error is False
-    assert _result_text(call) == "ran"
-    assert len(events.send_calls) == 1
-    assert events.send_calls[0]["events"][0]["tool_use_id"] == "tu_1"
-
-
-@pytest.mark.asyncio()
-async def test_ask_tool_denied_never_executes() -> None:
-    """A `deny` confirmation resolves the held call without executing it:
-    nothing runs, nothing is posted (the denial itself resolves the call
-    server-side), and the call is still yielded for observability with
-    `confirmation="deny"` / `posted=False` / `result=None`."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-            _tool_confirmation("tu_1", "deny"),
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0, "a denied tool must never run"
-    assert events.send_calls == [], "the denial resolves the call; the runner must post nothing"
-    assert len(items) == 1
-    call = items[0]
-    assert call.confirmation == "deny"
-    assert call.posted is False
-    assert call.is_error is False
-    assert call.result is None
-
-
-@pytest.mark.asyncio()
-async def test_pre_denied_tool_never_executes() -> None:
-    """A call the server already evaluated to `deny` needs no confirmation —
-    it must never execute and nothing may be posted for it."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "gated", {}, evaluated_permission="deny"), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0
-    assert events.send_calls == []
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-    assert items[0].posted is False
-    assert items[0].result is None
-
-
-@pytest.mark.asyncio()
-async def test_confirmation_in_history_releases_ask_call() -> None:
-    """An ask-gated call whose `allow` confirmation is already in history
-    (e.g. it was posted while the runner was disconnected) executes on the
-    reconcile pass — the verdict is recorded before pending calls are routed."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        list_events=[
-            _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-            _tool_confirmation("tu_1", "allow"),
-        ],
-        stream_events=[_terminated()],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 1
-    assert len(items) == 1
-    assert items[0].confirmation == "allow"
-    assert items[0].posted is True
-
-
-@pytest.mark.asyncio()
-async def test_denied_ask_call_does_not_block_idle_stop() -> None:
-    """A denied call counts as resolved in the reconcile idle accounting:
-    history ends on an `end_turn` idle with the denied call unanswered (no
-    result event ever exists for it), and the runner must still arm the idle
-    countdown and stop on its own rather than wait forever for a result."""
-    events = FakeAsyncEvents(
-        list_events=[
-            _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-            _tool_confirmation("tu_1", "deny"),
-            _idle_end_turn(),
-        ],
-        stream_events=[],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
-
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-    assert events.send_calls == []
-
-
-@pytest.mark.asyncio()
-async def test_held_ask_call_keeps_runner_alive() -> None:
-    """While a call awaits its confirmation the runner must keep running —
-    even if history (defensively) ends on an `end_turn` idle — so the
-    verdict can still arrive and be acted on."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        list_events=[_tool_use("tu_1", "gated", {}, evaluated_permission="ask"), _idle_end_turn()],
-        stream_events=[],
-    )
-
-    async def drive() -> None:
-        async for _ in _run_with_fakes(events=events, tools=[tool], max_idle=0.1):
-            pass
-
-    # A runner that wrongly armed the idle clock would stop ~0.1s in and
-    # `drive()` would return; a correct one blocks awaiting the confirmation.
-    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
-        await asyncio.wait_for(drive(), timeout=1.0)
-
-    assert counter["calls"] == 0
-    assert events.send_calls == []
-
-
-@pytest.mark.asyncio()
-async def test_live_idle_while_call_held_keeps_runner_alive() -> None:
-    """An `end_turn` idle arriving on the LIVE stream while a call is held
-    for confirmation must not start the idle countdown — stopping would drop
-    the call when its verdict later arrives. (The reconcile-path counterpart
-    is `test_held_ask_call_keeps_runner_alive`.)"""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "gated", {}, evaluated_permission="ask"), _idle_end_turn()],
-    )
-
-    async def drive() -> None:
-        async for _ in _run_with_fakes(events=events, tools=[tool], max_idle=0.1):
-            pass
-
-    # A runner that armed the idle clock would stop ~0.1s in and `drive()`
-    # would return; a correct one blocks awaiting the confirmation.
-    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
-        await asyncio.wait_for(drive(), timeout=1.0)
-
-    assert counter["calls"] == 0
-    assert events.send_calls == []
-
-
-@pytest.mark.asyncio()
-async def test_reconnect_does_not_double_dispatch_held_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A call held on the live stream whose `allow` confirmation shows up in
-    the reconcile history after a reconnect is dispatched exactly once: the
-    routing pass applies the recorded verdict, the history loop must not also
-    release the held copy. The first result post fails permanently so a
-    duplicate enqueue would visibly re-execute the tool."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    gated_call = _tool_use("tu_1", "gated", {}, evaluated_permission="ask")
-    events = FakeAsyncEvents(
-        streams=[
-            # First connection: the gated call arrives live (and is held), then
-            # the stream drops with a transient error.
-            _FakeStream([gated_call], raise_after=1, raise_with=httpx2.ReadError("dropped")),
-            _FakeStream([_terminated()]),
-        ],
-        # The reconcile after the reconnect sees both the held call and its
-        # allow verdict; the initial reconcile saw an empty history.
-        list_events_per_call=[[], [gated_call, _tool_confirmation("tu_1", "allow")]],
-        send_failures=[_api_status_error(400)],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 1, "the confirmed call must be dispatched exactly once"
-    assert len([it for it in items if it.tool_use_id == "tu_1"]) == 1
-
-
-@pytest.mark.asyncio()
-async def test_reconcile_confirmation_releases_call_held_from_live_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A confirmation that only ever appears in the reconcile history (its
-    tool_use event is not in the listed window — it was held from the live
-    stream before the disconnect) still releases the held call."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        streams=[
-            _FakeStream(
-                [_tool_use("tu_1", "gated", {}, evaluated_permission="ask")],
-                raise_after=1,
-                raise_with=httpx2.ReadError("dropped"),
-            ),
-            _FakeStream([_terminated()]),
-        ],
-        list_events_per_call=[[], [_tool_confirmation("tu_1", "allow")]],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 1
-    assert len(items) == 1
-    assert items[0].confirmation == "allow"
-    assert items[0].posted is True
-
-
-@pytest.mark.asyncio()
-async def test_held_ask_call_does_not_block_other_dispatches() -> None:
-    """Holding an ask-gated call must not stall the rest of the queue: an
-    ungated call arriving after it executes immediately, and the gated call
-    follows once its confirmation lands."""
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "echo"
-
-    async def gated(_input: dict[str, Any]) -> str:
-        return "gated"
-
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_gated", "gated", {}, evaluated_permission="ask"),
-            _tool_use("tu_echo", "echo", {}),
-            _tool_confirmation("tu_gated", "allow"),
-            _terminated(),
-        ]
-    )
-
-    items = [
-        item
-        async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo), _FakeTool("gated", gated)])
-    ]
-
-    by_id = {it.tool_use_id: it for it in items}
-    assert set(by_id) == {"tu_gated", "tu_echo"}
-    assert by_id["tu_echo"].confirmation is None
-    assert by_id["tu_echo"].posted is True
-    assert by_id["tu_gated"].confirmation == "allow"
-    assert by_id["tu_gated"].posted is True
-    # The ungated call was not held up behind the gated one: its result was
-    # posted first, the gated one only after its confirmation arrived.
-    posted_ids = [call["events"][0]["tool_use_id"] for call in events.send_calls]
-    assert posted_ids == ["tu_echo", "tu_gated"]
-
-
-@pytest.mark.asyncio()
-async def test_confirmation_for_unknown_id_is_ignored() -> None:
-    """A confirmation for a call this runner has never seen (another client's
-    call, or an `agent.mcp_tool_use` it never dispatches) is recorded but
-    must not crash or yield anything."""
-    events = FakeAsyncEvents(stream_events=[_tool_confirmation("tu_elsewhere", "allow"), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[])]
-
-    assert items == []
-    assert events.send_calls == []
-
-
-@pytest.mark.asyncio()
-async def test_unrecognised_verdict_fails_closed() -> None:
-    """The gate is an allow-list: a confirmation whose `result` is a value
-    this SDK doesn't recognise (the wire can carry values newer than our
-    types) must NOT release the held call — it is resolved as a denial."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-            _tool_confirmation("tu_1", "escalate"),  # not "allow"/"deny"
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0, "only an explicit allow may release a gated call"
-    assert events.send_calls == []
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-    assert items[0].result is None
-
-
-@pytest.mark.asyncio()
-async def test_unrecognised_permission_fails_closed() -> None:
-    """An `evaluated_permission` value this SDK doesn't recognise must not
-    dispatch unconfirmed — it is held like `ask` and released only by an
-    explicit `allow` verdict."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    # Without a confirmation the call must never run...
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "gated", {}, evaluated_permission="ask_strict"), _terminated()]
-    )
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-    assert counter["calls"] == 0
-    assert items == []
-
-    # ...while an explicit allow still releases it.
-    events = FakeAsyncEvents(
-        stream_events=[
-            _tool_use("tu_2", "gated", {}, evaluated_permission="ask_strict"),
-            _tool_confirmation("tu_2", "allow"),
-            _terminated(),
-        ]
-    )
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-    assert counter["calls"] == 1
-    assert len(items) == 1
-    assert items[0].posted is True
-
-
-@pytest.mark.asyncio()
-async def test_pre_denied_tool_ignores_stray_allow_verdict() -> None:
-    """A call the server already evaluated to `deny` must never execute,
-    even if an (anomalous) `allow` confirmation exists for its id."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    events = FakeAsyncEvents(
-        stream_events=[
-            # Confirmation first so the verdict is already recorded when the
-            # pre-denied call is routed.
-            _tool_confirmation("tu_1", "allow"),
-            _tool_use("tu_1", "gated", {}, evaluated_permission="deny"),
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0, "a server-denied call must never execute"
-    assert events.send_calls == []
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-
-
-@pytest.mark.asyncio()
-async def test_ungated_tool_with_stray_deny_verdict_resolves_as_denied() -> None:
-    """Mirror of `test_pre_denied_tool_ignores_stray_allow_verdict`: a stray
-    `deny` verdict recorded before an ungated call is routed resolves the
-    call as denied without executing it — any deny signal wins (the gate fails
-    closed)."""
-    counter = {"calls": 0}
-
-    async def echo(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        stream_events=[
-            # Confirmation first so the stray verdict is already recorded when
-            # the ungated call is routed.
-            _tool_confirmation("tu_1", "deny"),
-            _tool_use("tu_1", "echo", {}),
-            _terminated(),
-        ]
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert counter["calls"] == 0, "a deny verdict must suppress the call even if it was never gated"
-    assert events.send_calls == []
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-    assert items[0].posted is False
-    assert items[0].result is None
-
-
-@pytest.mark.asyncio()
-@pytest.mark.parametrize("in_history", [False, True])
-async def test_deny_after_end_turn_resumes_idle_stop(in_history: bool) -> None:
-    """A `deny` that resolves the last held call must let the idle countdown
-    resume: the session already went idle (`end_turn`) while the call was
-    held, the denial produces no further stream events, and the runner must
-    stop on its own instead of waiting forever. The same three events read
-    from history after a reconnect must end the same way."""
-    counter = {"calls": 0}
-
-    async def gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "ran"
-
-    tool = _FakeTool("gated", gated)
-    denied_after_idle = [
-        _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-        _idle_end_turn(),
-        _tool_confirmation("tu_1", "deny"),
-    ]
-    events = FakeAsyncEvents(
-        list_events=denied_after_idle if in_history else [],
-        stream_events=[] if in_history else denied_after_idle,
-    )
-
-    async def drive() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[tool], max_idle=0.05)]
-
-    # A runner that lost the end_turn while the call was held hangs here (the
-    # stream never produces another event) and `wait_for` would time out.
-    items = await asyncio.wait_for(drive(), timeout=2.0)
-
-    assert counter["calls"] == 0
-    assert events.send_calls == []
-    assert len(items) == 1
-    assert items[0].confirmation == "deny"
-
-
-@pytest.mark.asyncio()
-@pytest.mark.parametrize("in_history", [False, True])
-async def test_allow_after_end_turn_resumes_idle_stop(in_history: bool) -> None:
-    """The `allow` twin of the test above: the released call runs and posts its
-    result, nothing else arrives, and the runner must still stop on its own."""
-
-    async def gated(_input: dict[str, Any]) -> str:
-        return "ran"
-
-    allowed_after_idle = [
-        _tool_use("tu_1", "gated", {}, evaluated_permission="ask"),
-        _idle_end_turn(),
-        _tool_confirmation("tu_1", "allow"),
-    ]
-    events = FakeAsyncEvents(
-        list_events=allowed_after_idle if in_history else [],
-        stream_events=[] if in_history else allowed_after_idle,
-    )
-
-    async def drive() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("gated", gated)], max_idle=0.05)]
-
-    items = await asyncio.wait_for(drive(), timeout=2.0)
-
-    assert [item.confirmation for item in items] == ["allow"]
-    assert len(events.send_calls) == 1
-
-
-@pytest.mark.asyncio()
-async def test_reconcile_released_call_not_cut_short_by_idle(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A held call released by the reconcile pass (its allow verdict only shows
-    up in history after a reconnect) is in-flight work: even if that history
-    ends on an `end_turn` idle, the idle countdown must not run while the
-    released tool is still executing. Only once the call is fully dispatched
-    does the deferred countdown start, granting a fresh grace window for the
-    events its posted result will produce."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    max_idle = 0.4
-    counter = {"calls": 0}
-
-    async def slow_gated(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        await asyncio.sleep(0.6)
-        return "ran"
-
-    tool = _FakeTool("gated", slow_gated)
-    events = FakeAsyncEvents(
-        streams=[
-            # The gated call arrives live (and is held), then the stream drops.
-            _FakeStream(
-                [_tool_use("tu_1", "gated", {}, evaluated_permission="ask")],
-                raise_after=1,
-                raise_with=httpx2.ReadError("dropped"),
-            ),
-            _FakeStream([]),
-        ],
-        # The reconcile after the reconnect sees only the verdict and the idle:
-        # the original tool_use event has scrolled out of the listed window.
-        list_events_per_call=[[], [_tool_confirmation("tu_1", "allow"), _idle_end_turn()]],
-    )
-
-    post_times: list[float] = []
-    real_send = events.send
-
-    async def timed_send(*args: Any, **kwargs: Any) -> None:
-        await real_send(*args, **kwargs)
-        post_times.append(time.monotonic())
-
-    monkeypatch.setattr(events, "send", timed_send)
-
-    seen: list[DispatchedToolCall] = []
-
-    async def drive() -> float:
-        async for call in _run_with_fakes(events=events, tools=[tool], max_idle=max_idle):
-            seen.append(call)
-        return time.monotonic()
-
-    stopped_at = await asyncio.wait_for(drive(), timeout=5.0)
-
-    assert counter["calls"] == 1
-    assert len(seen) == 1
-    assert seen[0].confirmation == "allow"
-    assert seen[0].posted is True
-    # A runner that armed the idle clock during the reconcile has its countdown
-    # already expired by the time the slow tool finishes (0.6s > max_idle) and
-    # stops immediately after posting; the deferred countdown instead starts
-    # only once the call is dispatched, so the runner stays up for roughly a
-    # full grace window after the post.
-    assert stopped_at - post_times[0] > max_idle * 0.6
-
-
-@pytest.mark.asyncio()
-@pytest.mark.parametrize(
-    "stop_reason", ["end_turn", "refusal", "retries_exhausted", "budget_reached", "newer_than_this_sdk"]
-)
-@pytest.mark.parametrize("in_history", [False, True])
-async def test_idle_after_turn_ends_ends_iteration(stop_reason: str, in_history: bool) -> None:
-    # The turn ends, the session goes idle and nothing else happens; after
-    # `max_idle` seconds the runner stops on its own, whatever ended the turn.
-    # Only the history shows a turn that ended before the runner attached.
-    idle = _idle(stop_reason)
-    events = FakeAsyncEvents(list_events=[idle] if in_history else [], stream_events=[] if in_history else [idle])
-
-    async def drive() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
-
-    assert await asyncio.wait_for(drive(), timeout=2.0) == []
-
-
-@pytest.mark.asyncio()
-@pytest.mark.parametrize("in_history", [False, True])
-async def test_requires_action_idle_does_not_end_iteration(in_history: bool) -> None:
-    # The session is waiting on a client, so its turn is not over.
-    idle = _idle("requires_action")
-    events = FakeAsyncEvents(list_events=[idle] if in_history else [], stream_events=[] if in_history else [idle])
-
-    async def drive() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
-
-    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
-        await asyncio.wait_for(drive(), timeout=0.5)
-
-
-@pytest.mark.asyncio()
-async def test_idle_grace_does_not_fire_without_end_turn() -> None:
-    # No end_turn idle is ever seen, so the grace timer never arms — the runner
-    # only stops because the stream delivers a terminated event.
-    async def echo(input: dict[str, Any]) -> str:
-        return f"got {input.get('x')}"
-
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {"x": 1}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)], max_idle=0.05)]
-
-    assert [it.tool_use_id for it in items] == ["tu_1"]
-
-
-@pytest.mark.asyncio()
-async def test_new_event_resets_idle_grace() -> None:
-    # end_turn arms the grace timer, then a tool_use arrives and resets it; the
-    # tool is dispatched and the runner only stops on the terminated event.
-    async def echo(input: dict[str, Any]) -> str:
-        return f"got {input.get('x')}"
-
-    events = FakeAsyncEvents(stream_events=[_idle_end_turn(), _tool_use("tu_1", "echo", {"x": 1}), _terminated()])
-
-    # Generous grace so the timer can't fire between the scripted events.
-    items = [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)], max_idle=5.0)]
-
-    assert [it.tool_use_id for it in items] == ["tu_1"]
-
-
-@pytest.mark.asyncio()
-async def test_terminated_event_ends_iteration() -> None:
-    events = FakeAsyncEvents(stream_events=[_terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[])]
-
-    assert items == []
-
-
-# ---------- tool cleanup --------------------------------------------------
-
-
-@pytest.mark.asyncio()
-async def test_runs_tool_close_hook_on_exit() -> None:
-    """The runner calls each tool's optional `close` cleanup hook when the
-    iteration ends, regardless of cause."""
-    closed = {"count": 0}
-
-    def _close() -> None:
-        closed["count"] += 1
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    tool = _FakeTool("echo", echo, close=_close)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {}), _terminated()])
-
-    [_ async for _ in _run_with_fakes(events=events, tools=[tool])]
-
-    assert closed["count"] == 1
-
-
-@pytest.mark.asyncio()
-async def test_awaits_async_tool_close_hook() -> None:
-    closed = {"count": 0}
-
-    async def _aclose() -> None:
-        closed["count"] += 1
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    tool = _FakeTool("echo", echo, close=_aclose)
-    events = FakeAsyncEvents(stream_events=[_terminated()])
-
-    [_ async for _ in _run_with_fakes(events=events, tools=[tool])]
-
-    assert closed["count"] == 1
-
-
-# ---------- terminated threads ----------------------------------------------
-
-
-@pytest.mark.asyncio()
-async def test_call_of_terminated_thread_in_history_is_not_run() -> None:
-    """A call that was open when its thread terminated stays in the history
-    without a result. A runner that reads that history must not run it, and the
-    call must not keep the runner from its idle stop."""
-    counter = {"calls": 0}
-
-    async def increment(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "done"
-
-    events = FakeAsyncEvents(
-        list_events=[
-            _tool_use("tu_1", "inc", {}, session_thread_id="sthr_ended"),
-            _idle("requires_action"),
-            _thread_terminated("sthr_ended"),
-            _idle_end_turn(),
-        ],
-    )
-
-    async def consume() -> list[DispatchedToolCall]:
-        return [
-            item async for item in _run_with_fakes(events=events, tools=[_FakeTool("inc", increment)], max_idle=0.05)
-        ]
-
-    items = await asyncio.wait_for(consume(), timeout=2)
-
-    assert items == []
-    assert counter["calls"] == 0
-    assert events.send_calls == []
-
-
-@pytest.mark.parametrize("termination_in", ["history", "live_stream"])
-@pytest.mark.asyncio()
-async def test_thread_termination_after_end_turn_idle_does_not_cancel_idle_stop(termination_in: str) -> None:
-    """A client can archive a child thread once the session is idle. Another idle
-    need not follow the thread's terminated event, so the event must leave the
-    idle countdown as it is."""
-    ending = [_idle_end_turn(), _thread_terminated("sthr_ended")]
-    if termination_in == "history":
-        events = FakeAsyncEvents(list_events=[_tool_use("tu_1", "echo", {}, session_thread_id="sthr_ended"), *ending])
-    else:
-        events = FakeAsyncEvents(stream_events=ending)
-
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
-
-    assert await asyncio.wait_for(consume(), timeout=2) == []
-
-
-@pytest.mark.parametrize("termination_in", ["history", "live_stream"])
-@pytest.mark.parametrize(
-    "order",
-    [
-        [_idle("requires_action"), _thread_terminated("sthr_ended")],
-        [_idle_end_turn(), _thread_terminated("sthr_ended"), _StubEvent("session.status_running")],
-    ],
-    ids=["after_requires_action_idle", "before_session_runs_again"],
-)
-@pytest.mark.asyncio()
-async def test_thread_termination_does_not_start_idle_countdown(order: list[_StubEvent], termination_in: str) -> None:
-    """The event neither starts the countdown after an idle that leaves the turn
-    open, nor keeps it going once the session runs again."""
-    events = FakeAsyncEvents(list_events=order) if termination_in == "history" else FakeAsyncEvents(stream_events=order)
-
-    async def drive() -> None:
-        async for _ in _run_with_fakes(events=events, tools=[], max_idle=0.05):
-            pass
-
-    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
-        await asyncio.wait_for(drive(), timeout=0.5)
-
-
-@pytest.mark.parametrize("evaluated_permission", [None, "deny"], ids=["unowned", "denied"])
-@pytest.mark.asyncio()
-async def test_unowned_or_denied_call_of_terminated_thread_is_not_yielded(evaluated_permission: str | None) -> None:
-    """The runner yields an unowned call and a denied call of a live thread so
-    that the caller can observe them. It yields neither for a terminated thread,
-    and the unowned call does not keep it from its idle stop."""
-    events = FakeAsyncEvents(
-        list_events=[
-            _tool_use("tu_1", "other", {}, evaluated_permission=evaluated_permission, session_thread_id="sthr_ended"),
-            _thread_terminated("sthr_ended"),
-            _idle_end_turn(),
-        ],
-    )
-
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
-
-    assert await asyncio.wait_for(consume(), timeout=2) == []
-
-
-@pytest.mark.asyncio()
-async def test_open_calls_of_live_threads_run_beside_the_call_of_a_terminated_thread() -> None:
-    """Only the calls of the terminated thread are left out: the open calls of
-    another child thread and of the primary thread still run and post."""
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    events = FakeAsyncEvents(
-        list_events=[
-            _StubEvent("session.thread_status_running", session_thread_id="sthr_primary"),
-            _tool_use("tu_ended", "echo", {}, session_thread_id="sthr_ended"),
-            _thread_terminated("sthr_ended"),
-            _tool_use("tu_child", "echo", {}, session_thread_id="sthr_live"),
-            _tool_use("tu_primary", "echo", {}),
-        ],
-        stream_events=[_terminated()],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)])]
-
-    assert [(item.tool_use_id, item.posted) for item in items] == [("tu_child", True), ("tu_primary", True)]
-
-
-@pytest.mark.asyncio()
-async def test_result_is_not_posted_when_thread_terminates_while_tool_runs() -> None:
-    """When a thread terminates while its tool runs, the runner posts no result
-    and yields the call with `posted=False`. The approved call of the same thread
-    that waits behind it does not run, and it stops holding the idle countdown."""
-    started = asyncio.Event()
-    thread_terminated = asyncio.Event()
-
-    async def slow(_input: dict[str, Any]) -> str:
-        started.set()
-        await thread_terminated.wait()
-        return "late"
-
-    class _Stream(_FakeStream):
-        @override
-        async def _gen(self) -> Any:
-            yield _tool_use("tu_running", "slow", {}, session_thread_id="sthr_ended")
-            yield _tool_use("tu_queued", "slow", {}, evaluated_permission="ask", session_thread_id="sthr_ended")
-            yield _tool_confirmation("tu_queued", "allow")
-            await started.wait()
-            yield _thread_terminated("sthr_ended")
-            thread_terminated.set()
-            yield _idle_end_turn()
-            await asyncio.Event().wait()
-
-    events = FakeAsyncEvents(streams=[_Stream([])])
-
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("slow", slow)], max_idle=0.05)]
-
-    items = await asyncio.wait_for(consume(), timeout=2)
-
-    assert [(item.tool_use_id, item.posted) for item in items] == [("tu_running", False)]
-    assert events.send_calls == []
-
-
-@pytest.mark.parametrize(
-    "termination",
-    ["after_the_call", "before_the_call", "in_history_after_reconnect", "in_partial_history_after_reconnect"],
-)
-@pytest.mark.asyncio()
-async def test_ask_call_of_terminated_thread_does_not_block_idle_stop(
-    monkeypatch: pytest.MonkeyPatch, termination: str
+def test_call_that_the_session_waits_on_runs_and_its_result_is_posted(
+    call: Call, result: dict[str, Any], at: float
 ) -> None:
-    """The API takes no result for an ask-gated call once its thread has
-    terminated, so the runner does not hold it and makes its idle stop."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    call = _tool_use("tu_1", "gated", {}, evaluated_permission="ask", session_thread_id="sthr_ended")
-    if termination == "after_the_call":
-        events = FakeAsyncEvents(stream_events=[call, _thread_terminated("sthr_ended"), _idle_end_turn()])
-    elif termination == "before_the_call":
-        events = FakeAsyncEvents(stream_events=[_thread_terminated("sthr_ended"), call, _idle_end_turn()])
-    elif termination == "in_history_after_reconnect":
-        events = FakeAsyncEvents(
-            streams=[_FakeStream([call], raise_after=1, raise_with=httpx2.ReadError("dropped"))],
-            list_events_per_call=[[], [call, _thread_terminated("sthr_ended"), _idle_end_turn()]],
-        )
-    else:
-        events = FakeAsyncEvents(
-            streams=[
-                _FakeStream([call], raise_after=1, raise_with=httpx2.ReadError("dropped")),
-                _FakeStream([_idle_end_turn()]),
-            ],
-            list_events_per_call=[[], [call, _thread_terminated("sthr_ended")]],
-            list_raises=_api_status_error(500),
-        )
+    steps = requiring_action(call, at=at)
 
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[], max_idle=0.05)]
+    trace = run(steps, tools=[Tool(call.name, returning("done"))])
 
-    assert await asyncio.wait_for(consume(), timeout=2) == []
+    [post] = trace.posts
+    assert post.events == [{**result, "is_error": False, "content": [text("done")]}]
 
 
-@pytest.mark.parametrize(
-    ("in_history", "on_stream"),
-    [
-        ([_thread_terminated("sthr_ended")], []),
-        ([_StubEvent("session.status_running"), _thread_terminated("sthr_ended")], []),
-        ([_thread_terminated("sthr_ended"), _StubEvent("session.status_running")], []),
-        ([_StubEvent("session.status_running")], [_thread_terminated("sthr_ended")]),
-    ],
-    ids=["last_in_history", "in_history_after_running", "in_history_before_running", "on_live_stream"],
-)
-@pytest.mark.asyncio()
-async def test_thread_termination_after_failed_history_read_does_not_start_idle_countdown(
-    monkeypatch: pytest.MonkeyPatch, in_history: list[_StubEvent], on_stream: list[_StubEvent]
-) -> None:
-    """An ask-gated call defers the countdown of an idle, the stream drops, and
-    the history read fails. The session may have run since that idle, so dropping
-    the call must not start the countdown: a later call still runs."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    call = _tool_use("tu_1", "gated", {}, evaluated_permission="ask", session_thread_id="sthr_ended")
+@pytest.mark.parametrize("call", [A, CUSTOM_A], ids=["builtin", "custom"])
+def test_call_that_ran_is_yielded_with_its_event_and_the_posted_result(call: Call) -> None:
+    trace = run(requiring_action(call))
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    class _Stream(_FakeStream):
-        @override
-        async def _gen(self) -> Any:
-            for ev in on_stream:
-                yield ev
-            await asyncio.sleep(0.3)
-            yield _tool_use("tu_later", "echo", {})
-            yield _terminated()
-
-    events = FakeAsyncEvents(
-        streams=[
-            _FakeStream([call, _idle_end_turn()], raise_after=2, raise_with=httpx2.ReadError("dropped")),
-            _Stream([]),
-        ],
-        list_events_per_call=[[], [call, _idle_end_turn(), *in_history, _api_status_error(500)]],
+    [dispatched] = trace.calls
+    [result] = cast(Any, trace.posts[0].events)
+    assert dispatched.event.id == call.id
+    assert dispatched == DispatchedToolCall(
+        event=dispatched.event, result=result, tool_use_id=call.id, name=call.name, is_error=False, posted=True
     )
 
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)], max_idle=0.05)]
 
-    items = await asyncio.wait_for(consume(), timeout=5)
+def test_calls_run_one_at_a_time_oldest_first() -> None:
+    child_calls = Call("c", thread=CHILD, seconds=5), Call("d", thread=CHILD)
+    steps = [
+        *running(CHILD),
+        (0, "emit_calls", CUSTOM_A, CUSTOM_B),
+        (1, "emit_calls", *child_calls),
+        (2, "require_action"),
+    ]
 
-    assert [(item.tool_use_id, item.posted) for item in items] == [("tu_later", True)]
+    trace = run(steps)
 
-
-@pytest.mark.parametrize("countdown", ["running", "deferred_then_deny", "started_by_deny", "started_by_allowed_call"])
-@pytest.mark.asyncio()
-async def test_termination_on_live_stream_after_failed_history_read_cancels_idle_countdown(
-    monkeypatch: pytest.MonkeyPatch, countdown: str
-) -> None:
-    """After a failed history read, the countdown may come from an idle that the
-    session has left. A termination on the live stream cancels it, running or
-    deferred: the runner stays until the next whole read shows the idle."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    call = _tool_use("tu_1", "echo", {}, evaluated_permission="ask", session_thread_id="sthr_1")
-    before_drop = [_idle_end_turn()] if countdown == "running" else [call, _idle_end_turn()]
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    class _Stream(_FakeStream):
-        @override
-        async def _gen(self) -> Any:
-            if countdown == "started_by_allowed_call":
-                yield _tool_confirmation("tu_1", "allow")
-                await asyncio.sleep(0.02)  # Lets the call end, which starts the countdown.
-            elif countdown == "started_by_deny":
-                yield _tool_confirmation("tu_1", "deny")
-            if countdown == "deferred_then_deny":
-                yield _thread_terminated("sthr_other")
-                yield _tool_confirmation("tu_1", "deny")
-            else:
-                yield _thread_terminated("sthr_1")
-            await asyncio.sleep(2.5)
-            raise httpx2.ReadError("dropped")
-
-    events = FakeAsyncEvents(
-        streams=[
-            _FakeStream(before_drop, raise_after=len(before_drop), raise_with=httpx2.ReadError("dropped")),
-            _Stream([]),
-        ],
-        list_events_per_call=[[], [_api_status_error(500)], [*before_drop]],
-    )
-
-    async def drive() -> None:
-        async for _ in _run_with_fakes(events=events, tools=[_FakeTool("echo", echo)], max_idle=2):
-            pass
-
-    await asyncio.wait_for(drive(), timeout=20)
-
-    assert events.stream_calls == 3
+    assert trace.started_at == [(1, "c"), (6, "a"), (6, "b"), (6, "d")]
 
 
-@pytest.mark.parametrize(
-    ("allowed", "terminated"),
-    [
-        ("before_the_drop", "on_live_stream"),
-        ("after_the_failed_read", "on_live_stream"),
-        ("before_the_drop", "before_the_drop"),
-        ("before_the_drop", "during_the_failed_read"),
-    ],
+def test_slow_consumer_does_not_delay_tools() -> None:
+    calls = [Call(f"call_{n}") for n in range(200)]
+
+    trace = run(requiring_action(*calls), consumer_seconds=500, until=10)
+
+    assert len(trace.started) == 200
+
+
+C_AND_D_THEN_A_AND_B: list[Step] = [
+    *requiring_action(Call("c", thread=CHILD, seconds=20), Call("d", thread=CHILD)),
+    (0, "emit_calls", A_FOR_10S, B),
+]
+
+
+@pytest.mark.parametrize("limit", [2, None])
+def test_calls_of_different_threads_run_concurrently_and_in_order_inside_a_thread(limit: int | None) -> None:
+    trace = run(C_AND_D_THEN_A_AND_B, max_concurrent_calls=limit)
+
+    assert sorted(trace.started_at) == [(0, "a"), (0, "c"), (10, "b"), (20, "d")]
+
+
+@cases(
+    "limit, started_at",
+    one=(1, [(0, "c"), (20, "a"), (30, "g")]),
+    two=(2, [(0, "a"), (0, "c"), (10, "g")]),
+    no_limit=(None, [(0, "a"), (0, "c"), (1, "g")]),
 )
-@pytest.mark.parametrize("state", ["running", "queued"])
-@pytest.mark.asyncio()
-async def test_allowed_call_of_terminated_thread_does_not_start_idle_countdown_after_failed_history_read(
-    monkeypatch: pytest.MonkeyPatch, state: str, allowed: str, terminated: str
+def test_call_over_the_limit_waits_for_a_running_call(limit: int | None, started_at: list[tuple[float, str]]) -> None:
+    two_threads = [*requiring_action(Call("c", thread=CHILD, seconds=20)), (0, "emit_calls", A_FOR_10S)]
+    third_thread = [
+        (1, "continue_without_results"),
+        (1, "start_turn", GRADER),
+        (1, "emit_calls", Call("g", thread=GRADER)),
+    ]
+
+    trace = run([*two_threads, *third_thread], max_concurrent_calls=limit)
+
+    assert sorted(trace.started_at) == started_at
+
+
+def test_failing_post_delays_only_the_calls_of_its_thread() -> None:
+    steps = [*requiring_action(CHILD_A, CHILD_B), (0, "fail", "send", 503), (0.5, "emit_calls", Call("c"))]
+
+    trace = run(steps, max_concurrent_calls=2)
+
+    assert trace.started_at == [(0, "a"), (0.5, "c"), (1, "b")]
+
+
+@pytest.mark.parametrize("stop, yielded", [("terminate", ["a", "c"]), ("cancel_consumer", [])])
+def test_all_running_tools_are_cancelled_and_queued_calls_never_start_once_stopping(
+    stop: str, yielded: list[str]
 ) -> None:
-    """An allowed call is running or queued when its thread terminates, and the
-    history read fails. The end of the call must not start the countdown that it
-    deferred: a later call still runs, and the runner stops on the next idle."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    started = asyncio.Event()
-    finish = asyncio.Event()
-    ahead = [_tool_use("tu_ahead", "slow", {}, session_thread_id="sthr_ended")] if state == "queued" else []
-    call = _tool_use("tu_1", "slow", {}, evaluated_permission="ask", session_thread_id="sthr_ended")
-    allow = _tool_confirmation("tu_1", "allow")
-    before_drop = [*ahead, call, _idle_end_turn(), *([allow] if allowed == "before_the_drop" else [])]
+    trace = run([*C_AND_D_THEN_A_AND_B, (1, stop)], max_concurrent_calls=2)
 
-    async def slow(_input: dict[str, Any]) -> str:
-        started.set()
-        await finish.wait()
-        return "late"
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
-
-    class _DroppedStream(_FakeStream):
-        @override
-        async def _gen(self) -> Any:
-            for ev in before_drop:
-                yield ev
-            if terminated == "before_the_drop":
-                await started.wait()
-                yield _thread_terminated("sthr_ended")
-            raise httpx2.ReadError("dropped")
-
-    class _Stream(_FakeStream):
-        @override
-        async def _gen(self) -> Any:
-            if allowed == "after_the_failed_read":
-                yield allow
-            if terminated == "on_live_stream":
-                await started.wait()
-                yield _thread_terminated("sthr_ended")
-            finish.set()
-            await asyncio.sleep(0.3)
-            yield _tool_use("tu_later", "echo", {})
-            yield _idle_end_turn()
-            await asyncio.Event().wait()
-
-    class _Events(FakeAsyncEvents):
-        @override
-        async def list(self, _session_id: str, *, limit: int = 1000, extra_headers: Any = None) -> Any:
-            if self.stream_calls == 1:
-                return
-            if terminated == "during_the_failed_read":
-                await started.wait()
-                yield _thread_terminated("sthr_ended")
-                finish.set()
-                await asyncio.sleep(0.02)  # Gives the call time to end before the read fails.
-            raise _api_status_error(500)
-
-    events = _Events(streams=[_DroppedStream([]), _Stream([])])
-    tools = [_FakeTool("slow", slow), _FakeTool("echo", echo)]
-
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=tools, max_idle=0.05)]
-
-    items = await asyncio.wait_for(consume(), timeout=5)
-
-    assert (items[-1].tool_use_id, items[-1].posted) == ("tu_later", True)
+    assert sorted(trace.started) == ["a", "c"]
+    assert trace.tool_ends == {"a": (about(1), "cancelled"), "c": (about(1), "cancelled")}
+    assert sorted(trace.yielded) == yielded
 
 
+def test_only_the_tool_of_the_resolved_call_is_cancelled() -> None:
+    trace = run([*C_AND_D_THEN_A_AND_B, (1, "interrupt", PRIMARY)], max_concurrent_calls=2)
+
+    assert trace.tool_ends["a"] == (about(1), "cancelled")
+    assert trace.tool_ends["c"] == (about(20), "finished")
+
+
+def test_countdown_starts_when_the_last_of_the_running_calls_has_finished() -> None:
+    steps = [*requiring_action(Call("c", thread=CHILD, seconds=20)), (0, "emit_calls", A_FOR_10S)]
+    idle = [(1, "require_action"), (1, "exhaust_retries")]
+
+    trace = run([*steps, *idle], max_concurrent_calls=2, max_idle=5)
+
+    assert trace.ended == about(25.5)
+
+
+def test_sync_tools_do_not_wait_for_the_default_thread_limiter() -> None:
+    both_running = threading.Barrier(2)
+
+    async def with_one_thread(runner: SessionToolRunner) -> None:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        await runner.until_done()
+
+    tools = [SyncTool("bash", lambda _: str(both_running.wait(5)))]
+    steps = [*requiring_action(CHILD_A), (0, "emit_calls", B), (0.5, "cancel_consumer")]
+
+    trace = run(steps, backend="asyncio", tools=tools, consumer=with_one_thread, max_concurrent_calls=2)
+
+    assert [post.events[0]["is_error"] for post in trace.posts] == [False, False]
+
+
+@pytest.mark.parametrize("limit, borrowed", [(1, "1"), (2, "0"), (None, "0")])
+def test_sync_tool_takes_a_thread_of_the_default_limiter_only_when_calls_run_one_at_a_time(
+    limit: int | None, borrowed: str
+) -> None:
+    def borrowed_threads(_input: object) -> str:
+        return str(anyio.from_thread.run_sync(anyio.to_thread.current_default_thread_limiter).borrowed_tokens)
+
+    steps = [*requiring_action(A), (0, "exhaust_retries")]
+    tools = [SyncTool("bash", borrowed_threads)]
+
+    trace = run(steps, backend="asyncio", tools=tools, max_idle=0, until=30, max_concurrent_calls=limit)
+
+    assert trace.texts_sent("a") == [borrowed]
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_limit_below_one_is_rejected_when_the_runner_is_built(async_client: AsyncAnthropic, limit: int) -> None:
+    with pytest.raises(ValueError, match=rf"must be at least 1, or None for no limit \(got {limit}\)"):
+        async_client.beta.sessions.events.tool_runner("sesn_1", tools=[], max_concurrent_calls=limit)
+
+
+WITH_BASH = pytest.mark.skipif(PYDANTIC_V1 or sys.platform == "win32", reason="needs pydantic v2 and /bin/bash")
+
+
+def bash(id: str, command: str, thread: str = PRIMARY) -> Call:
+    return Call(id, thread=thread, extra={"input": {"command": command, "timeout_ms": 5000}})
+
+
+def posted(id: str) -> Step:
+    return wait_until(lambda trace: any(target(post.events[0]) == id for post in trace.posts))
+
+
+@pytest.fixture
+def shell(tmp_path: Path) -> list[Any]:
+    return [beta_bash_tool(AgentToolContext(workdir=tmp_path))]
+
+
+@WITH_BASH
+@pytest.mark.parametrize("limit", [1, 2, None])
+def test_threads_do_not_share_a_shell(shell: list[Any], limit: int | None) -> None:
+    child_call = bash("c", "X=child; touch done", CHILD)
+    primary_call = bash("a", "until [ -e done ]; do sleep 0.01; done; echo ${X:-unset}")
+    steps = [*requiring_action(child_call), (0.3, "emit_calls", primary_call)]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=1, max_concurrent_calls=limit)
+
+    assert trace.texts_sent("a")[0] == "unset"
+
+
+@WITH_BASH
+def test_resumed_thread_keeps_its_shell_between_calls(shell: list[Any]) -> None:
+    resumed = [*running(CHILD), (0, "terminate_thread"), (0, "resume_terminated_thread")]
+    first = [(0, "emit_calls", bash("c", "X=kept", CHILD)), (0, "require_action", CHILD)]
+    second = [("continue_without_results", CHILD), ("emit_calls", bash("d", "echo ${X:-lost}", CHILD))]
+    steps = [*resumed, *first, *timed(0.1, [posted("c"), *second, posted("d"), ("cancel_consumer",)])]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=30, max_concurrent_calls=2)
+
+    assert trace.texts_sent("d")[0] == "kept"
+
+
+@WITH_BASH
+def test_interrupted_command_stops_and_later_commands_do_not_run(shell: list[Any], tmp_path: Path) -> None:
+    interrupted = [wait_until(lambda _: (tmp_path / "started").exists()), ("interrupt",)]
+    then = [("start_turn",), ("emit_calls", bash("b", "true"), bash("c", "true")), posted("c"), ("cancel_consumer",)]
+    steps = [*requiring_action(bash("a", "sleep 60 > started")), *timed(0.1, interrupted + then)]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=30)
+
+    assert trace.texts_sent("a") == [STOPPED]
+    assert (trace.texts_sent("b"), trace.texts_sent("c")[0]) == ([COMMAND_NOT_RUN], COMMAND_NOT_RUN)
+
+
+@WITH_BASH
+def test_resumed_thread_is_refused_until_it_restarts_its_shell(shell: list[Any], tmp_path: Path) -> None:
+    def resumed_with(*calls: Call) -> list[Step]:
+        closed = wait_until(lambda _: not is_running((tmp_path / "pid").read_text().strip()))
+        return [("terminate_thread",), closed, ("resume_terminated_thread",), ("emit_calls", *calls)]
+
+    restart = Call("e", thread=CHILD, extra={"input": {"restart": True, "command": "echo $$ > pid; echo ${X:-fresh}"}})
+    then = [
+        posted("c"),
+        *resumed_with(bash("d", "true", CHILD), restart),
+        posted("e"),
+        *resumed_with(bash("f", "true", CHILD)),
+        posted("f"),
+        ("cancel_consumer",),
+    ]
+    steps = [*requiring_action(bash("c", "X=stale; echo $$ > pid", CHILD)), *timed(0.1, then)]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=30)
+
+    assert [trace.texts_sent(id)[0] for id in "def"] == [COMMAND_NOT_RUN, "fresh", COMMAND_NOT_RUN]
+
+
+@WITH_BASH
+def test_second_runner_with_the_same_tools_is_refused_until_it_restarts_the_shell(shell: list[Any]) -> None:
+    restart = Call("c", extra={"input": {"restart": True, "command": "echo fresh"}})
+
+    run(requiring_action(bash("a", "true")), backend="asyncio", tools=shell, until=0.5)
+    trace = run(requiring_action(bash("b", "true"), restart), backend="asyncio", tools=shell, until=0.5)
+
+    assert (trace.texts_sent("b"), trace.texts_sent("c")) == ([COMMAND_NOT_RUN], ["fresh"])
+
+
+@WITH_BASH
+def test_restart_replaces_only_the_shell_of_the_calls_thread(shell: list[Any]) -> None:
+    restart = Call("d", thread=CHILD, extra={"input": {"restart": True}})
+    before = bash("c", "X=stale; until [ -e set ]; do sleep 0.01; done", CHILD)
+    after = bash("e", "touch done; echo ${X:-fresh}", CHILD)
+    primary_calls = bash("a", "X=kept; touch set; until [ -e done ]; do sleep 0.01; done"), bash("b", "echo $X")
+    steps = [*requiring_action(before, restart, after), (0, "emit_calls", *primary_calls)]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=1, max_concurrent_calls=2)
+
+    assert (trace.texts_sent("e")[0], trace.texts_sent("b")[0]) == ("fresh", "kept")
+
+
+@WITH_BASH
+@ON_A_REAL_CLOCK
+def test_shell_of_a_thread_is_closed_when_the_thread_terminates(shell: list[Any], backend: str) -> None:
+    child_call = bash("c", "echo $$ > pid", CHILD)
+    primary_call = bash("a", "until [ -s pid ] && ! kill -0 $(cat pid) 2>/dev/null; do sleep 0.01; done; echo closed")
+    then = [posted("c"), ("terminate_thread",), posted("a"), ("cancel_consumer",)]
+    steps = [*requiring_action(child_call), (0, "emit_calls", primary_call), *timed(0.1, then)]
+
+    trace = run(steps, backend=backend, tools=shell, until=30, max_concurrent_calls=2)
+
+    assert trace.texts_sent("a")[0] == "closed"
+
+
+@WITH_BASH
+def test_shell_of_a_terminated_thread_stays_open_until_the_result_of_its_call_is_posted(shell: list[Any]) -> None:
+    posted_again_after_1s = [*requiring_action(bash("c", "X=kept", CHILD)), (0, "fail", "send", 503)]
+    resumed = [posted("c"), ("terminate_thread",), ("resume_terminated_thread",)]
+    then = [("emit_calls", bash("d", "echo ${X:-lost}", CHILD)), posted("d"), ("cancel_consumer",)]
+    steps = [*posted_again_after_1s, *timed(0.1, [*resumed, *then])]
+
+    trace = run(steps, backend="asyncio", tools=shell, until=30, max_concurrent_calls=2)
+
+    assert trace.texts_sent("d")[0] == "kept"
+
+
+@WITH_BASH
 @pytest.mark.parametrize(
+    "consumer", [param(SessionToolRunner.until_done, id="first"), param(until_done_twice, id="second")]
+)
+def test_shell_is_closed_when_an_iteration_ends(
+    shell: list[Any], consumer: Callable[[SessionToolRunner], Awaitable[None]]
+) -> None:
+    call = Call("a", extra={"input": {"restart": True, "command": "echo $$"}})
+    steps = [*requiring_action(call), (0, "fail", "send", 403, 2), (0, "exhaust_retries")]
+
+    trace = run(steps, backend="asyncio", tools=shell, consumer=consumer, until=30, max_idle=0)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(trace.texts_sent("a")[-1]), 0)
+
+
+@WITH_BASH
+@pytest.mark.parametrize(
+    "then", [param([(0.3, "terminate_thread")], id="thread_terminates"), param([], id="iteration_ends")]
+)
+def test_shell_that_fails_to_close_neither_raises_nor_keeps_a_tool_open(
+    shell: list[Any], then: list[Step], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close = BashSession.close
+
+    async def close_and_fail(session: BashSession) -> None:
+        await close(session)
+        raise PermissionError("operation not permitted")
+
+    monkeypatch.setattr(BashSession, "close", close_and_fail)
+    closed: list[str] = []
+    tools = [*shell, Tool("lookup", returning("ok"), close=lambda: closed.append("lookup"))]
+    steps = [*requiring_action(bash("c", "true", CHILD)), *then]
+
+    run(steps, backend="asyncio", tools=tools, until=1, max_concurrent_calls=2)
+
+    assert closed == ["lookup"]
+
+
+@cases(
+    "call, custom_permissions",
+    allowed=(A, False),
+    hypothetical_allowed_custom=(CUSTOM_A, True),
+    no_permission_in_a_subagent=(Call("a", "lookup", custom=True, thread=CHILD), False),
+    grader=(Call("a", thread=GRADER), False),
+)
+def test_call_with_a_permission_or_a_thread_runs_before_any_idle_lists_it(call: Call, custom_permissions: bool) -> None:
+    trace = run(emitting(call), custom_permissions=custom_permissions)
+
+    assert trace.started_at == [(1, "a")]
+
+
+@cases(
+    "before, idle, start",
+    thread_idle=([], (2, "require_action", PRIMARY, "sevt_not_a_call"), 2),
+    session_idle=([(2, "lose")], (2, "require_action"), 3),
+    idle_read_before_the_call=([(0.5, "reorder")], (2, "require_action"), 2),
+)
+def test_primary_thread_call_with_no_permission_runs_when_an_idle_lists_it(
+    before: list[Step], idle: Step, start: float
+) -> None:
+    steps = [*running(CHILD), (1, "emit_calls", CUSTOM_A), *before, idle, (3, "end_turn", CHILD)]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(start, "a")]
+
+
+@cases(
     "then",
-    ["new_idle_then_termination", "whole_read_then_termination", "termination_then_whole_read", "allow", "deny"],
+    running=[(1, "resume")],
+    rescheduled=[(1, "reschedule")],
+    retries_exhausted=[(1, "exhaust_retries")],
+    listed_again=[(1, "reschedule"), (2, "require_action")],
 )
-@pytest.mark.asyncio()
-async def test_idle_stop_after_failed_history_read(monkeypatch: pytest.MonkeyPatch, then: str) -> None:
-    """After a failed history read, the runner drops the call of a terminated
-    thread and stops on the idle countdown once a new idle or a whole read shows
-    that the session is idle. After a verdict it stops without either."""
-    monkeypatch.setattr(session_runner_mod, "STREAM_BACKOFF_START", 0.01)
-    call = _tool_use("tu_1", "gated", {}, evaluated_permission="ask", session_thread_id="sthr_ended")
-    dropped = httpx2.ReadError("dropped")
-    streams: list[_FakeStream | BaseException] = [
-        _FakeStream([call, _idle_end_turn()], raise_after=2, raise_with=dropped)
+def test_listed_call_still_runs_after_the_status_changes(then: list[Step]) -> None:
+    steps = [*requiring_action(Call("x", "web_fetch", by_server=True), A_FOR_10S, CUSTOM_B), *then]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(0, "a"), (10, "b")]
+
+
+def test_listed_call_still_runs_after_another_thread_lists_its_own_calls() -> None:
+    listed = [
+        *running(CHILD),
+        (0, "emit_calls", Call("x", permission="deny"), A_FOR_10S, CUSTOM_B),
+        (0, "require_action"),
     ]
-    if then == "new_idle_then_termination":
-        streams.append(_FakeStream([_idle_end_turn(), _thread_terminated("sthr_ended")]))
-    elif then == "whole_read_then_termination":
-        streams.append(_FakeStream([_thread_terminated("sthr_other")], raise_after=1, raise_with=dropped))
-        streams.append(_FakeStream([_thread_terminated("sthr_ended")]))
-    elif then == "termination_then_whole_read":
-        streams.append(_FakeStream([_thread_terminated("sthr_ended")], raise_after=1, raise_with=dropped))
-    else:
-        streams.append(_FakeStream([_tool_confirmation("tu_1", then)]))
-    events = FakeAsyncEvents(
-        streams=streams,
-        list_events_per_call=[[], [_api_status_error(500)], [call, _idle_end_turn()]],
-    )
+    child_idles = [(2, "emit_calls", Call("c", thread=CHILD, permission="ask")), (2, "require_action", CHILD)]
 
-    async def gated(_input: dict[str, Any]) -> str:
-        return "ok"
+    trace = run([*listed, (1, "resume"), *child_idles])
 
-    async def consume() -> list[DispatchedToolCall]:
-        return [item async for item in _run_with_fakes(events=events, tools=[_FakeTool("gated", gated)], max_idle=0.05)]
-
-    items = await asyncio.wait_for(consume(), timeout=2)
-
-    assert [item.confirmation for item in items] == ([then] if then in ("allow", "deny") else [])
+    assert trace.started_at == [(0, "a"), (10, "b")]
 
 
-# ---------- send-result failure surfaces to consumer -----------------------
+@IN_HISTORY_OR_LIVE
+@cases(
+    "call",
+    denied_with_no_permission_shown=Call("x", "lookup", custom=True, permission="deny"),
+    unknown_and_denied_with_no_permission_shown=Call("x", "no_such_tool", custom=True, permission="deny"),
+    mcp=Call("x", "lookup", by_server=True, extra=MCP),
+)
+def test_call_that_needs_no_result_from_a_client_is_neither_run_nor_yielded(call: Call, at: float) -> None:
+    trace = run(requiring_action(call, A, at=at))
+
+    assert trace.yielded == ["a"]
 
 
-@pytest.mark.asyncio()
-async def test_send_retries_past_three_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A tool-result send that keeps failing transiently must keep retrying with
-    backoff (not give up after three attempts while an enclosing worker keeps
-    the lease alive) and land once the server recovers."""
-    monkeypatch.setattr(session_runner_mod, "SEND_BACKOFF_CAP", 0.02)
+@IN_HISTORY_OR_LIVE
+@cases(
+    "calls, then",
+    result=((A_FOR_10S, B), [("send_result", "b"), ("process_input",)]),
+    custom_result=((A_FOR_10S, CUSTOM_B), [("send_result", "b"), ("process_input",)]),
+    interrupted=((A_FOR_10S, B), [("interrupt",)]),
+    no_result_end_turn=((A_FOR_10S, B), [("continue_without_results",), ("end_turn",)]),
+    no_result_refusal=((A_FOR_10S, B), [("continue_without_results",), ("end_turn", PRIMARY, "refusal")]),
+    no_result_budget_reached=((A_FOR_10S, B), [("continue_without_results",), ("end_turn", PRIMARY, "budget_reached")]),
+    no_result_unknown_reason=(
+        (A_FOR_10S, B),
+        [("continue_without_results",), ("end_turn", PRIMARY, "a_future_reason")],
+    ),
+    subagent_interrupted_with_all=((CHILD_A_FOR_10S, CHILD_B), [("interrupt",)]),
+    subagent_interrupted=((CHILD_A_FOR_10S, CHILD_B), [("interrupt", CHILD)]),
+    subagent_terminated=((CHILD_A_FOR_10S, CHILD_B), [("terminate_thread",)]),
+    subagent_exhausted_retries=((CHILD_A_FOR_10S, CHILD_B), [("exhaust_retries", CHILD)]),
+    subagent_lists_another_call=(
+        (CHILD_A_FOR_10S, CHILD_B),
+        [("continue_without_results", CHILD), ("emit_calls", Call("c", thread=CHILD)), ("require_action", CHILD)],
+    ),
+    grader=((Call("a", thread=GRADER, seconds=10), Call("b", thread=GRADER)), [("interrupt",)]),
+)
+def test_call_that_the_session_no_longer_waits_on_is_neither_run_nor_yielded(
+    calls: tuple[Call, ...], then: list[Step], at: float
+) -> None:
+    steps = [*requiring_action(*calls), *timed(at, then)]
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "result"
+    trace = run(steps)
 
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-        send_failures=[_api_status_error(503)] * 6,
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    assert items[0].posted is True
-    assert len(events.send_calls) == 7
-
-
-@pytest.mark.asyncio()
-async def test_yields_with_posted_false_on_retry_window_exhaust(monkeypatch: pytest.MonkeyPatch) -> None:
-    """If `events.send` keeps failing for the whole retry window, the consumer
-    should still receive the `DispatchedToolCall` with `posted=False` so
-    they know the tool ran but the session-side agent never saw the result."""
-    monkeypatch.setattr(session_runner_mod, "SEND_BACKOFF_CAP", 0.05)
-    monkeypatch.setattr(session_runner_mod, "SEND_RETRY_WINDOW", 0.5)
-
-    async def echo(_input: dict[str, Any]) -> str:
-        return "result"
-
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-        send_failures=[_api_status_error(500)] * 100,
-    )
-
-    start = time.monotonic()
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-    elapsed = time.monotonic() - start
-
-    assert len(items) == 1
-    assert items[0].posted is False
-    # The tool itself succeeded — the failure is just the post-back.
-    assert items[0].is_error is False
-    assert _result_text(items[0]) == "result"
-    assert len(events.send_calls) >= 3
-    assert 0.5 <= elapsed < 5
+    assert "b" not in trace.started
+    assert "b" not in trace.yielded
 
 
-@pytest.mark.asyncio()
-async def test_send_retry_window_update_bounds_send_already_retrying(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A send retry window that changes while a send is already retrying bounds
-    that send — `EnvironmentWorker` keeps it equal to the lease TTL each
-    heartbeat reports (through `_run_session_tools`)."""
-    monkeypatch.setattr(session_runner_mod, "SEND_BACKOFF_CAP", 0.05)
+@cases(
+    "steps",
+    pending_result=[*requiring_action(A), (0, "send_result", "a")],
+    pending_custom_result=[*requiring_action(CUSTOM_A), (0, "send_result", "a")],
+    allowed_after_it_was_resolved=[
+        *requiring_action(CHILD_ASK_A),
+        (1, "interrupt", CHILD),
+        (2, "confirm", "a", "allow"),
+        (3, "close_stream"),
+    ],
+    interrupt_read_with_it=[*in_one_chunk(A), (1, "interrupt")],
+    termination_read_with_it=[*in_one_chunk(A), (1, "terminate")],
+)
+def test_call_resolved_before_it_starts_is_neither_run_nor_yielded(steps: list[Step]) -> None:
+    trace = run(steps)
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "result"
-
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-        send_failures=[_api_status_error(503)] * 10_000,
-    )
-    lease_ttl: Optional[float] = None
-
-    async def consume() -> list[DispatchedToolCall]:
-        async with session_runner_mod._run_session_tools(
-            cast(Any, _FakeClient(events)), "s_1", tools=cast(Any, [tool]), send_retry_window=lambda: lease_ttl
-        ) as calls:
-            return [item async for item in calls]
-
-    start = time.monotonic()
-    task = asyncio.ensure_future(consume())
-    await asyncio.sleep(0.3)
-    assert not task.done()  # still retrying under the 300s default
-    lease_ttl = 0.2  # e.g. a heartbeat reported a short lease TTL
-    items = await asyncio.wait_for(task, timeout=5)
-
-    assert len(items) == 1
-    assert items[0].posted is False
-    assert time.monotonic() - start < 2
+    assert trace.started == []
+    assert trace.yielded == []
 
 
-@pytest.mark.asyncio()
-async def test_yields_with_posted_false_on_permanent_4xx() -> None:
-    """A permanent 4xx (e.g. 400) on send should short-circuit the retry loop
-    after a single attempt and still yield with posted=False."""
+@cases(
+    "steps, at",
+    interrupted=([*requiring_action(A_FOR_10S), (1, "interrupt")], 1),
+    another_result=([*requiring_action(A_FOR_10S), (1, "send_result", "a"), (1, "process_input")], 1),
+    interrupted_in_the_history_of_a_reconnect=(
+        [*requiring_action(A_FOR_10S), (1, "lose", 9), (1, "interrupt"), (2, "close_stream")],
+        2.5,
+    ),
+    subagent_interrupted=([*requiring_action(CHILD_A_FOR_10S), (1, "interrupt", CHILD)], 1),
+    subagent_terminated=([*requiring_action(CHILD_A_FOR_10S), (1, "terminate_thread")], 1),
+    subagent_lists_only_another_call=(
+        [
+            *requiring_action(CHILD_A_FOR_10S),
+            (1, "continue_without_results", CHILD),
+            (1, "emit_calls", CHILD_B),
+            (2, "require_action", CHILD),
+        ],
+        2,
+    ),
+)
+def test_running_tool_is_cancelled_when_the_session_stops_accepting_its_result(steps: list[Step], at: float) -> None:
+    trace = run(steps)
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "result"
-
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-        send_failures=[_api_status_error(400)],
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    assert items[0].posted is False
-    assert len(events.send_calls) == 1  # no retry on permanent 4xx
-
-
-# ---------- tool execution edge cases --------------------------------------
-
-
-@pytest.mark.asyncio()
-async def test_tool_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tool that exceeds `TOOL_TIMEOUT` yields with `is_error=True` and a
-    `"timed out"` message — distinct from the generic exception path."""
-    monkeypatch.setattr(session_runner_mod, "TOOL_TIMEOUT", 0.05)
-
-    async def slow(_input: dict[str, Any]) -> str:
-        await asyncio.Event().wait()  # never resolves
-        return "never"
-
-    tool = _FakeTool("slow", slow)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "slow", {}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    assert items[0].is_error is True
-    assert "timed out" in _result_text(items[0])
+    assert trace.tool_ends["a"] == (about(at), "cancelled")
 
 
-@pytest.mark.asyncio()
-async def test_sync_tool_runs_off_the_event_loop() -> None:
-    """A sync tool runs on a worker thread: the event loop keeps running while its body blocks."""
-    loop = asyncio.get_running_loop()
-    release = threading.Event()
+@cases(
+    "steps",
+    retries_exhausted=[*requiring_action(A_FOR_10S), (1, "exhaust_retries")],
+    subagent_retries_exhausted=[*requiring_action(CHILD_A_FOR_10S), (1, "exhaust_retries", CHILD)],
+    primary_thread_interrupted=[*requiring_action(CHILD_A_FOR_10S), (1, "interrupt", PRIMARY)],
+    early_end_of_the_turn=[*requiring_action(CHILD_A_FOR_10S), (1, "end_turn"), (1, "emit_early_end_turn")],
+    listed_by_its_thread=[*running(CHILD), (0, "emit_calls", CHILD_A_FOR_10S), (1, "require_action", CHILD)],
+    another_thread_terminated=[*running(CHILD), (0, "emit_calls", A_FOR_10S), (1, "terminate_thread")],
+    reconnect=[*requiring_action(A_FOR_10S), (1, "close_stream")],
+)
+def test_running_tool_finishes_while_the_session_accepts_its_result(steps: list[Step]) -> None:
+    trace = run(steps)
 
+    assert trace.tool_ends["a"] == (about(10), "finished")
+
+
+def test_call_runs_when_a_late_idle_that_omits_it_is_read_with_the_idle_that_lists_it() -> None:
+    earlier_call = [*running(CHILD), (0, "emit_calls", Call("x", thread=CHILD))]
+    late_idle = [
+        (1, "reorder"),
+        (1, "require_action", CHILD),
+        (1, "lose"),
+        (1, "continue_without_results", CHILD),
+        (1, "emit_calls", CHILD_A),
+    ]
+    steps = [*earlier_call, (1, "deliver_in_one_chunk"), *late_idle, (1, "require_action", CHILD)]
+
+    trace = run(steps)
+
+    assert trace.texts_sent("a") == ["ran a"]
+
+
+@cases(
+    "fn, posted",
+    returned=(once_cancelled(returning("partial")), ([text("partial")], False)),
+    raised=(once_cancelled(raising(ToolError("mine"))), ([text(STOPPED)], True)),
+    propagated=(cleaning_up_for(0, []), ([text(STOPPED)], True)),
+)
+def test_cancelled_tool_posts_what_it_returns_or_else_that_it_was_stopped(
+    fn: Callable[[Any], Awaitable[Any]], posted: tuple[object, bool]
+) -> None:
+    trace = run([*requiring_action(A), (1, "interrupt")], tools=[Tool("bash", fn)])
+
+    [call] = trace.calls
+    assert (content(call), call.is_error, call.posted) == (*posted, True)
+
+
+@IN_HISTORY_OR_LIVE
+def test_subagents_calls_run_after_an_interrupt_that_names_the_primary_thread(at: float) -> None:
+    steps = [*running(CHILD), (0, "emit_calls", CHILD_A_FOR_10S, CHILD_B), (at, "interrupt", PRIMARY)]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(0, "a"), (10, "b")]
+
+
+@IN_HISTORY_OR_LIVE
+def test_subagents_call_runs_when_its_thread_lists_it_again(at: float) -> None:
+    steps = [
+        (0, "deliver_in_one_chunk"),
+        *requiring_action(CHILD_A, at=at),
+        (at, "exhaust_retries", CHILD),
+        (5, "require_action", CHILD),
+    ]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(5, "a")]
+
+
+@cases(
+    "then",
+    session_idle=[(0, "require_action", CHILD), (0, "emit_early_end_turn"), (5, "update_session_status")],
+    thread_idle=[(0, "emit_early_end_turn"), (0, "start_turn"), (5, "require_action", CHILD)],
+)
+def test_subagents_call_runs_when_an_idle_lists_it_after_an_early_end_of_the_turn(then: list[Step]) -> None:
+    steps = [*running(CHILD), (0, "emit_calls", CHILD_A), (0, "end_turn"), *then]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(5, "a")]
+
+
+def test_subagents_call_does_not_run_when_an_outdated_session_idle_lists_it_after_an_interrupt() -> None:
+    not_listed = [
+        *requiring_action(CHILD_A, CHILD_B),
+        (0, "emit_calls", Call("c", seconds=1)),
+        (0, "require_action"),
+        (0, "exhaust_retries", CHILD),
+    ]
+    listed_again_but_lost = [(0.5, "lose"), (0.5, "require_action", CHILD)]
+
+    trace = run([*not_listed, *listed_again_but_lost, (2, "interrupt")])
+
+    assert trace.started == ["c"]
+
+
+@cases("idle", listed=[(1, "require_action")], not_listed=[])
+@cases(
+    "call, custom_permissions",
+    builtin=(ASK_A, False),
+    hypothetical_custom=(Call("a", "lookup", custom=True, permission="ask"), True),
+    unknown_permission=(Call("a", permission="a_future_permission"), False),
+)
+def test_unconfirmed_call_runs_once_it_is_allowed(call: Call, custom_permissions: bool, idle: list[Step]) -> None:
+    steps = [*emitting(call), *idle, (5, "confirm", "a", "allow"), (5, "process_input")]
+
+    trace = run(steps, custom_permissions=custom_permissions)
+
+    assert trace.started_at == [(5, "a")]
+    assert trace.calls[0].confirmation == "allow"
+
+
+@pytest.mark.parametrize("result", ["deny", "a_future_result"])
+def test_unconfirmed_call_is_yielded_as_denied_unless_it_is_allowed(result: str) -> None:
+    steps = [*requiring_action(ASK_A), (5, "confirm", "a", result), (5, "process_input")]
+
+    trace = run(steps)
+
+    assert trace.started == []
+    assert trace.yielded_at == [(5, "a")]
+    assert trace.calls[0].confirmation == "deny"
+
+
+@cases(
+    "steps, times",
+    in_the_history=(requiring_action(ASK_A), 1),
+    on_the_stream=(emitting(ASK_A), 1),
+    across_a_reconnect=([*requiring_action(ASK_A), (5, "close_stream")], 1),
+    already_allowed=([*requiring_action(ASK_A), (0, "confirm", "a", "allow")], 0),
+    already_interrupted=([*requiring_action(ASK_A), (0, "interrupt")], 0),
+)
+def test_unconfirmed_call_is_logged_once(steps: list[Step], times: int, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="anthropic.lib.tools")
+
+    run(steps, until=20)
+
+    assert caplog.messages.count("tool call awaiting confirmation; holding tool=bash tool_use_id=a") == times
+
+
+@pytest.mark.parametrize("first, second, started", [("allow", "deny", ["a"]), ("deny", "allow", [])])
+def test_first_of_two_confirmations_decides_the_call(first: str, second: str, started: list[str]) -> None:
+    steps = [*requiring_action(ASK_A), (0, "confirm", "a", first), (0, "confirm", "a", second)]
+
+    trace = run(steps)
+
+    [call] = trace.calls
+    assert call.confirmation == first
+    assert trace.started == started
+
+
+DENIED_IN_CHILD: list[Step] = [*requiring_action(CHILD_ASK_A), (0, "confirm", "a", "deny")]
+DENY_A_AND_END_THE_TURN: list[Step] = [("confirm", "a", "deny"), ("process_input",), ("end_turn",)]
+
+
+@cases(
+    "steps, confirmation",
+    another_clients=(requiring_action(UNOWNED_A), None),
+    run_by_the_server=(requiring_action(SERVERS_A, ASK_B), None),
+    allowed=([*requiring_action(replace(UNOWNED_A, permission="ask")), (0, "confirm", "a", "allow")], "allow"),
+    denied_by_the_user=([*requiring_action(ASK_A), (0, "confirm", "a", "deny")], "deny"),
+    denied_by_the_server=(requiring_action(DENY_A, ASK_B), "deny"),
+)
+def test_call_with_nothing_to_run_is_yielded_with_no_result_and_nothing_is_posted(
+    steps: list[Step], confirmation: str | None
+) -> None:
+    trace = run(steps)
+
+    [call] = trace.calls
+    assert (call.result, call.posted, call.is_error, call.confirmation) == (None, False, False, confirmation)
+    assert trace.posts == []
+
+
+@cases(
+    "steps, yielded_at",
+    by_the_user_in_history=([*requiring_action(ASK_A), *timed(0, DENY_A_AND_END_THE_TURN)], 0),
+    by_the_server_in_history=([*requiring_action(DENY_A, B), (0, "interrupt")], 0),
+    in_a_subagent_that_ended_its_turn=([*DENIED_IN_CHILD, (0, "process_input", CHILD), (0, "end_turn", CHILD)], 0),
+    in_a_terminated_subagent_that_runs_again=(
+        [*DENIED_IN_CHILD, (0, "terminate_thread"), (5, "resume_terminated_thread")],
+        5,
+    ),
+    after_another_thread_terminated=(
+        [*running(CHILD), (0, "terminate_thread"), (0, "emit_calls", DENY_A), (0, "interrupt")],
+        0,
+    ),
+    during_a_reconnect=([*requiring_action(ASK_A), (5, "close_stream"), *timed(5.2, DENY_A_AND_END_THE_TURN)], 5.5),
+    by_a_confirmation_that_the_stream_lost=(
+        [*requiring_action(ASK_A), (5, "lose"), *timed(5, DENY_A_AND_END_THE_TURN), (9, "close_stream")],
+        9.5,
+    ),
+)
+def test_denied_call_is_yielded_once_although_the_session_no_longer_waits_on_it(
+    steps: list[Step], yielded_at: float
+) -> None:
+    trace = run([*steps, (30, "close_stream")])
+
+    assert trace.yielded_at == [(yielded_at, "a")]
+    assert trace.calls[0].confirmation == "deny"
+
+
+@cases(
+    "steps",
+    thread_terminated=[*DENIED_IN_CHILD, (0, "terminate_thread")],
+    denied_after_its_result=[*requiring_action(ASK_A), (0, "interrupt"), (0, "confirm", "a", "deny")],
+    mcp=[*requiring_action(MCP_ASK_A), (1, "confirm", "a", "deny"), (1, "process_input")],
+)
+def test_denied_call_is_not_yielded_when_its_thread_terminated_its_result_came_first_or_it_is_an_mcp_call(
+    steps: list[Step],
+) -> None:
+    trace = run(steps)
+
+    assert trace.yielded == []
+
+
+def test_calls_with_nothing_to_run_are_yielded_at_once_while_a_tool_runs() -> None:
+    unowned_ask = Call("unowned_ask", "other_clients_tool", permission="ask")
+    unowned = Call("unowned", "other_clients_tool")
+    denied = Call("denied", "lookup", custom=True, permission="deny")
+    steps = [*requiring_action(CHILD_A_FOR_10S), (1, "emit_calls", unowned_ask, unowned, denied), (1, "require_action")]
+
+    trace = run([*steps, (2, "confirm", "unowned_ask", "allow"), (2, "process_input")], custom_permissions=True)
+
+    assert trace.yielded_at == [(1, "unowned"), (1, "denied"), (2, "unowned_ask"), (10, "a")]
+
+
+def test_another_clients_call_with_no_permission_is_yielded_when_an_idle_lists_it() -> None:
+    trace = run([*emitting(APPS_A), (5, "require_action")])
+
+    assert trace.yielded_at == [(5, "a")]
+
+
+@IN_HISTORY_OR_LIVE
+@pytest.mark.parametrize("thread", [PRIMARY, CHILD])
+@cases(
+    "earlier, answer, started_at",
+    allowed=(ASK_A, ("confirm", "a", "allow"), [(5, "a"), (5, "b")]),
+    denied=(ASK_A, ("confirm", "a", "deny"), [(5, "b")]),
+    unknown_permission=(replace(ASK_A, permission="a_future_one"), ("confirm", "a", "deny"), [(5, "b")]),
+)
+def test_call_waits_for_the_answer_to_an_earlier_call_of_its_thread(
+    earlier: Call, answer: Step, started_at: list[tuple[float, str]], thread: str, at: float
+) -> None:
+    calls = replace(earlier, thread=thread), replace(B, thread=thread)
+
+    trace = run([*requiring_action(*calls, at=at), (5, *answer), (5, "process_input", thread)])
+
+    assert trace.started_at == started_at
+
+
+@IN_HISTORY_OR_LIVE
+@pytest.mark.parametrize("thread", [PRIMARY, CHILD])
+@cases(
+    "earlier",
+    unconfirmed_call_of_the_server=replace(SERVERS_A, permission="ask"),
+    unconfirmed_mcp=MCP_ASK_A,
+    built_in_call_of_another_client=UNOWNED_A,
+    unconfirmed_call_of_another_client=replace(UNOWNED_A, permission="ask"),
+    custom_call_of_another_client=APPS_A,
+)
+def test_call_does_not_wait_for_a_listed_call_that_the_runner_does_not_run(
+    earlier: Call, thread: str, at: float
+) -> None:
+    calls = replace(earlier, thread=thread), replace(B, thread=thread)
+
+    trace = run(requiring_action(*calls, at=at))
+
+    assert trace.started_at == [(at, "b")]
+
+
+@pytest.mark.parametrize("thread", [PRIMARY, CHILD])
+@cases(
+    "calls, input, started",
+    web_search=((replace(SERVERS_A, name="web_search"), B), [], ["b"]),
+    mcp=((A, Call("b", "lookup", by_server=True, extra=MCP), Call("c")), [], ["a", "c"]),
+    confirmed_mcp=((MCP_ASK_A, B), [("confirm", "a", "allow")], ["b"]),
+    unknown_tool=((replace(APPS_A, permission="deny"), B), [], ["b"]),
+    confirmed_call_of_the_runner=((ASK_A, B), [("confirm", "a", "allow")], ["a", "b"]),
+)
+def test_turn_ends_when_the_server_writes_its_results_after_those_of_the_runner(
+    calls: tuple[Call, ...], input: list[Step], started: list[str], thread: str
+) -> None:
+    def progress(_session: object) -> list[Step]:
+        actions = ("process_input", "write_server_result", "require_action", "end_turn")
+        return [*((action, thread) for action in actions), ("end_turn",)]
+
+    emitted = emitting(*(replace(call, thread=thread) for call in calls))
+    steps = [*emitted, *timed(5, input), *((at, progress) for at in range(2, 22))]
+
+    trace = run(steps, self_hosted=True, skip_disabled=True)
+
+    assert trace.started == started
+    assert trace.ended is not None
+
+
+@cases(
+    "steps, started_at",
+    result=([*emitting(REFUSED_A, B), (5, "write_server_result")], 5),
+    reconnect=([*emitting(REFUSED_A, B), (5, "lose"), (5, "write_server_result"), (7, "close_stream")], 7.5),
+    idle_of_a_subagent=(
+        [
+            *requiring_action(CHILD_ASK_A, CHILD_B),
+            *timed(5, [("confirm", "a", "deny"), ("lose",), ("process_input", CHILD)]),
+        ],
+        5,
+    ),
+)
+def test_call_waits_for_a_sign_that_the_server_answered_an_earlier_call(steps: list[Step], started_at: float) -> None:
+    trace = run(steps)
+
+    assert trace.started_at == [(started_at, "b")]
+
+
+@cases(
+    "steps",
+    denied=emitting(DENY_A, B),
+    later=emitting(B, ASK_A),
+    of_another_thread=[*requiring_action(CHILD_ASK_A), (1, "emit_calls", B)],
+    of_a_thread_with_no_status_events=emitting(replace(ASK_A, thread=GRADER), replace(B, thread=GRADER)),
+    run_by_the_server=emitting(SERVERS_A, B),
+    run_by_the_server_and_dropped=[*emitting(SERVERS_A), (1, "continue_without_results"), (1, "emit_calls", B)],
+    of_an_unknown_tool=emitting(replace(APPS_A, permission="deny"), B),
+    unlisted_call_of_another_client=emitting(APPS_A, B),
+    with_a_result=[*running(CHILD), (0, "emit_calls", ASK_A), (0, "interrupt", PRIMARY), *new_turn_with(B)],
+    of_a_turn_that_ended=[
+        *requiring_action(ASK_A),
+        (0, "continue_without_results"),
+        (0, "end_turn"),
+        *new_turn_with(B),
+    ],
+    that_its_thread_stopped_waiting_on=[
+        *requiring_action(CHILD_ASK_A),
+        (0, "interrupt", CHILD),
+        *new_turn_with(CHILD_B),
+    ],
+)
+def test_call_does_not_wait_for_a_call_that_is_not_an_earlier_unanswered_one_of_its_thread(steps: list[Step]) -> None:
+    trace = run(steps)
+
+    assert trace.started_at == [(1, "b")]
+
+
+@cases(
+    "before, idle",
+    refused=([(1, "emit_calls", REFUSED_A, B)], "require_action"),
+    arrives_first=([(1, "reorder"), (1, "emit_calls", REFUSED_A, B)], "require_action"),
+    retries_exhausted=([(1, "emit_calls", REFUSED_A, B)], "exhaust_retries"),
+    dropped_before_it_was_listed=(
+        [(1, "emit_calls", CUSTOM_A), (1, "continue_without_results"), (1, "emit_calls", B)],
+        "require_action",
+    ),
+    dropped=(
+        [(1, "emit_calls", ASK_A), (1, "require_action"), (1, "continue_without_results"), (1, "emit_calls", B)],
+        "require_action",
+    ),
+)
+def test_call_runs_once_an_idle_leaves_out_the_earlier_call(before: list[Step], idle: str) -> None:
+    trace = run([(0, "start_turn"), *before, (5, idle)])
+
+    assert trace.started_at == [(5, "b")]
+
+
+def test_call_waits_for_an_earlier_call_that_waits_for_an_idle_to_list_it() -> None:
+    trace = run([*emitting(CUSTOM_A, B), (5, "require_action")])
+
+    assert trace.started_at == [(5, "a"), (5, "b")]
+
+
+def test_calls_with_nothing_to_run_are_yielded_behind_an_unanswered_call() -> None:
+    trace = run(requiring_action(ASK_A, UNOWNED_B, Call("c", permission="deny")))
+
+    assert trace.yielded_at == [(0, "b"), (0, "c")]
+
+
+def test_call_behind_an_unanswered_call_does_not_keep_the_runner_from_stopping() -> None:
+    trace = run([*requiring_action(ASK_A, B), (0, "exhaust_retries")], max_idle=60)
+
+    assert trace.started == []
+    assert trace.ended == about(60.5)
+
+
+NOT_CONTENT = "tool 'bash' returned neither a string nor content blocks"
+NOT_JSON_BLOCK: Any = {"type": "a_future_block", "value": object()}
+
+
+@cases(
+    "returned, posted",
+    string=("hello", [text("hello")]),
+    none=(None, [text("(no output)")]),
+    empty_string=("", [text("(no output)")]),
+    whitespace=(" \n", [text(" \n")]),
+    no_blocks=([], [text("(no output)")]),
+    empty_text_and_image=([text(""), IMAGE], [text("(no output)"), IMAGE]),
+    text_with_other_fields=([{**text(" "), "cache_control": {"type": "ephemeral"}}], [text(" ")]),
+    document=([{"type": "document", "title": "doc"}], [{"type": "document", "title": "doc"}]),
+    search_result=(
+        [{"type": "search_result", "title": "hit"}],
+        [{"type": "search_result", "title": "hit", "citations": {"enabled": False}}],
+    ),
+    search_result_with_citations=(
+        [{"type": "search_result", "citations": {"enabled": True}}],
+        [{"type": "search_result", "citations": {"enabled": True}}],
+    ),
+    block_that_a_session_does_not_take=(
+        [{"type": "tool_reference", "tool_name": "météo"}],
+        [text('{"type": "tool_reference", "tool_name": "m\\u00e9t\\u00e9o"}')],
+    ),
+    block_with_no_type=([{"rows": 1}], [text('{"rows": 1}')]),
+    text_block_with_no_text=([{"type": "text"}], [text("(no output)")]),
+    text_that_is_not_a_string=([text(5)], [text(5)]),
+    lone_surrogate=("a\ud800", [text("a�")]),
+)
+def test_tool_output_is_posted_as_session_content(returned: object, posted: object) -> None:
+    trace = run(requiring_action(A), tools=[Tool("bash", returning(returned))])
+
+    [call] = trace.calls
+    assert (call.is_error, call.posted) == (False, True)
+    assert content(call) == posted
+
+
+@cases(
+    "fn, message",
+    returns_a_dict=(returning(text("not in a list")), NOT_CONTENT),
+    returns_a_list_of_strings=(returning(["a"]), NOT_CONTENT),
+    returns_a_list_of_none=(returning([None]), NOT_CONTENT),
+    returns_a_block_that_is_not_json=(returning([NOT_JSON_BLOCK]), NOT_CONTENT),
+    returns_a_number=(returning(5), "TypeError(\"'int' object is not iterable\")"),
+    unexpected_error=(raising(RuntimeError("nope")), "RuntimeError('nope')"),
+    tool_error=(raising(ToolError([{"type": "text", "text": "mine"}])), "mine"),
+    tool_error_with_a_block_that_is_not_json=(raising(ToolError([NOT_JSON_BLOCK])), NOT_CONTENT),
+    timeout_error=(raising(TimeoutError("its own")), "TimeoutError('its own')"),
+)
+def test_tool_that_fails_posts_an_error_result(fn: Callable[[Any], Awaitable[Any]], message: str) -> None:
+    trace = run(requiring_action(A), tools=[Tool("bash", fn)])
+
+    [call] = trace.calls
+    assert (call.is_error, call.posted) == (True, True)
+    assert content(call) == [text(message)]
+
+
+@cases("error, tracebacks", unexpected_error=(RuntimeError(), 1), tool_error=(ToolError("mine"), 0))
+def test_only_an_unexpected_tool_error_is_logged_with_its_traceback(
+    error: Exception, tracebacks: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    run(requiring_action(A), tools=[Tool("bash", raising(error))])
+
+    assert caplog.text.count("Traceback") == tracebacks
+
+
+def test_tool_gets_a_shallow_copy_of_the_events_input() -> None:
+    async def clear(input: dict[str, Any]) -> None:
+        input.pop("nested").clear()
+
+    trace = run(requiring_action(Call("a", "bash", extra={"input": {"nested": {"x": 1}}})), tools=[Tool("bash", clear)])
+
+    assert trace.calls[0].event.input == {"nested": {}}
+
+
+def test_last_of_two_tools_with_one_name_runs() -> None:
+    tools = [Tool("bash", returning("first")), Tool("bash", returning("last"))]
+
+    trace = run(requiring_action(A), tools=tools)
+
+    assert content(trace.calls[0]) == [text("last")]
+
+
+@ON_A_REAL_CLOCK
+def test_sync_tool_runs_off_the_event_loop(backend: str) -> None:
     def blocking(_input: object) -> str:
-        loop.call_soon_threadsafe(release.set)
-        if not release.wait(timeout=2):
-            raise RuntimeError("the event loop did not run while the tool blocked")
-        return "released"
+        loop_ran = threading.Event()
+        anyio.from_thread.run_sync(loop_ran.set)
+        return str(loop_ran.wait(5))
 
-    events = FakeAsyncEvents(stream_events=[_custom_tool_use("ctu_1", "blocking", {}), _terminated()])
+    steps = [*requiring_action(A), (0, "exhaust_retries")]
 
-    items = [item async for item in _run_with_fakes(events=events, tools=[_SyncTool("blocking", blocking)])]
+    trace = run(steps, backend=backend, tools=[SyncTool("bash", blocking)], max_idle=0, until=30)
 
-    assert len(items) == 1
-    assert items[0].is_error is False
-    assert _result_text(items[0]) == "released"
+    assert content(trace.calls[0]) == [text("True")]
 
 
-@pytest.mark.asyncio()
-async def test_tool_timeout_fires_for_blocking_sync_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A sync tool that blocks past `TOOL_TIMEOUT` is reported timed out at the
-    deadline; its thread is abandoned rather than awaited."""
-    monkeypatch.setattr(session_runner_mod, "TOOL_TIMEOUT", 0.05)
+def test_tool_that_runs_too_long_times_out_with_an_error_result() -> None:
+    trace = run(requiring_action(Call("a", "bash", seconds=500)))
+
+    assert trace.yielded_at == [(325, "a")]
+    assert trace.calls[0].is_error
+    assert content(trace.calls[0]) == [text(TIMED_OUT)]
+
+
+@pytest.mark.parametrize("outcome", [returning("partial"), raising(ToolError("mine"))], ids=["returned", "raised"])
+def test_tool_that_handles_its_timeout_still_times_out(outcome: Callable[[Any], Awaitable[Any]]) -> None:
+    trace = run(requiring_action(A), tools=[Tool("bash", once_cancelled(outcome))])
+
+    assert (content(trace.calls[0]), trace.calls[0].is_error) == ([text(TIMED_OUT)], True)
+
+
+@cases("interrupted, cleanup, sent", before=(323, 10, STOPPED), after=(327, 4, TIMED_OUT))
+def test_tool_times_out_unless_it_was_cancelled_before_325_seconds(interrupted: int, cleanup: int, sent: str) -> None:
+    trace = run([*requiring_action(A), (interrupted, "interrupt")], tools=[Tool("bash", cleaning_up_for(cleanup, []))])
+
+    assert trace.texts_sent("a") == [sent]
+
+
+def test_tool_is_not_timed_out_before_the_bash_tools_own_timeout() -> None:
+    trace = run(requiring_action(Call("a", seconds=BASH_DEFAULT_TIMEOUT)))
+
+    assert not trace.calls[0].is_error
+
+
+@cases("then, sent", interrupted=([(1, "interrupt")], STOPPED), timed_out=([], TIMED_OUT))
+def test_blocked_sync_tool_is_abandoned_at_its_timeout(
+    then: list[Step], sent: str, request: pytest.FixtureRequest
+) -> None:
     release = threading.Event()
+    request.addfinalizer(release.set)
 
-    def slow(_input: object) -> str:
-        release.wait(timeout=2)
-        return "late"
+    trace = run([*requiring_action(A), *then], tools=[SyncTool("bash", lambda _: str(release.wait(5)))])
 
-    events = FakeAsyncEvents(stream_events=[_custom_tool_use("ctu_1", "slow", {}), _terminated()])
-    try:
-        items = [item async for item in _run_with_fakes(events=events, tools=[_SyncTool("slow", slow)])]
-    finally:
-        release.set()
-
-    assert len(items) == 1
-    assert items[0].is_error is True
-    assert "timed out" in _result_text(items[0])
-    assert len(events.send_calls) == 1
+    assert trace.yielded_at == [(325, "a")]
+    assert trace.texts_sent("a") == [sent]
 
 
-def test_tool_timeout_exceeds_bash_default() -> None:
-    """`TOOL_TIMEOUT` MUST stay strictly greater than the bash tool's own
-    `BASH_DEFAULT_TIMEOUT`.
+@cases(
+    "then, at",
+    terminated=([(1, "terminate")], 151),
+    cancelled=([(1, "cancel_consumer")], 151),
+    interrupted_earlier=([(1, "interrupt"), (100, "cancel_consumer")], 250),
+    near_its_timeout=([(300, "cancel_consumer")], 325),
+)
+def test_blocked_sync_tool_is_abandoned_at_most_150_seconds_after_the_runner_stops(
+    then: list[Step], at: float, request: pytest.FixtureRequest
+) -> None:
+    release = threading.Event()
+    request.addfinalizer(release.set)
 
-    If they were equal the outer per-tool-call `fail_after` could win the
-    race against the bash tool's inner `fail_after`; anyio would then raise a
-    plain parent-scope `Cancelled` (not `TimeoutError`), the bash tool's
-    `except TimeoutError` subprocess cleanup would never run, and the next
-    bash call would read the previous (timed-out) command's stale output. This
-    test pins the invariant so the two constants can't silently converge.
-    """
-    from anthropic.lib.tools.agent_toolset import BASH_DEFAULT_TIMEOUT
+    trace = run([*requiring_action(A), *then], tools=[SyncTool("bash", lambda _: str(release.wait(5)))])
 
-    assert session_runner_mod.TOOL_TIMEOUT > BASH_DEFAULT_TIMEOUT
-
-
-@pytest.mark.asyncio()
-async def test_tool_error_preserves_structured_content() -> None:
-    """`ToolError` raised by the tool preserves its structured content rather
-    than being stringified through `repr(e)`."""
-    structured = [{"type": "text", "text": "structured error"}]
-
-    async def boom(_input: dict[str, Any]) -> str:
-        raise ToolError(content=cast(Any, structured))
-
-    tool = _FakeTool("boom", boom)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "boom", {}), _terminated()])
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert len(items) == 1
-    assert items[0].is_error is True
-    assert _result_content(items[0]) == structured
+    assert trace.times("send")[0] == about(at)
+    assert trace.texts_sent("a")[0] == STOPPED
 
 
-# ---------- stream-loop edge cases -----------------------------------------
+@ON_A_REAL_CLOCK
+@pytest.mark.filterwarnings("ignore:Async generator:ResourceWarning")  # trio's, for a stream that is left early
+@pytest.mark.parametrize("ending", ["interrupt", "terminate", "cancel_consumer"])
+def test_cancelled_sync_tool_is_awaited_until_it_returns(ending: str, backend: str) -> None:
+    def blocking(_: object) -> str:
+        time.sleep(0.5)
+        return "finished"
+
+    trace = run([*requiring_action(A), (0.2, ending)], backend=backend, tools=[SyncTool("bash", blocking)], until=1)
+
+    assert trace.texts_sent("a")[0] == "finished"
 
 
-@pytest.mark.asyncio()
-async def test_stream_permanent_4xx_ends_iteration() -> None:
-    """A permanent 4xx on the stream connect must not loop forever — the
-    iterator should exit cleanly."""
-    events = FakeAsyncEvents(streams=[_api_status_error(401)])
+def test_result_of_a_call_whose_thread_terminated_is_not_posted() -> None:
+    trace = run([*requiring_action(CHILD_A_FOR_10S), (1, "terminate_thread")])
 
-    items = [item async for item in _run_with_fakes(events=events, tools=[])]
-
-    assert items == []
-    # Should not have retried after the permanent 4xx.
-    assert events.stream_calls == 1
+    assert trace.posts == []
+    assert (content(trace.calls[0]), trace.calls[0].posted) == ([text(STOPPED)], False)
 
 
-@pytest.mark.asyncio()
-async def test_reconcile_list_error_does_not_dispatch_partial() -> None:
-    """If `events.list` errors mid-pagination, the partial `pending` list
-    should not be enqueued — otherwise we'd risk re-running a tool whose result
-    was on a page we never reached."""
-    counter = {"calls": 0}
+def test_call_does_not_start_until_its_terminated_thread_is_read_as_running() -> None:
+    resumed_unseen = [(1, "lose"), (1, "resume_terminated_thread"), (1, "emit_calls", CHILD_A)]
+    steps = [*running(CHILD), (0, "terminate_thread"), *resumed_unseen, (5, "close_stream")]
 
-    async def increment(_input: dict[str, Any]) -> str:
-        counter["calls"] += 1
-        return "done"
+    trace = run(steps, until=10)
 
-    tool = _FakeTool("inc", increment)
-    # The list yields a tool_use, then raises before we reach the result.
-    # Without the fix this tool_use would be enqueued and re-executed.
-    events = FakeAsyncEvents(
-        list_events=[_tool_use("tu_1", "inc", {})],
-        list_raises=_api_status_error(500),
-        stream_events=[_terminated()],  # no live tool_use either
-    )
-
-    items = [item async for item in _run_with_fakes(events=events, tools=[tool])]
-
-    assert items == []
-    assert counter["calls"] == 0
+    assert trace.times("send") == about([5.5])
+    assert trace.calls[0].posted
 
 
-# ---------- environment-key auth -----------------------------------------
+@cases(
+    "jitter, attempts",
+    longest_jitter=(1, [0, 1, 3, 7, 15, 31, 61, 91]),
+    shortest_jitter=(0, [0, 0.5, 1.5, 3.5, 7.5, 15.5, 30.5, 45.5]),
+)
+@pytest.mark.parametrize("status", [408, 409, 429, 500, 503, "reset"])
+def test_failed_post_is_retried_with_backoff(status: int | str, jitter: float, attempts: list[float]) -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", status, 7)]
+
+    trace = run(steps, jitter=jitter)
+
+    assert trace.times("send") == about(attempts)
+    assert trace.calls[0].posted
 
 
-@pytest.mark.asyncio()
-async def test_environment_key_threads_through_to_scoped_client(scoped_calls: list[dict[str, Any]]) -> None:
-    """When an environment key is set, the runner asks `_scoped_client` for a
-    Bearer-only sub-client keyed to that environment. The actual header shape
-    (`Authorization: Bearer …`, no `X-Api-Key`, helper-telemetry on defaults)
-    is the responsibility of `_scoped_client` itself — exercised separately in
-    integration tests; here we just verify the runner threaded the right key."""
+def test_send_attempts_get_longer_limits() -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", "hang", 6)]
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
+    trace = run(steps, until=1000)
 
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        list_events=[],
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-    )
-
-    [_ async for _ in _run_with_fakes(events=events, tools=[tool], environment_key="env_key")]
-
-    assert scoped_calls == [{"environment_key": "env_key"}]
+    limits_and_backoffs = [15 + 1, 30 + 2, 60 + 4, 120 + 8, 240 + 16, 240 + 30]
+    assert trace.times("send") == about([0, *itertools.accumulate(limits_and_backoffs)])
+    assert trace.calls[0].posted
 
 
-@pytest.mark.asyncio()
-async def test_no_environment_key_threads_none_to_scoped_client(scoped_calls: list[dict[str, Any]]) -> None:
-    """Without an environment key the runner still asks `_scoped_client` for a
-    request client — passing `None` so the factory returns the parent client
-    unchanged (just with a helper-telemetry header layered on)."""
+def test_failed_post_is_retried_past_the_retry_window_while_the_runner_is_attached() -> None:
+    enough_to_overflow_the_backoff = 1100
+    steps = [*requiring_action(A), (0, "fail", "send", 503, enough_to_overflow_the_backoff)]
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
+    trace = run(steps, until=40_000)
 
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {}), _terminated()])
-
-    [_ async for _ in _run_with_fakes(events=events, tools=[tool])]
-
-    assert scoped_calls == [{"environment_key": None}]
+    assert trace.calls[0].posted
 
 
-@pytest.mark.asyncio()
-async def test_session_runner_threads_extra_headers_into_stream_list_and_send() -> None:
-    """A caller-supplied `extra_headers` is threaded, unchanged, into every
-    per-request call the runner makes: the event `stream`, the history
-    `list`, and each result `send`.
+@pytest.mark.parametrize("status", [401, 403, 404, 422])
+def test_post_refused_for_another_reason_is_not_repeated_and_the_next_call_runs(status: int) -> None:
+    steps = [*requiring_action(A, B), (0, "fail", "send", status)]
 
-    The runner does no header munging — it just passes the caller's mapping
-    to each call's `extra_headers=`. Auth is handled by the scoped
-    sub-client the runner builds from `environment_key`, independent of
-    this passthrough."""
+    trace = run(steps)
 
-    async def echo(_input: dict[str, Any]) -> str:
-        return "ok"
+    assert trace.statuses("send") == [status, 200]
+    assert [(call.tool_use_id, call.posted) for call in trace.calls] == [("a", False), ("b", True)]
 
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(
-        list_events=[],
-        stream_events=[_tool_use("tu_1", "echo", {}), _terminated()],
-    )
 
-    extras = {"x-trace-id": "abc123"}
+@cases(
+    "call, message",
+    invalid_content=(
+        Call("a", "bash", output="error_image"),
+        "The API refused the result of tool 'bash': 400 Invalid content (path: /v1/sessions/sesn_1/events, type: error)",
+    ),
+    too_large=(
+        Call("a", "lookup", custom=True, output="huge"),
+        "The API refused the result of tool 'lookup': 413 Request is too large (path: /v1/sessions/sesn_1/events, type: error)",
+    ),
+)
+def test_refused_result_is_replaced_with_an_error_result(call: Call, message: str) -> None:
+    trace = run(requiring_action(call))
+
+    refused, accepted = trace.posts
+    assert accepted.events == [{**refused.events[0], "is_error": True, "content": [text(message)]}]
+    [dispatched] = trace.calls
+    assert (dispatched.result, dispatched.is_error, dispatched.posted) == (accepted.events[0], True, True)
+
+
+@cases(
+    "body, message",
+    text=("Too large", "413 Too large (path: /v1/sessions/sesn_1/events)"),
+    other_json=('{"message":"Too large"}', '413 {"message":"Too large"} (path: /v1/sessions/sesn_1/events)'),
+    empty=("", "413 status code (no body) (path: /v1/sessions/sesn_1/events)"),
+    details=(
+        '{"error":{"type":"request_too_large","message":"Too large","details":{"error_code":"example","limit":5}}}',
+        "413 Too large (error_code: example, path: /v1/sessions/sesn_1/events, type: request_too_large)"
+        '\n\n{\n  "error_code": "example",\n  "limit": 5\n}',
+    ),
+)
+def test_error_result_has_the_message_of_the_refusal(monkeypatch: pytest.MonkeyPatch, body: str, message: str) -> None:
+    def with_body(status: int, _message: str) -> httpx2.Response:
+        return httpx2.Response(status, text=body)
+
+    monkeypatch.setattr(_fake_sessions_api, "error", with_body)
+
+    trace = run([*requiring_action(A), (0, "fail", "send", 413)])
+
+    assert trace.texts_sent("a")[-1] == f"The API refused the result of tool 'bash': {message}"
+
+
+def test_error_result_is_sent_at_once_and_retried_with_the_backoff_of_a_second_failure() -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 400), (0, "fail", "send", 503)]
+
+    trace = run(steps)
+
+    _, failed, accepted = trace.posts
+    assert accepted.events == failed.events
+    assert trace.times("send") == about([0, 0, 2])
+
+
+def test_original_result_is_yielded_when_the_error_result_is_refused_too() -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 400, 2)]
+
+    trace = run(steps)
+
+    original, _ = trace.posts
+    [call] = trace.calls
+    assert (call.result, call.is_error, call.posted) == (original.events[0], False, False)
+
+
+@pytest.mark.parametrize(
+    "stop, stop_at, last_attempt, exited",
     [
-        _
-        async for _ in _run_with_fakes(
-            events=events,
-            tools=[tool],
-            environment_key="env_key",
-            extra_headers=extras,
-        )
+        param("terminate", 5, 300, 300, id="stopped_inside_the_window"),
+        param("terminate", 400, 391, 400, id="stopped_after_the_window"),
+        param("cancel_consumer", 400, 391, 400, id="cancelled_after_the_window"),
+    ],
+)
+def test_stopping_runner_stops_retrying_a_post_when_the_retry_window_has_passed(
+    stop: str, stop_at: float, last_attempt: float, exited: float
+) -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 503, 100), (stop_at, stop)]
+
+    trace = run(steps)
+
+    assert trace.times("send")[-1] == about(last_attempt)
+    assert trace.exited == about(exited)
+
+
+def test_call_whose_post_failed_for_the_whole_retry_window_is_yielded_as_not_posted() -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 503, 100), (5, "terminate")]
+
+    trace = run(steps)
+
+    assert trace.yielded_at == [(300, "a")]
+    assert not trace.calls[0].posted
+
+
+@cases(
+    "steps",
+    during_a_backoff=[(0, "fail", "send", 503, 100)],
+    during_a_request=[(0, "fail", "send", "hang", 100)],
+    after_the_session_ended=[(0, "fail", "send", 503, 100), (5, "terminate")],
+)
+def test_cancelled_consumer_waits_30_seconds_for_a_failing_post(
+    steps: list[Step], caplog: pytest.LogCaptureFixture
+) -> None:
+    trace = run([*requiring_action(A), *steps, (10, "cancel_consumer")])
+
+    assert trace.exited == about(40)
+    assert trace.times("send")[-1] <= 40
+    assert "drain timeout exceeded" in caplog.text
+
+
+@pytest.mark.parametrize("failures, exited", [(0, 50), (100, 80)])
+def test_post_gets_30_seconds_after_a_tool_that_returned_late_to_a_cancelled_consumer(
+    failures: int, exited: float
+) -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 503, failures), (10, "cancel_consumer")]
+
+    trace = run(steps, tools=[Tool("bash", cleaning_up_for(40, []))])
+
+    assert trace.times("send")[0] == about(50)
+    assert trace.exited == about(exited)
+
+
+def test_consumer_that_closes_the_iterator_waits_30_seconds_for_a_failing_post() -> None:
+    steps = [*requiring_action(CHILD_A_FOR_10S), (0, "fail", "send", 503, 100), (5, "emit_calls", UNOWNED_B)]
+
+    trace = run(steps, consumer=stop_at_the_first_call)
+
+    assert trace.exited == about(35)
+
+
+def test_error_result_shares_the_retry_window_of_the_refused_result() -> None:
+    faults = [(0, "fail", "send", 503, 3), (0, "fail", "send", 400), (0, "fail", "send", 503, 100)]
+    steps = [*requiring_action(A), *faults, (0.5, "terminate")]
+
+    trace = run(steps)
+
+    assert trace.exited == about(300)
+
+
+def test_retry_window_starts_at_the_first_attempt_and_its_last_attempt_can_be_replaced() -> None:
+    faults = [(0, "fail", "send", 503, 14), (0, "fail", "send", 400)]
+    steps = [*requiring_action(A), *faults, (7, "terminate")]
+
+    trace = run(steps, latency=2)
+
+    assert trace.times("send") == about([6, 9, 13, 19, 29, *range(47, 304, 32), 306, 308])
+
+
+def test_connects_by_opening_the_stream_then_reading_the_session_and_the_history() -> None:
+    trace = run(requiring_action(A), page_size=4, until=10)
+
+    assert trace.kinds == ["stream", "get", "list", "list", "send"]
+
+
+HISTORY_EVENT_TYPES = [
+    *("agent.tool_use", "agent.custom_tool_use", "agent.tool_result"),
+    *("user.tool_result", "user.custom_tool_result", "user.tool_confirmation"),
+    *(f"session.status_{status}" for status in ("idle", "running", "rescheduled", "terminated")),
+    *(f"session.thread_status_{status}" for status in ("running", "rescheduled", "idle", "terminated")),
+]
+
+
+def test_history_is_asked_for_in_pages_of_1000_tool_and_status_events() -> None:
+    trace = run(ENDED_TURN, page_size=2, until=10)
+
+    _stream, _get, first_page, second_page = trace.requests
+    query = [("limit", "1000"), *(("types[]", type) for type in HISTORY_EVENT_TYPES)]
+    assert first_page.http.url.params.multi_items() == query
+    assert second_page.http.url.params.multi_items() == [*query, ("page", "2")]
+
+
+@pytest.mark.parametrize(
+    "kind, retry_counts",
+    [
+        ("stream", ["0", "1", "0", "0", "0"]),
+        ("get", ["0", "0", "1", "0", "0"]),
+        ("list", ["0", "0", "0", "1", "0"]),
+        ("send", ["0", "0", "0", "0", "1"]),
+    ],
+)
+def test_request_is_retried_as_the_client_is_configured_to(kind: str, retry_counts: list[str]) -> None:
+    steps = [*requiring_action(A), (0, "fail", kind, 503)]
+
+    trace = run(steps, client_options={"max_retries": 1}, until=10)
+
+    assert trace.headers("x-stainless-retry-count") == retry_counts
+
+
+@cases(
+    "jitter, attempts",
+    longest_jitter=(1, [0, 0.5, 1.5, 3.5, 7.5, 15.5, 25.5, 35.5]),
+    shortest_jitter=(0, [0, 0.25, 0.75, 1.75, 3.75, 7.75, 12.75, 17.75]),
+)
+@pytest.mark.parametrize("kind", ["stream", "list", "get"])
+@pytest.mark.parametrize("status", [429, 500, "reset"])
+def test_failed_connection_is_retried_with_backoff_before_anything_runs(
+    kind: str, status: int | str, jitter: float, attempts: list[float]
+) -> None:
+    steps = [(0, "fail", kind, status, 7), *requiring_action(A, at=1)]
+
+    trace = run(steps, until=100, jitter=jitter)
+
+    assert trace.times("stream") == about(attempts)
+    assert trace.starts == [(about(attempts[-1]), "a")]
+
+
+def test_stream_of_a_failed_connection_is_closed_before_the_backoff() -> None:
+    trace = run([(0, "fail", "get", 503)], until=10)
+
+    assert trace.times("stream") == about([0, 0.5])
+    assert trace.closes[0] == about(0)
+
+
+@pytest.mark.parametrize("how", ["eof", "error", "reset"])
+def test_backoff_starts_over_when_the_stream_delivers_an_event(how: str) -> None:
+    steps = [(1, "close_stream", how), (2, "close_stream", how), (4, "start_turn"), (5, "close_stream", how)]
+
+    trace = run(steps, until=10)
+
+    assert trace.times("stream") == about([0, 1.5, 3, 5.5])
+
+
+def test_backoff_starts_over_when_the_stream_delivers_an_event_that_the_history_had() -> None:
+    steps = [(0, "fail", "stream", 503, 2), (7.6, "start_turn"), (20, "close_stream")]
+
+    trace = run(steps, until=25, latency=2)
+
+    assert trace.times("stream") == about([0, 2.5, 5.5, 20.5])
+
+
+def test_nothing_runs_from_a_partly_read_history() -> None:
+    second_page_fails = [(0, "fail", "list", None), (0, "fail", "list", 500)]
+
+    trace = run([*requiring_action(A), (0, "interrupt"), *second_page_fails], page_size=4)
+
+    assert trace.started == []
+
+
+@pytest.mark.parametrize("failing", ["stream", "get", "list"])
+@pytest.mark.parametrize("interrupted, started", [(True, ["a"]), (False, ["a", "b"])])
+def test_no_call_starts_while_disconnected(failing: str, interrupted: bool, started: list[str]) -> None:
+    disconnected = [(5, "fail", failing, 503, 18), (5, "close_stream", "reset")]
+    steps = [*requiring_action(A_FOR_10S, B), *disconnected, *[(6, "interrupt")] * interrupted]
+
+    trace = run(steps, until=200)
+
+    assert trace.started == started
+    assert all(at == about(0) or at > 20 for at, _ in trace.started_at)
+
+
+def test_call_that_finishes_during_a_history_read_is_not_followed_by_a_call_from_its_first_pages() -> None:
+    steps = [*requiring_action(A_FOR_10S, B), (7, "interrupt"), (10, "close_stream")]
+
+    trace = run(steps, latency=1, page_size=3)
+
+    assert trace.started == ["a"]
+
+
+@pytest.mark.parametrize("kind", ["get", "list"])
+@pytest.mark.parametrize("body", ["html", "half_json"])
+def test_read_whose_body_is_not_from_the_api_reconnects(kind: str, body: str) -> None:
+    steps = [*requiring_action(A_FOR_10S), (1, "fail", kind, body), (1, "close_stream")]
+
+    trace = run(steps, until=20)
+
+    assert trace.kinds.count("stream") == 3
+    assert trace.texts_sent("a") == ["ran a"]
+
+
+def test_error_that_is_not_an_api_failure_is_raised_by_the_first_read() -> None:
+    def without_id(client: AsyncAnthropic, _session_id: str, **options: Any) -> SessionToolRunner:
+        return SessionToolRunner(client, "", **options)
+
+    with pytest.RaisesGroup(pytest.RaisesGroup(ValueError)):
+        run([], runner=without_id)
+
+
+@pytest.mark.parametrize("kind", ["stream", "get", "list"])
+def test_reads_get_longer_limits_until_a_connection_succeeds(kind: str) -> None:
+    steps = [(0, "fail", kind, "hang", 6), (800, "fail", kind, "hang"), (800, "close_stream")]
+
+    trace = run(steps, until=900, max_idle=None)
+
+    limits_and_backoffs = [15 + 0.5, 30 + 1, 60 + 2, 120 + 4, 240 + 8, 240 + 10]
+    after_it_succeeded = [800 + 10, 800 + 10 + 15 + 10]
+    assert trace.times(kind) == about([0, *itertools.accumulate(limits_and_backoffs), *after_it_succeeded])
+
+
+@pytest.mark.parametrize(
+    "kind, requests", [("stream", ["stream"]), ("get", ["stream", "get"]), ("list", ["stream", "get", "list"])]
+)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+def test_read_refused_permanently_is_raised(kind: str, requests: list[str], status: int) -> None:
+    steps = [*requiring_action(A), (0, "fail", kind, status)]
+
+    trace = run(steps)
+
+    assert trace.error is not None and trace.error.status_code == status
+    assert trace.ended == about(0)
+    assert trace.kinds == requests
+
+
+def test_refused_read_is_raised_after_the_running_call_is_yielded_and_the_tools_are_closed() -> None:
+    seen: list[str] = []
+
+    async def consumer(calls: AsyncIterable[DispatchedToolCall]) -> None:
+        async for _ in calls:
+            seen.append("yielded")
+
+    tool = Tool("bash", cleaning_up_for(5, seen), close=lambda: seen.append("closed"))
+    steps = [*requiring_action(A), (1, "fail", "stream", 403), (1, "close_stream")]
+
+    trace = run(steps, tools=[tool], consumer=consumer)
+
+    assert seen == ["cleaned up", "yielded", "closed"]
+    assert trace.error is not None
+
+
+def test_refused_read_is_not_raised_to_a_consumer_that_closes_the_iterator() -> None:
+    steps = [*requiring_action(A_FOR_10S), (1, "fail", "stream", 403), (1, "close_stream")]
+
+    trace = run(steps, consumer=stop_at_the_first_call)
+
+    assert trace.error is None
+
+
+UNPOSTABLE = [{"type": "image", "source": object()}]
+
+
+@cases(
+    "steps, output, error, order",
+    reading=([(1, "close_stream", "bug")], "ok", AnthropicError, ["closed"]),
+    reading_while_a_call_runs=(
+        [*requiring_action(A), (1, "close_stream", "bug")],
+        "ok",
+        AnthropicError,
+        ["ran", "closed"],
+    ),
+    posting=(requiring_action(A), UNPOSTABLE, TypeError, ["ran", "closed"]),
+    posting_once_stopping=([*requiring_action(A), (1, "terminate")], UNPOSTABLE, TypeError, ["ran", "closed"]),
+)
+def test_exception_that_is_not_an_api_failure_interrupts_iteration_and_propagates_after_cleanup(
+    steps: list[Step], output: object, error: type[Exception], order: list[str]
+) -> None:
+    seen: list[str] = []
+
+    async def slow(_input: object) -> object:
+        with anyio.CancelScope(shield=True):
+            await anyio.sleep(10)
+        seen.append("ran")
+        return output
+
+    async def consumer(calls: AsyncIterable[DispatchedToolCall]) -> None:
+        async for _ in calls:
+            seen.append("yielded")
+        seen.append("ended")
+
+    tool = Tool("bash", slow, close=lambda: seen.append("closed"))
+    group_of_the_runner = pytest.RaisesGroup(error)
+
+    with pytest.RaisesGroup(group_of_the_runner):
+        run(steps, tools=[tool], consumer=consumer)
+
+    assert seen == order
+
+
+def test_call_that_the_stream_lost_runs_after_the_next_reconnect() -> None:
+    steps = [(0, "start_turn"), (1, "lose"), (1, "emit_calls", A), (2, "require_action"), (30, "close_stream")]
+
+    trace = run(steps)
+
+    assert trace.started_at == [(30.5, "a")]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [param(A, id="ran"), param(UNOWNED_A, id="another_clients"), param(DENY_A, id="denied")],
+)
+def test_handled_call_is_not_handled_again_after_a_reconnect(call: Call) -> None:
+    unconfirmed = Call("x", permission="ask")
+    steps = [*requiring_action(call, unconfirmed), (0, "fail", "send", 403), (5, "close_stream")]
+
+    trace = run(steps)
+
+    assert trace.yielded == ["a"]
+
+
+def test_repeated_events_neither_run_a_resolved_call_nor_change_the_status() -> None:
+    child_requires_action = [(1, "start_turn", CHILD), (2, "emit_calls", CHILD_B), (2, "require_action", CHILD)]
+    repeats = [(9, "duplicate", 9), (9, "close_stream", "reset")]
+    steps = [
+        *requiring_action(A_FOR_10S),
+        (1, "continue_without_results"),
+        *child_requires_action,
+        (3, "interrupt"),
+        *repeats,
     ]
 
-    assert events.stream_headers[0] == extras
-    assert events.list_headers[0] == extras
-    assert events.send_calls[0]["extra_headers"] == extras
+    trace = run(steps, latency=0.5, max_idle=60)
+
+    assert trace.started == ["a"]
+    assert trace.ended == about(74.5)
 
 
-@pytest.mark.asyncio()
+@pytest.mark.parametrize("result", ["allow", "deny"])
+def test_confirmation_that_arrives_before_its_call_decides_it(result: str) -> None:
+    confirmed = [("reorder",), ("emit_calls", ASK_A), ("confirm", "a", result), ("process_input",)]
+
+    trace = run([(0, "start_turn"), *timed(1, confirmed)])
+
+    assert trace.yielded_at == [(1, "a")]
+    assert trace.calls[0].confirmation == result
+
+
+def test_calls_that_an_idle_lists_before_they_arrive_run_in_the_order_of_their_events() -> None:
+    running_call = requiring_action(Call("c", thread=CHILD, seconds=10))
+    steps = [*running_call, (1, "reorder"), (1, "emit_calls", A, B), (2, "require_action")]
+
+    trace = run(steps)
+
+    assert trace.started == ["c", "a", "b"]
+
+
+def test_call_with_nothing_to_run_is_yielded_when_the_event_that_resolves_it_is_read_with_it() -> None:
+    trace = run([*in_one_chunk(UNOWNED_A), (1, "interrupt")])
+
+    assert trace.yielded == ["a"]
+
+
+@cases(
+    "end, ended",
+    terminated=((1, "terminate"), 1),
+    archived=((1, "archive"), 1),
+    deleted=((1, "delete"), 1),
+    archived_with_no_event_until_the_inactive_stream_closes=((1, "archive", False), 600.5),
+)
+def test_iteration_ends_with_no_error_when_the_session_ends(end: Step, ended: float) -> None:
+    trace = run([*requiring_action(ASK_A), end], max_idle=None)
+
+    assert trace.ended == about(ended)
+    assert trace.error is None
+
+
+def test_not_found_is_raised_when_the_session_is_deleted_with_no_event() -> None:
+    trace = run([*requiring_action(ASK_A), (1, "delete", False)], max_idle=None)
+
+    assert trace.ended == about(600.5)
+    assert isinstance(trace.error, NotFoundError)
+
+
+@pytest.mark.parametrize(
+    "end, requests",
+    [("terminate", ["stream", "get", "list"]), ("archive", ["stream", "get", "list"]), ("delete", ["stream"])],
+)
+def test_nothing_runs_and_iteration_ends_after_one_connection_to_an_ended_session(
+    end: str, requests: list[str]
+) -> None:
+    trace = run([*requiring_action(A, UNOWNED_B, Call("c", permission="deny")), (0, end)])
+
+    assert trace.ended == about(0)
+    assert trace.kinds == requests
+    assert trace.started == []
+    assert trace.yielded == []
+
+
+def test_nothing_runs_when_the_session_ends_between_the_reads_of_a_connection() -> None:
+    steps = [*requiring_action(A), (4, "lose", 2), (4, "terminate")]
+
+    trace = run(steps, latency=2)
+
+    assert trace.started == []
+    assert trace.ended == about(6)
+
+
+@cases(
+    "stop, at, yielded",
+    session_ended=([(1, "archive")], 1, ["a"]),
+    read_refused=([(1, "fail", "stream", 401), (1, "close_stream")], 1.5, ["a"]),
+    consumer_cancelled=([(1, "cancel_consumer")], 1, []),
+)
+def test_running_tool_is_cancelled_and_posted_and_queued_calls_never_start_once_stopping(
+    stop: list[Step], at: float, yielded: list[str]
+) -> None:
+    trace = run([*requiring_action(A_FOR_10S, B), *stop])
+
+    assert trace.started == ["a"]
+    assert trace.texts_sent("a")[0] == STOPPED
+    assert trace.exited == about(at)
+    assert trace.yielded == yielded
+
+
+def test_only_the_running_call_is_yielded_once_a_reconnect_reads_that_the_session_ended() -> None:
+    lost_call = [(1, "lose", 9), (1, "emit_calls", UNOWNED_B), (1, "require_action")]
+    steps = [*requiring_action(CHILD_A_FOR_10S), *lost_call, (2, "archive", False), (2, "close_stream")]
+
+    trace = run(steps)
+
+    assert trace.yielded == ["a"]
+
+
+@cases(
+    "stop, seconds",
+    session_ended=((1, "archive", False), 1.5 - TOOL_OVERHEAD - MIN_LATENCY),
+    read_refused=((1, "fail", "list", 403), 1.5 - TOOL_OVERHEAD),
+)
+def test_queued_call_does_not_start_when_a_call_finishes_as_a_reconnect_stops_the_run(
+    stop: Step, seconds: float
+) -> None:
+    steps = [*requiring_action(Call("a", seconds=seconds), B), stop, (1, "close_stream")]
+
+    trace = run(steps)
+
+    assert trace.times("send")[-1] == trace.times("list")[-1], (
+        "the last post and the last read should happen at the same time"
+    )
+    assert trace.started == ["a"]
+
+
+@pytest.mark.parametrize("at, ended", [(0, 30.5), (1, 31.5)], ids=["in_history", "live"])
+@cases(
+    "end",
+    end_turn=("end_turn", PRIMARY, "end_turn"),
+    refusal=("end_turn", PRIMARY, "refusal"),
+    budget_reached=("end_turn", PRIMARY, "budget_reached"),
+    unknown_reason=("end_turn", PRIMARY, "a_future_reason"),
+    retries_exhausted=("exhaust_retries",),
+)
+def test_stops_max_idle_after_the_turn_ends_and_the_session_is_read_again(end: Step, at: float, ended: float) -> None:
+    steps = [(0, "start_turn"), (at, *end)]
+
+    trace = run(steps, max_idle=30)
+
+    assert trace.kinds == ["stream", "get", "list", "stream", "get", "list"]
+    assert trace.times("stream") == about([0, ended])
+    assert trace.ended == about(ended)
+
+
+@ON_A_REAL_CLOCK
+def test_stops_when_idle_on_a_real_clock(backend: str) -> None:
+    trace = run(ENDED_TURN, backend=backend, max_idle=0, until=30)
+
+    assert trace.ended is not None
+
+
+def test_stays_attached_to_an_idle_session_when_max_idle_is_none() -> None:
+    trace = run(ENDED_TURN, max_idle=None, until=2000)
+
+    assert trace.ended is None
+
+
+@cases(
+    "steps",
+    no_events=[],
+    another_clients_call=requiring_action(UNOWNED_A),
+    # The history leaves out a status the runner does not know, so the session's status shows it.
+    unknown_status_event=[
+        *ENDED_TURN,
+        (30, "emit_other_event", "session.status_of_the_future"),
+        (30, "set_retrieved_status", "of_the_future"),
+    ],
+    new_turn_lost=[*ENDED_TURN, (30, "lose", 2), (30, "start_turn")],
+    unknown_retrieved_status=[*ENDED_TURN, (30, "set_retrieved_status", "of_the_future")],
+    unconfirmed_call=requiring_action(ASK_A),
+    unconfirmed_call_listed_again=[*requiring_action(ASK_A), (1, "exhaust_retries"), (5, "require_action")],
+    unconfirmed_call_when_a_subagent_ends=[
+        *requiring_action(CHILD_A),
+        (1, "interrupt", CHILD),
+        (1, "emit_calls", ASK_B),
+        (1, "require_action"),
+        (5, "terminate_thread"),
+    ],
+)
+def test_stays_attached_while_the_session_may_still_need_it(steps: list[Step]) -> None:
+    trace = run(steps, max_idle=60, until=2000)
+
+    assert trace.ended is None
+
+
+@cases(
+    "steps",
+    running=[(30, "start_turn")],
+    rescheduled=[(30, "lose"), (30, "start_turn"), (31, "reschedule")],
+    unknown_status_event=[(30, "emit_other_event", "session.status_of_the_future")],
+)
+def test_does_not_count_down_while_the_session_is_not_idle(steps: list[Step]) -> None:
+    trace = run([*ENDED_TURN, *steps], max_idle=60, until=500)
+
+    assert trace.times("stream") == [0]
+
+
+@cases(
+    "steps, ended",
+    interrupted_call=([*requiring_action(Call("a", seconds=100)), (50, "interrupt")], 110.5),
+    queued_calls=([*requiring_action(A_FOR_10S, Call("b", seconds=100)), (1, "exhaust_retries")], 170.5),
+    failing_post=([*requiring_action(A), (0, "fail", "send", 503, 7), (0.5, "exhaust_retries")], 151.5),
+)
+def test_countdown_starts_when_the_last_call_has_finished(steps: list[Step], ended: float) -> None:
+    trace = run(steps, max_idle=60)
+
+    assert trace.ended == about(ended)
+
+
+def test_countdown_starts_when_the_page_with_the_idle_is_read() -> None:
+    a_second_page = [(0, "emit_other_event", "agent.tool_result")]
+
+    trace = run([*ENDED_TURN, *a_second_page], max_idle=60, latency=2, page_size=4)
+
+    assert trace.kinds[:4] == ["stream", "get", "list", "list"]
+    assert trace.times("stream") == about([0, 66.5])
+
+
+@cases(
+    "steps, ended",
+    new_turn=([*ENDED_TURN, (30, "start_turn"), (40, "end_turn")], 100.5),
+    lost_turn_once_read=([*ENDED_TURN, (30, "lose", 9), (30, "start_turn"), (40, "end_turn")], 121.5),
+    subagent_terminated=([*requiring_action(CHILD_A), (0, "interrupt"), (30, "terminate_thread")], 90.5),
+    subagent_ended_its_turn=([*IDLE_WHILE_A_SUBAGENT_RUNS, (90, "end_turn", CHILD)], 150.5),
+    subagent_requires_action=(
+        [*IDLE_WHILE_A_SUBAGENT_RUNS, (20, "emit_calls", UNOWNED_CHILD_A), (30, "require_action", CHILD)],
+        90.5,
+    ),
+    retrieved_as_running=([*IDLE_WHILE_A_SUBAGENT_RUNS, (30, "close_stream"), (40, "terminate_thread", False)], 91.5),
+)
+def test_countdown_starts_over_when_the_session_or_a_thread_has_been_active(steps: list[Step], ended: float) -> None:
+    trace = run(steps, max_idle=60)
+
+    assert trace.ended == about(ended)
+
+
+@cases(
+    "steps, ended",
+    session_updated=([*ENDED_TURN, (30, "emit_other_event", "session.updated")], 60.5),
+    pending_message=([*ENDED_TURN, (30, "send_message")], 60.5),
+    interrupt=([*ENDED_TURN, (30, "emit_other_event", "user.interrupt")], 60.5),
+    workflow_event=([*ENDED_TURN, (30, "emit_other_event", "workflow_run.status_running")], 60.5),
+    unknown_event=([*ENDED_TURN, (30, "emit_other_event", "a.future_event")], 60.5),
+    reconnect=([*ENDED_TURN, (30, "close_stream")], 61),
+    reconnect_after_unknown_status_event=(
+        [*ENDED_TURN, (30, "emit_other_event", "session.status_of_the_future"), (40, "close_stream")],
+        61,
+    ),
+    duplicates=([*ENDED_TURN, (30, "duplicate", 9)], 60.5),
+    reordered_events_listed_in_order=(
+        [*requiring_action(CHILD_A), (1, "reorder"), (1, "terminate_thread"), (2, "end_turn"), (30, "close_stream")],
+        63,
+    ),
+    another_clients_call=([*requiring_action(UNOWNED_A), (1, "exhaust_retries")], 61.5),
+    unlisted_call=([(0, "start_turn"), (0, "emit_calls", CUSTOM_A), (1, "exhaust_retries")], 61.5),
+    subagent_call=(
+        [*IDLE_WHILE_A_SUBAGENT_RUNS, (30, "emit_calls", UNOWNED_CHILD_A), (31, "terminate_thread", False)],
+        60.5,
+    ),
+    subagent_running=(
+        [
+            *requiring_action(CHILD_A),
+            (0, "exhaust_retries"),
+            (10, "process_input", CHILD),
+            (11, "terminate_thread", False),
+        ],
+        60.5,
+    ),
+)
+def test_countdown_continues_after_events_that_give_the_runner_no_call_to_run(steps: list[Step], ended: float) -> None:
+    trace = run(steps, max_idle=60)
+
+    assert trace.ended == about(ended)
+
+
+@cases(
+    "outage, ended",
+    last_connection_retried=([(30, "fail", "stream", 503, 3)], 67.5),
+    outage_spans_the_end=([(59, "fail", "list", 503, 2), (59, "close_stream")], 62.5),
+)
+def test_idle_stop_waits_for_a_connection_that_succeeds(outage: list[Step], ended: float) -> None:
+    trace = run([*ENDED_TURN, *outage], max_idle=60)
+
+    assert trace.ended == about(ended)
+
+
+@pytest.mark.parametrize(
+    "closed, retrieved, ended",
+    [param(60, [2, 62.5, 69.5], 73.5, id="began_before"), param(64, [2, 66.5], 70.5, id="began_after")],
+)
+def test_only_reads_that_began_after_the_countdown_ended_stop_the_runner(
+    closed: float, retrieved: list[float], ended: float
+) -> None:
+    steps = [*ENDED_TURN, (closed, "close_stream")]
+
+    trace = run(steps, max_idle=60, latency=2)
+
+    assert trace.times("get") == about(retrieved)
+    assert trace.ended == about(ended)
+
+
+def test_call_made_between_the_last_reads_before_an_idle_stop_runs() -> None:
+    steps = [*IDLE_WHILE_A_SUBAGENT_RUNS, (70, "emit_calls", CHILD_A), (70, "require_action", CHILD)]
+
+    trace = run(steps, max_idle=60, latency=2)
+
+    assert trace.started == ["a"]
+
+
+def test_call_that_reaches_the_stream_during_the_last_reads_does_not_delay_the_idle_stop() -> None:
+    steps = [*ENDED_TURN, (0, "deliver_in_one_chunk"), (72, "start_turn"), (72, "emit_calls", A)]
+
+    trace = run(steps, max_idle=60, latency=2)
+
+    assert trace.times("list")[-1] == about(70.5)
+    assert trace.ended == about(72.5)
+    assert trace.started == []
+
+
+def test_zero_max_idle_does_not_reconnect_without_backoff_while_a_subagent_runs() -> None:
+    trace = run(IDLE_WHILE_A_SUBAGENT_RUNS, max_idle=0, until=30)
+
+    assert trace.times("stream") == about([0, 0.5, 1.5, 3.5, 7.5, 15.5, 25.5])
+
+
+@IN_HISTORY_OR_LIVE
+@pytest.mark.parametrize("calls, started", [((A, B), ["a"]), ((A, UNOWNED_B), [])], ids=["ran", "skipped"])
+def test_no_call_starts_after_the_one_at_which_the_consumer_stops_iterating(
+    calls: tuple[Call, ...], started: list[str], at: float
+) -> None:
+    steps = [(0, "deliver_in_one_chunk"), *requiring_action(*calls, at=at)]
+
+    trace = run(steps, consumer=stop_at_the_first_call)
+
+    assert trace.started == started
+
+
+@pytest.mark.parametrize("at", [2.2, 3, 5, 7], ids=["backoff", "stream", "get", "list"])
+def test_consumer_cancelled_during_a_backoff_or_a_read_exits_at_once(at: float) -> None:
+    trace = run([(0, "fail", "stream", 503), (at, "cancel_consumer")], latency=2)
+
+    assert trace.exited == about(at)
+
+
+def test_cancelled_consumer_does_not_cut_a_post_short() -> None:
+    trace = run([*requiring_action(A), (6.5, "cancel_consumer")], latency=2)
+
+    assert trace.statuses("send") == [200]
+    assert trace.exited == about(8)
+
+
+@pytest.mark.parametrize("until", [0.5, 1.5, 2.5, 5, 1000], ids=["stream", "get", "list", "tool", "idle_stop"])
+def test_nothing_is_logged_as_failed_for_a_cancelled_consumer_or_an_idle_stop(
+    until: float, caplog: pytest.LogCaptureFixture
+) -> None:
+    run([*requiring_action(A_FOR_10S), (0, "exhaust_retries")], until=until, latency=1)
+
+    assert [record.message for record in caplog.records if record.levelno >= logging.WARNING] == []
+
+
+def test_runner_stops_while_a_cancelled_consumer_is_still_shielded() -> None:
+    async def shielded(runner: SessionToolRunner) -> None:
+        async for _ in runner:
+            with anyio.CancelScope(shield=True):
+                await anyio.sleep(500)
+
+    steps = [
+        *requiring_action(A, Call("b", seconds=10), Call("c")),
+        (1, "cancel_consumer"),
+        (1, "fail", "send", 503, 100),
+    ]
+
+    trace = run(steps, consumer=shielded)
+
+    assert trace.started == ["a", "b"]
+    assert trace.times("send") == about([0, 1, 2, 4, 8, 16])
+
+
+@pytest.mark.parametrize("stop", ["terminate", "cancel_consumer"])
+def test_tools_are_closed_once_in_order_after_the_running_call_finishes(stop: str) -> None:
+    order: list[str] = []
+    slow = cleaning_up_for(10, order)
+
+    async def aclose() -> None:
+        await anyio.sleep(1)
+        order.append("async close")
+
+    tools = [Tool("bash", slow, close=lambda: order.append("close")), Tool("unused", slow, close=aclose)]
+
+    run([*requiring_action(A), (1, stop)], tools=tools)
+
+    assert order == ["cleaned up", "close", "async close"]
+
+
+def test_both_of_two_tools_with_one_name_are_closed() -> None:
+    closed: list[str] = []
+    first = Tool("bash", returning(""), close=lambda: closed.append("first"))
+    last = Tool("bash", returning(""), close=lambda: closed.append("last"))
+
+    run(requiring_action(A), tools=[first, last])
+
+    assert closed == ["first", "last"]
+
+
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-async def test_runs_context_manager_tool_cleanup_on_exit() -> None:
-    """A tool defined as an `@asynccontextmanager` via `@beta_async_tool`
-    has its `__aexit__` driven by the runner cleanup path, additively to the
-    legacy `close` hook."""
-    from contextlib import asynccontextmanager
-
-    from anthropic.types.beta import BetaManagedAgentsAgentToolset20260401BashInput
-    from anthropic.lib.tools._beta_functions import beta_async_tool
-
-    events_seen: list[str] = []
+def test_context_manager_tool_is_exited_after_it_ran() -> None:
+    order: list[str] = []
 
     @asynccontextmanager
-    async def echo_cm() -> AsyncIterator[Callable[..., Awaitable[str]]]:
-        events_seen.append("enter")
+    async def bash() -> AsyncIterator[Callable[[], Awaitable[None]]]:
+        async def call() -> None:
+            order.append("ran")
 
-        # `Optional[str]` (not `str | None`) because `@beta_async_tool`
-        # evaluates these annotations at runtime via pydantic, and PEP 604 union
-        # syntax can't be `eval`'d under Python 3.9 — our minimum version.
-        async def echo(command: Optional[str] = None) -> str:
-            return f"echo:{command}"
+        order.append("enter")
+        yield call
+        order.append("exit")
 
-        try:
-            yield echo
-        finally:
-            events_seen.append("exit")
+    tool = beta_async_tool(name="bash", input_schema={"type": "object"})(cast(Any, bash))
 
-    echo_tool = beta_async_tool(name="echo", input_schema=BetaManagedAgentsAgentToolset20260401BashInput)(
-        cast(Any, echo_cm)
+    run([*requiring_action(Call("a", "bash", extra={"input": {}})), (1, "terminate")], tools=[tool])
+
+    assert order == ["enter", "ran", "exit"]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+def test_cancel_during_context_manager_enter_does_not_break_later_calls() -> None:
+    @asynccontextmanager
+    async def bash() -> AsyncIterator[Callable[[], Awaitable[str]]]:
+        async def call() -> str:
+            return "ran"
+
+        await anyio.sleep(3)
+        yield call
+
+    tool = beta_async_tool(name="bash", input_schema={"type": "object"})(cast(Any, bash))
+    a, b = (Call(id, extra={"input": {}}) for id in "ab")
+    steps = [*requiring_action(a), (1, "interrupt"), (10, "start_turn"), (10, "emit_calls", b)]
+
+    trace = run(steps, tools=[tool], until=20)
+
+    assert (trace.texts_sent("a"), trace.texts_sent("b")) == ([STOPPED], ["ran"])
+
+
+def with_the_method(client: AsyncAnthropic, session_id: str, **options: Any) -> SessionToolRunner:
+    return client.beta.sessions.events.tool_runner(session_id, **options)
+
+
+def test_tool_runner_method_builds_a_runner_with_the_default_options(async_client: AsyncAnthropic) -> None:
+    tools = [Tool("bash", returning(""))]
+
+    runner = async_client.beta.sessions.events.tool_runner("sesn_1", tools=tools)
+
+    assert isinstance(runner, SessionToolRunner)
+    assert (runner.session_id, runner.tools, runner.max_idle, runner.extra_headers) == ("sesn_1", tools, 60, None)
+
+
+def test_runner_of_the_tool_runner_method_uses_the_options_it_is_given() -> None:
+    trace = run(ENDED_TURN, runner=with_the_method, max_idle=10, environment_key="env_key")
+
+    assert trace.ended == about(10.5)
+    assert set(trace.headers("authorization")) == {"Bearer env_key"}
+
+
+@cases(
+    "limit, started_at",
+    default=(not_given, [(0, "c"), (20, "a"), (20, "d"), (30, "b")]),
+    no_limit=(None, [(0, "a"), (0, "c"), (10, "b"), (20, "d")]),
+)
+def test_runner_of_the_tool_runner_method_runs_one_call_at_a_time_unless_given_a_higher_limit(
+    limit: int | None | NotGiven, started_at: list[tuple[float, str]]
+) -> None:
+    trace = run(C_AND_D_THEN_A_AND_B, runner=with_the_method, max_concurrent_calls=limit)
+
+    assert sorted(trace.started_at) == started_at
+
+
+def test_second_iteration_handles_a_call_that_the_session_still_waits_on_again() -> None:
+    steps = [*requiring_action(A), (0, "fail", "send", 403), (1, "exhaust_retries")]
+
+    trace = run(steps, max_idle=10, consumer=until_done_twice)
+
+    assert trace.started_at == [(0, "a"), (11.5, "a")]
+
+
+def test_second_iteration_counts_down_from_its_own_start() -> None:
+    trace = run(ENDED_TURN, max_idle=10, consumer=until_done_twice)
+
+    assert trace.ended == about(21)
+
+
+def test_attributes_set_before_iteration_are_used() -> None:
+    def build_then_set(client: AsyncAnthropic, session_id: str, *, tools: Any) -> SessionToolRunner:
+        runner = SessionToolRunner(client, "sesn_other", tools=[])
+        runner.session_id, runner.tools, runner.max_idle = session_id, tools, 10
+        runner.extra_headers = {"x-trace-id": "abc"}
+        return runner
+
+    steps = [*requiring_action(A), (1, "process_input"), (1, "end_turn")]
+
+    trace = run(steps, runner=build_then_set)
+
+    assert trace.started == ["a"]
+    assert trace.ended == about(11.5)
+    assert set(trace.headers("x-trace-id")) == {"abc"}
+
+
+def test_max_idle_set_during_iteration_is_not_used() -> None:
+    steps = [*requiring_action(A), (2, "interrupt")]
+
+    trace = run(steps, max_idle=60, consumer=setting("max_idle", 10))
+
+    assert trace.ended == about(62.5)
+
+
+def test_tools_set_during_iteration_are_not_the_ones_that_run() -> None:
+    trace = run(requiring_action(A, B), consumer=setting("tools", []))
+
+    assert trace.started == ["a", "b"]
+
+
+def test_tools_set_during_iteration_are_the_ones_that_are_closed() -> None:
+    closed: list[str] = []
+    old = Tool("bash", returning(""), close=lambda: closed.append("old"))
+    new = Tool("bash", returning(""), close=lambda: closed.append("new"))
+
+    run(requiring_action(A), tools=[old], consumer=setting("tools", [new]))
+
+    assert closed == ["new"]
+
+
+@cases(
+    "environment_key, name, value",
+    clients_credential=(None, "authorization", "Bearer api_key"),
+    environment_key=("env_key", "authorization", "Bearer env_key"),
+    extra_header=(None, "x-trace-id", "abc"),
+    extra_header_with_an_environment_key=("env_key", "x-trace-id", "abc"),
+    helper=(None, "x-stainless-helper", "session-tool-runner"),
+    helper_with_an_environment_key=("env_key", "x-stainless-helper", "session-tool-runner"),
+    beta=(None, "anthropic-beta", "managed-agents-2026-04-01"),
+    beta_with_an_environment_key=("env_key", "anthropic-beta", "managed-agents-2026-04-01"),
+)
+def test_every_request_has_the_header(environment_key: str | None, name: str, value: str) -> None:
+    trace = run(
+        requiring_action(A),
+        until=10,
+        client_options={"api_key": "api_key"},
+        environment_key=environment_key,
+        extra_headers={"x-trace-id": "abc"},
     )
 
-    fake_events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {"command": "hi"}), _terminated()])
-    calls = [c async for c in _run_with_fakes(events=fake_events, tools=[echo_tool])]
-
-    assert [_result_text(c) for c in calls] == ["echo:hi"]
-    # Entered lazily on first dispatch, exited on runner cleanup.
-    assert events_seen == ["enter", "exit"]
+    assert set(trace.headers(name)) == {value}
 
 
-# ---------- resource-method wrapper ---------------------------------------
+def test_credential_is_the_one_that_the_client_had_when_the_runner_was_built() -> None:
+    def build_then_rotate(client: AsyncAnthropic, session_id: str, *, tools: Any) -> SessionToolRunner:
+        runner = SessionToolRunner(client, session_id, tools=tools)
+        client.api_key = "rotated"
+        return runner
+
+    steps = [*requiring_action(A), (1, "close_stream")]
+
+    trace = run(steps, until=10, client_options={"api_key": "original"}, runner=build_then_rotate)
+
+    assert set(trace.headers("authorization")) == {"Bearer original"}
 
 
-@pytest.mark.asyncio()
-async def test_tool_runner_method_returns_session_tool_runner() -> None:
-    from anthropic import AsyncAnthropic
-
-    client = AsyncAnthropic(api_key="dummy")
-    runner = client.beta.sessions.events.tool_runner("s_1", tools=[])
-    assert isinstance(runner, SessionToolRunner)
-    assert runner.session_id == "s_1"
+def test_empty_environment_key_is_rejected_when_the_runner_is_built(async_client: AsyncAnthropic) -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        SessionToolRunner(async_client, "sesn_1", tools=[], environment_key="")
 
 
-@pytest.mark.asyncio()
-async def test_until_done_drives_runner_to_completion() -> None:
-    """`until_done()` (renamed from `run()` to match `BetaToolRunner` and
-    avoid colliding with `EnvironmentWorker.run`'s forever-loop) drives the
-    runner to the session end, discarding per-call observations."""
-    calls = {"n": 0}
+def test_headers_set_during_iteration_are_sent_with_later_requests() -> None:
+    steps = [*requiring_action(A, Call("b", seconds=1)), (2, "close_stream")]
 
-    async def echo(_input: dict[str, Any]) -> str:
-        calls["n"] += 1
-        return "ok"
+    trace = run(steps, until=10, consumer=setting("extra_headers", {"x-trace-id": "abc"}))
 
-    tool = _FakeTool("echo", echo)
-    events = FakeAsyncEvents(stream_events=[_tool_use("tu_1", "echo", {}), _terminated()])
-    client = _FakeClient(events)
-    runner = SessionToolRunner(cast(Any, client), "s_1", tools=cast(Any, [tool]), max_idle=None)
-
-    # The old name is gone; the new one exists and returns at session end.
-    assert not hasattr(runner, "run")
-    await runner.until_done()
-    assert calls["n"] == 1
-    assert len(events.send_calls) == 1
+    assert trace.kinds == ["stream", "get", "list", "send", "send", "stream", "get", "list"]
+    assert trace.headers("x-trace-id") == [None, None, None, None, "abc", "abc", "abc", "abc"]
 
 
-def test_environments_public_reexports() -> None:
-    """A user can type their own code against the public runner API without
-    reaching into a `_`-private module."""
-    from anthropic.lib import environments as env_pkg
+@cases(
+    "closed, page_size, sent",
+    next_read=(12, 1000, [None] * 5 + ["abc"] * 2),
+    next_page_of_a_read=(10, 4, [None] * 9),
+)
+def test_each_read_has_the_headers_that_the_runner_has_when_it_begins(
+    closed: float, page_size: int, sent: list[str | None]
+) -> None:
+    steps = [*requiring_action(Call("a", seconds=5)), (closed, "close_stream")]
+    consumer = setting("extra_headers", {"x-trace-id": "abc"})
 
-    for name in (
+    trace = run(steps, consumer=consumer, latency=2, page_size=page_size, until=20)
+
+    assert trace.headers("x-trace-id") == sent
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
+@pytest.mark.parametrize("stop_reason", [session_idle.StopReason, thread_idle.StopReason], ids=["session", "thread"])
+def test_stop_reasons_track_generated_api_types(stop_reason: Any) -> None:
+    still_waiting = {"requires_action", "retries_exhausted"}
+    not_waiting = {"end_turn", "budget_reached", "refusal"}
+
+    assert type_names(stop_reason) == still_waiting | not_waiting, (
+        "Decide in `SessionView.apply` whether the session waits on calls after the new stop reason, then list it here."
+    )
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
+def test_tool_events_track_generated_api_types() -> None:
+    events = {name for name in type_names(BetaManagedAgentsStreamSessionEvents) if "tool" in name}
+
+    assert events == {
+        *("agent.tool_use", "agent.custom_tool_use", "user.tool_confirmation"),
+        *("agent.tool_result", "user.tool_result", "user.custom_tool_result"),
+        *("agent.mcp_tool_use", "agent.mcp_tool_result"),
+    }, "Decide in `SessionView.apply` whether the new event makes or resolves tool calls, then list it here."
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
+def test_history_event_types_track_generated_api_types() -> None:
+    events = {name for name in type_names(BetaManagedAgentsSessionEvent) if "tool" in name or "status_" in name}
+    events -= {name for name in events if name.startswith(("agent.mcp_", "workflow_run."))}
+
+    assert events == set(HISTORY_EVENT_TYPES), (
+        "If `SessionView.apply` acts on the new event, add it to `HISTORY_EVENT_TYPES` in `_beta_session_runner.py` "
+        "and in this file. Otherwise exclude it here."
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
         "BetaAnyRunnableTool",
+        "DEFAULT_MAX_IDLE",
         "DispatchedToolCall",
-        "DispatchedToolUseEvent",
         "DispatchedToolResultParams",
-        "download_session_skills",
+        "DispatchedToolUseEvent",
+        "MANAGED_AGENTS_BETA",
         "SessionToolRunner",
-    ):
-        assert name in env_pkg.__all__, name
-        assert getattr(env_pkg, name) is not None, name
-
-    # The old `RunnableTool` name was renamed to `BetaAnyRunnableTool`; it
-    # must be fully gone (it had no released consumers).
-    assert "RunnableTool" not in env_pkg.__all__
-    assert not hasattr(env_pkg, "RunnableTool")
-
-
-# ---------- _to_session_content ---------------------------------------------
-
-
-def _to_session_content(content: Any) -> list[Any]:
-    return cast("list[Any]", session_runner_mod._to_session_content(content)[0])  # pyright: ignore[reportPrivateUsage]
-
-
-def test_to_session_content_text_passthrough() -> None:
-    out = _to_session_content([{"type": "text", "text": "hello"}])
-    assert out == [{"type": "text", "text": "hello"}]
-
-
-def test_to_session_content_image_passthrough() -> None:
-    block = {
-        "type": "image",
-        "source": {"type": "base64", "media_type": "image/png", "data": "QUJD"},
-    }
-    out = _to_session_content([block])
-    assert out == [block], "image blocks should pass through structurally, not be stringified"
-
-
-def test_to_session_content_document_passthrough() -> None:
-    block = {
-        "type": "document",
-        "source": {"type": "url", "url": "https://example.com/doc.pdf"},
-        "title": "doc",
-    }
-    out = _to_session_content([block])
-    assert out == [block], "document blocks should pass through structurally, not be stringified"
-
-
-def test_to_session_content_search_result_passthrough() -> None:
-    """A `search_result` block — valid on the Sessions content union — passes
-    through structurally so the model retains the typed citation metadata."""
-    block = {
-        "type": "search_result",
-        "source": "https://example.com",
-        "title": "result",
-        "content": [{"type": "text", "text": "hit"}],
-        "citations": {"enabled": True},
-    }
-    out = _to_session_content([block])
-    assert out == [block], "search_result blocks should pass through structurally, not be stringified"
-
-
-def test_to_session_content_tool_reference_stringified() -> None:
-    """`tool_reference` blocks have no Sessions equivalent and must be stringified."""
-    block = {"type": "tool_reference", "tool_name": "weather"}
-    out = _to_session_content([block])
-    assert out == [{"type": "text", "text": session_runner_mod.json.dumps(block)}]
+        "download_session_skills",
+    ],
+)
+def test_public_name_is_exported_from_the_environments_package(name: str) -> None:
+    assert name in environments.__all__
+    assert hasattr(environments, name)

@@ -46,6 +46,14 @@ from .analytics import (
     AnalyticsWithStreamingResponse,
     AsyncAnalyticsWithStreamingResponse,
 )
+from .providers import (
+    Providers,
+    AsyncProviders,
+    ProvidersWithRawResponse,
+    AsyncProvidersWithRawResponse,
+    ProvidersWithStreamingResponse,
+    AsyncProvidersWithStreamingResponse,
+)
 from .claude_tag import (
     ClaudeTag,
     AsyncClaudeTag,
@@ -77,6 +85,14 @@ from .workspaces import (
     AsyncWorkspacesWithRawResponse,
     WorkspacesWithStreamingResponse,
     AsyncWorkspacesWithStreamingResponse,
+)
+from .claude_code import (
+    ClaudeCode,
+    AsyncClaudeCode,
+    ClaudeCodeWithRawResponse,
+    AsyncClaudeCodeWithRawResponse,
+    ClaudeCodeWithStreamingResponse,
+    AsyncClaudeCodeWithStreamingResponse,
 )
 from .rate_limits import (
     RateLimits,
@@ -117,6 +133,14 @@ from .external_keys import (
     AsyncExternalKeysWithRawResponse,
     ExternalKeysWithStreamingResponse,
     AsyncExternalKeysWithStreamingResponse,
+)
+from .external_storage import (
+    ExternalStorage,
+    AsyncExternalStorage,
+    ExternalStorageWithRawResponse,
+    AsyncExternalStorageWithRawResponse,
+    ExternalStorageWithStreamingResponse,
+    AsyncExternalStorageWithStreamingResponse,
 )
 from .service_accounts import (
     ServiceAccounts,
@@ -182,6 +206,18 @@ __all__ = [
     "AsyncServiceAccountsWithRawResponse",
     "ServiceAccountsWithStreamingResponse",
     "AsyncServiceAccountsWithStreamingResponse",
+    "ExternalStorage",
+    "AsyncExternalStorage",
+    "ExternalStorageWithRawResponse",
+    "AsyncExternalStorageWithRawResponse",
+    "ExternalStorageWithStreamingResponse",
+    "AsyncExternalStorageWithStreamingResponse",
+    "Providers",
+    "AsyncProviders",
+    "ProvidersWithRawResponse",
+    "AsyncProvidersWithRawResponse",
+    "ProvidersWithStreamingResponse",
+    "AsyncProvidersWithStreamingResponse",
     "Users",
     "AsyncUsers",
     "UsersWithRawResponse",
@@ -254,6 +290,12 @@ __all__ = [
     "AsyncWebhooksWithRawResponse",
     "WebhooksWithStreamingResponse",
     "AsyncWebhooksWithStreamingResponse",
+    "ClaudeCode",
+    "AsyncClaudeCode",
+    "ClaudeCodeWithRawResponse",
+    "AsyncClaudeCodeWithRawResponse",
+    "ClaudeCodeWithStreamingResponse",
+    "AsyncClaudeCodeWithStreamingResponse",
     "ClaudeTag",
     "AsyncClaudeTag",
     "ClaudeTagWithRawResponse",

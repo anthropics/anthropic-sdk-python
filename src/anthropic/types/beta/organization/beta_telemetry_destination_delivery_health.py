@@ -12,7 +12,7 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
 
     Changes to the destination's configuration or state don't reset these fields. Changes to these fields don't change `updated_at`. The values can lag behind the latest deliveries.
 
-    See the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health) to learn how the API delivers spans and when it disables a destination.
+    See the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health) to learn how the API delivers spans and when it disables a destination.
     """
 
     last_error: Optional[str] = None
@@ -32,7 +32,7 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
     a delivery has succeeded since this failure.
 
     See the
-    [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-errors)
+    [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-errors)
     to learn the likely cause of each error.
     """
 

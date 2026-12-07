@@ -13,13 +13,18 @@ import hashlib
 import logging
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from contextlib import suppress
 from dataclasses import field, dataclass
 
 import anyio
+import anyio.lowlevel
+from anyio.to_thread import run_sync
 
-from ._file_store import FileStore, FileStoreError, LocalFileStore
-from ..._exceptions import APIStatusError
+from ..._types import NotGiven, not_given
+from ._file_store import FileStore, FileStoreError, LocalFileStore, fold, is_inside, is_same_file, normalize_path
+from ..._exceptions import APIError, ConflictError, NotFoundError, APIStatusError
+from ...types.beta.memory_stores import BetaManagedAgentsMemory
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -27,7 +32,7 @@ if TYPE_CHECKING:
     from ..._client import AsyncAnthropic
     from ...types.beta import BetaManagedAgentsSession
     from ...types.beta.sessions import BetaManagedAgentsMemoryStoreResource
-    from ...types.beta.memory_stores import BetaManagedAgentsMemory, BetaManagedAgentsMemoryView
+    from ...types.beta.memory_stores import BetaManagedAgentsMemoryView
 
 __all__ = [
     "SessionMemoryStores",
@@ -101,6 +106,21 @@ _UPLOAD_CONCURRENCY = 32
 _DELETE_CAP_FLOOR = 8
 _DELETE_CAP_CEILING = 50
 
+#: Writes to memory files wait for a running sync, so each try of its requests gets a short time limit.
+REQUEST_TIMEOUT = 30.0
+
+#: How long (seconds) the result of a `bash` call waits for the upload of the files that the command changed.
+UPLOAD_AFTER_COMMAND_TIMEOUT = 5.0
+
+MAX_FILES_IN_NOTE = 10
+
+NOT_SAVED = "not saved to memory, so the change was not made"
+NOT_CONFIRMED = "the memory store did not confirm the change, so read the file again before you retry"
+CHANGED_BY_ANOTHER_SESSION = (
+    "another session changed this memory, so the next sync replaces this file with that version. "
+    "Then read the file and make your change again"
+)
+
 log = logging.getLogger("anthropic.lib.tools.agent_toolset")
 
 
@@ -114,12 +134,23 @@ class _MarkerScan(NamedTuple):
     distrust_reason: str | None
 
 
+class UnsavedFile(NamedTuple):
+    path: Path
+    sha: str | None
+    #: `None` if an upload can still save the file.
+    why: str | None
+
+
 class SessionMemoryError(Exception):
     """A memory store could not be materialised on disk.
 
     Raised by `SessionMemoryStores.download`; the worker lets it fail
     the work item.
     """
+
+
+class MemoryWriteError(Exception):
+    """A write to a memory file failed. The message is for the agent."""
 
 
 @dataclass
@@ -129,15 +160,30 @@ class _AttachedStore:
     memory_store_id: str
     files: FileStore
     read_only: bool
+    #: The path of the folder that the agent was given, with no symlink followed.
+    mount_path: Path
     #: `{rel_path → content sha}` as of the last download or successful sync.
     baseline: dict[str, str] = field(default_factory=dict[str, str])
     #: `{rel_path → sha}` the server refused; retried only after the file changes.
     refused_shas: dict[str, str] = field(default_factory=dict[str, str])
+    #: `{(rel_path, sha) → why}` the store did not take this content, in words for the agent.
+    upload_errors: dict[tuple[str, str | None], str] = field(default_factory=dict[tuple[str, str | None], str])
     #: `{rel_path → monotonic time first seen missing}`; the server delete waits for a later sync.
     pending_deletes: dict[str, float] = field(default_factory=dict[str, float])
-    #: `{rel_path → sha}` of content sent whose outcome is unknown — recorded before the
+    #: `{rel_path → shas}` of content sent whose outcome is unknown — recorded before the
     #: request, dropped after a successful response, else settled by the next listing.
-    sent_shas: dict[str, str] = field(default_factory=dict[str, str])
+    sent_shas: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
+    #: `{rel_path → sha on disk}` from before a `write_file` that is in `sent_shas`.
+    shas_before_write: dict[str, str | None] = field(default_factory=dict[str, str | None])
+    #: Paths that were missing after a call was stopped. They are pulled again, never deleted.
+    to_restore: set[str] = field(default_factory=set[str])
+    #: `{rel_path → memory id}` as of the last listing or upload.
+    ids: dict[str, str] = field(default_factory=dict[str, str])
+
+    def last_synced(self, rel: str) -> BetaManagedAgentsMemory | None:
+        if rel not in self.baseline or rel not in self.ids:
+            return None
+        return BetaManagedAgentsMemory.construct(id=self.ids[rel], content_sha256=self.baseline[rel])
 
 
 @dataclass
@@ -189,7 +235,8 @@ class SessionMemoryStores:
       `DELETE_CORROBORATION_SECONDS`, re-checks the file and the
       marker, and each sync sends a bounded number — the rest wait.
       `sync_deletions="log_only"` runs the same checks and only logs;
-      `"disabled"` turns server deletes off;
+      `"disabled"` turns server deletes off. A file that `restore_missing`
+      found missing is pulled again instead;
     - a memory deleted on the server is deleted on disk — unless the file
       holds an un-pushed edit, making it the only copy: a writable store
       re-creates the memory, a read-only store keeps the file unsynced;
@@ -219,7 +266,8 @@ class SessionMemoryStores:
     `download` raises `SessionMemoryError` on the first store it
     cannot materialise. The syncs never raise: mid-session, one bad store
     or one bad file is logged and the rest continue. Instances are not safe for
-    concurrent use. The worker builds one on its token-scoped sub-client (the
+    concurrent use, except for `write_file` and `save_changed_files`.
+    The worker builds one on its token-scoped sub-client (the
     memory endpoints reject the environment key): `sync_if_due` after each
     tool call, `finish` once at a clean end, a bounded
     `flush_writes` in every teardown, `dispose` last.
@@ -241,6 +289,8 @@ class SessionMemoryStores:
         self._last_sync = monotonic()
         self._finished = False
         self._stores: list[_AttachedStore] = []
+        self._unsaved: dict[UnsavedFile, bool] = {}
+        """The files that were not saved after the last command, and whether a note has listed them."""
 
     @property
     def roots(self) -> list[Path]:
@@ -294,6 +344,7 @@ class SessionMemoryStores:
                     # utf8_only: a binary file is refused at put/get, not mid-sync.
                     files=await LocalFileStore.open(root, utf8_only=True),
                     read_only=resource.access == "read_only",
+                    mount_path=root,
                 )
                 # A root `open` did not create is a dead run's leftovers;
                 # the first sync would upload them into the customer's store.
@@ -314,7 +365,7 @@ class SessionMemoryStores:
                         f"(memory_store_id={resource.memory_store_id}): {e}; "
                         "the worker host must make this mount path writable"
                     ) from e
-                await self._stamp_and_pull(store)
+                await self._stamp_and_pull(store, timeout=not_given)
                 log.info(
                     "downloaded %d memories memory_store_id=%s -> %s",
                     len(store.baseline),
@@ -322,17 +373,15 @@ class SessionMemoryStores:
                     store.files.root().path,
                 )
                 self._stores.append(store)
-            except Exception as e:
-                # A half-downloaded folder self-destructs; `dispose` leaves
+            except BaseException as e:
+                # A half-downloaded folder self-destructs, also on a cancel; `dispose` leaves
                 # a refused pre-existing directory exactly as found.
                 if store is not None:
-                    try:
+                    with anyio.CancelScope(shield=True), suppress(OSError):
                         await store.files.dispose()
-                    except OSError:
-                        pass
                 # Every store must land: a session missing a folder its system
                 # prompt names runs with amnesia and syncs nothing back.
-                if isinstance(e, SessionMemoryError):
+                if isinstance(e, SessionMemoryError) or not isinstance(e, Exception):
                     raise
                 raise SessionMemoryError(
                     f"failed to download memory store memory_store_id={resource.memory_store_id}: {e}"
@@ -351,6 +400,17 @@ class SessionMemoryStores:
         self._finished = True
         await self._sync_all(final=True)
 
+    async def restore_missing(self) -> None:
+        """Have the files that are missing now pulled again instead of deleted. Never raises.
+
+        A call that was stopped can have moved files away and not put them back.
+        """
+        for store in self._stores:
+            local = set[str]()
+            with suppress(Exception):
+                local = await store.files.ls()
+            store.to_restore |= {*store.baseline, *store.sent_shas} - local
+
     async def _sync_all(self, *, final: bool) -> None:
         async with anyio.create_task_group() as tg:
             for store in self._stores:
@@ -358,10 +418,17 @@ class SessionMemoryStores:
         self._last_sync = monotonic()
 
     async def _scan_marker(self, store: _AttachedStore) -> _MarkerScan:
-        local = await store.files.hashtree()
-        marker = local.pop(MARKER_PATH, None)
-        if marker == _marker_sha(store.memory_store_id):
-            return _MarkerScan(files=local, marker_ok=True, distrust_reason=None)
+        # Only a scan that started after a path was recorded can show that the file is back.
+        recorded, store.to_restore = store.to_restore, set()
+        try:
+            local = await store.files.hashtree()
+            marker = local.pop(MARKER_PATH, None)
+            local = {rel: sha for rel, sha in local.items() if not is_marker(rel)}
+            if marker == _marker_sha(store.memory_store_id):
+                recorded -= local.keys()
+                return _MarkerScan(files=local, marker_ok=True, distrust_reason=None)
+        finally:
+            store.to_restore |= recorded
         return _MarkerScan(
             files=local,
             marker_ok=False,
@@ -385,8 +452,7 @@ class SessionMemoryStores:
                     return
                 await self._recover(store, "the folder or its marker is gone")
                 return
-            remote = {item.path.lstrip("/"): item async for item in self._list_memories(store.memory_store_id)}
-            self._settle_sent(store, remote)
+            remote = await self._list_and_settle(store)
             # One file gone is a delete; every file gone at once is a wipe —
             # counted after settling, so an upload that landed unheard counts.
             if not local and len(store.baseline) > 1:
@@ -399,7 +465,8 @@ class SessionMemoryStores:
                 waive_window=final,
             )
             pulls: list[tuple[str, BetaManagedAgentsMemory]] = []
-            baseline: dict[str, str] = {}
+            # This sync uploads again what the store did not refuse.
+            store.upload_errors = {k: v for k, v in store.upload_errors.items() if k in store.refused_shas.items()}
             for rel in sorted({*remote, *local, *store.baseline}):
                 remote_item = remote.get(rel)
                 local_sha = local.get(rel)
@@ -412,13 +479,16 @@ class SessionMemoryStores:
                     and remote_item is not None
                     and remote_item.content_sha256 == base_sha
                     and not store.read_only
+                    and rel not in store.to_restore
                 ):
                     sha = await self._corroborated_delete(store, rel, remote_item, base_sha, deletes=deletes)
                 else:
                     sha = await self._sync_path(store, rel, remote_item, local_sha, pulls=pulls)
+                # Recorded at once, so that an upload of an interrupted sync does not read as a remote edit.
                 if sha is not None:
-                    baseline[rel] = sha
-            store.baseline = baseline
+                    store.baseline[rel] = sha
+                else:
+                    store.baseline.pop(rel, None)
             # The content pass: everything above moved only shas.
             await self._pull_all(store, pulls)
             if deletes.suppressed:
@@ -449,10 +519,159 @@ class SessionMemoryStores:
             return
         await self._sync_all(final=False)
 
+    async def write_file(self, path: Path, content: str, replacing: str | None, *, lock: anyio.Lock) -> bool:
+        """Save `content` to the store whose folder holds `path`, and then write the file.
+
+        Returns `False` and does nothing if `path` is in no store's folder. `replacing` is the text that
+        the file must still have, and `lock` keeps the syncs out. Raises `MemoryWriteError` or `OSError`.
+        """
+        store = next((store for store in self._stores if path.is_relative_to(store.files.root().path)), None)
+        if store is None:
+            for root in self.roots:
+                try:
+                    inside = await run_sync(is_inside, path, root)
+                except OSError as e:
+                    raise MemoryWriteError(f"{NOT_SAVED}: cannot check the memory folder {root}: {e.strerror}") from e
+                if inside:
+                    raise MemoryWriteError(f"{NOT_SAVED}: the path of this memory folder is {root}.")
+            return False
+
+        rel = path.relative_to(store.files.root().path).as_posix()
+        error = f"{NOT_CONFIRMED}: no answer within {MEMORY_FLUSH_TIMEOUT:g} seconds"
+        with anyio.move_on_after(MEMORY_FLUSH_TIMEOUT), suppress(TimeoutError):
+            async with lock:
+                try:
+                    await self._save(store, rel, content, replacing)
+                    return True
+                except FileStoreError as e:
+                    error = f"{NOT_SAVED}: the path {e.reason}"
+                except ConflictError as e:
+                    error = f"{NOT_SAVED}: {e.api_message or e.message}. Read the file again before you retry."
+                    await self._sync_store(store)
+                except APIStatusError as e:
+                    error = f"{NOT_SAVED if e.status_code < 500 else NOT_CONFIRMED}: {e.api_message or e.message}"
+                except APIError as e:
+                    error = f"{NOT_CONFIRMED}: {e.message}"
+        raise MemoryWriteError(error)
+
+    async def _save(self, store: _AttachedStore, rel: str, content: str, replacing: str | None) -> None:
+        if rel not in store.baseline:
+            rel = await run_sync(path_on_disk, store.files.root().path, rel)
+        if is_marker(rel):
+            raise MemoryWriteError(f"{NOT_SAVED}: this file marks the folder as a memory store.")
+        if "\\" in rel:
+            raise MemoryWriteError(f"{NOT_SAVED}: a path with a backslash cannot sync.")
+        if await store.files.hash_file(MARKER_PATH) != _marker_sha(store.memory_store_id):
+            raise MemoryWriteError(f"{NOT_SAVED}: the folder cannot sync without its original {MARKER_PATH} file.")
+        sha_on_disk = await store.files.hash_file(rel)
+        if replacing is not None and sha_on_disk != hashlib.sha256(replacing.encode("utf-8")).hexdigest():
+            raise MemoryWriteError(f"{NOT_SAVED}: the file changed in the meantime. Read it again before you retry.")
+        if rel in store.sent_shas:
+            await self._list_and_settle(store)
+
+        data = content.encode("utf-8")
+        existing = store.last_synced(rel)
+        store.shas_before_write[rel] = sha_on_disk
+        try:
+            try:
+                sha = await self._send(store, rel, data, existing=existing)
+            except NotFoundError:
+                if existing is None:
+                    raise
+                sha = await self._send(store, rel, data, existing=None)
+        except ConflictError:
+            # The client's retry of an upload that was saved gets a 409 too.
+            sha = hashlib.sha256(data).hexdigest()
+            listed = (await self._list_and_settle(store)).get(rel)
+            if listed is None or listed.content_sha256 != sha:
+                raise
+
+        with anyio.CancelScope(shield=True):
+            try:
+                is_executable = await run_sync(os.access, store.files.root().path / rel, os.X_OK)
+                await store.files.put(rel, content, is_executable=is_executable)
+            except (FileStoreError, OSError) as e:
+                # The baseline stays behind, so the next sync pulls what the store saved, unless the file changes first.
+                store.sent_shas[rel] = {sha}
+                raise MemoryWriteError("the memory store saved this, but the file could not be written.") from e
+        store.baseline[rel] = sha
+        store.sent_shas.pop(rel, None)
+
+    async def save_changed_files(self, *, lock: anyio.Lock) -> str | None:
+        """Upload the changed files, and return a note for the agent that lists the files that are still not saved.
+
+        A file is listed once for each content and reason. Waits at most `UPLOAD_AFTER_COMMAND_TIMEOUT`
+        for the uploads and for `lock`, which the syncs hold. Never raises.
+        """
+        unsaved: set[UnsavedFile] = set()
+        # The command is done, so a call that is stopped now can still report its output.
+        with anyio.CancelScope(shield=True):
+            unsaved = await self._find_unsaved()
+            # A file that was tried before and has not changed is left to the syncs.
+            if unsaved - self._unsaved.keys():
+                with anyio.move_on_after(UPLOAD_AFTER_COMMAND_TIMEOUT):
+                    async with lock:
+                        try:
+                            async with anyio.create_task_group() as tg:
+                                for store in self._stores:
+                                    tg.start_soon(self._flush_store, store, False)
+                        finally:
+                            # Before the lock is released, because a running sync can make a saved file look unsaved.
+                            with anyio.CancelScope(shield=True):
+                                unsaved = await self._find_unsaved()
+
+        new = sorted((file for file in unsaved if not self._unsaved.get(file)), key=lambda file: file.path)
+        later = new[MAX_FILES_IN_NOTE:]
+        # The result of a call that was stopped can be dropped, so the next one lists the files again.
+        if anyio.current_effective_deadline() > anyio.current_time():
+            self._unsaved = dict.fromkeys(unsaved, True) | dict.fromkeys(later, False)
+            if any(file.why == CHANGED_BY_ANOTHER_SESSION for file in new):
+                # The agent is told to wait for the next sync.
+                self._last_sync = float("-inf")
+        if not new:
+            return None
+
+        lines = [
+            f"{file.path}: {file.why or 'not uploaded yet, and the upload will be tried again'}"
+            for file in new[:MAX_FILES_IN_NOTE]
+        ]
+        if later:
+            lines.append(f"and {len(later)} more files, which the next bash results list")
+        return (
+            "[These memory files are not saved, so each one is the only copy of its current content, including anything "
+            "you merged into it from files you deleted. That content is lost if the session ends first. Each line says why. "
+            "Fix what you can, for example by splitting a file that is too large. "
+            "A file is listed again only if it or its reason changes.\n" + "\n".join(lines) + "]"
+        )
+
+    async def _find_unsaved(self) -> set[UnsavedFile]:
+        unsaved: set[UnsavedFile] = set()
+        for store in self._stores:
+            try:
+                files = await store.files.hashtree()
+            except (FileStoreError, OSError):
+                why = "the folder or a file in it cannot be read, so it cannot sync"
+                unsaved.add(UnsavedFile(store.mount_path, None, why))
+                continue
+
+            for rel, sha in files.items():
+                if sha == store.baseline.get(rel) or is_marker(rel):
+                    continue
+                if store.read_only:
+                    why = "the memory store is read-only"
+                elif files.get(MARKER_PATH) != _marker_sha(store.memory_store_id):
+                    why = f"the folder cannot sync without its original {MARKER_PATH} file"
+                elif "\\" in rel:
+                    why = "a path with a backslash cannot sync"
+                else:
+                    why = store.upload_errors.get((rel, sha))
+                unsaved.add(UnsavedFile(store.mount_path / rel, sha, why))
+        return unsaved
+
     async def flush_writes(self) -> None:
         """Upload new and changed files; send no deletes and pull nothing.
 
-        The push-only rescue pass for a session ending on an error or cancel —
+        The push-only pass for a session that goes idle or ends on an error or cancel —
         best-effort, bounded by the caller. Each store uploads a bounded number
         of files at a time; a store cut off part-way logs how many changed
         files it had not uploaded. Skips read-only stores, refused files, files
@@ -463,7 +682,7 @@ class SessionMemoryStores:
             for store in self._stores:
                 tg.start_soon(self._flush_store, store)
 
-    async def _flush_store(self, store: _AttachedStore) -> None:
+    async def _flush_store(self, store: _AttachedStore, always_list: bool = True) -> None:
         dirty: dict[str, str] = {}
         unsent: set[str] = set()
         try:
@@ -488,8 +707,12 @@ class SessionMemoryStores:
             if not dirty:
                 return
             unsent.update(dirty)
-            remote = {item.path.lstrip("/"): item async for item in self._list_memories(store.memory_store_id)}
-            self._settle_sent(store, remote)
+            # Only a listing can tell whether an upload that failed was saved, or lost to another session.
+            must_list = always_list or dirty.keys() & store.sent_shas.keys()
+            if must_list:
+                remote = await self._list_and_settle(store)
+            else:
+                remote = {rel: memory for rel in dirty if (memory := store.last_synced(rel)) is not None}
             limiter = anyio.CapacityLimiter(_UPLOAD_CONCURRENCY)
 
             async def upload_one(rel: str, local_sha: str, existing: BetaManagedAgentsMemory | None) -> None:
@@ -521,9 +744,12 @@ class SessionMemoryStores:
                             rel,
                             store.memory_store_id,
                         )
+                        store.upload_errors[rel, local_sha] = CHANGED_BY_ANOTHER_SESSION
                         unsent.discard(rel)
                         continue
                     tg.start_soon(upload_one, rel, local_sha, existing)
+            if not must_list and dirty.keys() & store.sent_shas.keys():
+                await self._flush_store(store)
         except Exception as e:
             log.warning("memory flush failed memory_store_id=%s: %s", store.memory_store_id, e)
         except anyio.get_cancelled_exc_class():
@@ -581,21 +807,29 @@ class SessionMemoryStores:
         await store.files.create_root()
         await self._stamp_and_pull(store)
 
-    def _settle_sent(self, store: _AttachedStore, remote: dict[str, BetaManagedAgentsMemory]) -> None:
-        """Resolve the uploads whose response never arrived, against a fresh listing.
+    async def _list_and_settle(self, store: _AttachedStore) -> dict[str, BetaManagedAgentsMemory]:
+        """List the store by path, and resolve the uploads whose response never arrived.
 
-        A memory holding exactly the sha that was sent is that upload, saved
-        after all: it enters the baseline, so it reads as synced rather than as
-        a remote edit. Every record is then dropped — kept past this listing,
-        one would claim another writer's identical bytes.
+        A memory holding a sha that was sent is that upload, so it enters the baseline. The file that
+        a failed `write_file` left is older than it, and must be pulled over: its record stays until the file changes.
         """
-        for rel, sha in store.sent_shas.items():
+        remote = {item.path.lstrip("/"): item async for item in self._list_memories(store.memory_store_id)}
+        store.ids = {rel: item.id for rel, item in remote.items()}
+        local = await store.files.hashtree() if store.sent_shas else {}
+        kept: dict[str, set[str]] = {}
+        for rel, shas in store.sent_shas.items():
             listed = remote.get(rel)
-            if listed is not None and listed.content_sha256 == sha:
-                store.baseline[rel] = sha
-        store.sent_shas.clear()
+            if listed is None or listed.content_sha256 not in shas:
+                continue
+            if rel in store.shas_before_write and local.get(rel) in (None, store.shas_before_write[rel]):
+                kept[rel] = shas
+            else:
+                store.baseline[rel] = listed.content_sha256
+        store.sent_shas = kept
+        store.shas_before_write = {rel: sha for rel, sha in store.shas_before_write.items() if rel in kept}
+        return remote
 
-    async def _stamp_and_pull(self, store: _AttachedStore) -> None:
+    async def _stamp_and_pull(self, store: _AttachedStore, *, timeout: float | NotGiven = REQUEST_TIMEOUT) -> None:
         """Write the trust marker, then pull every remote memory; pushes nothing.
 
         The baseline is cleared and rebuilt from successful writes only, so a
@@ -607,9 +841,11 @@ class SessionMemoryStores:
         store.sent_shas.clear()
         # The disk was just rebuilt, so earlier absence observations mean nothing.
         store.pending_deletes.clear()
+        store.to_restore.clear()
         await store.files.put(MARKER_PATH, f"version {_MARKER_VERSION}\n{store.memory_store_id}")
-        async for item in self._list_memories(store.memory_store_id, view="full"):
+        async for item in self._list_memories(store.memory_store_id, view="full", timeout=timeout):
             rel = item.path.lstrip("/")
+            store.ids[rel] = item.id
             if await self._write(store, rel, item.content or ""):
                 store.baseline[rel] = item.content_sha256
 
@@ -677,6 +913,7 @@ class SessionMemoryStores:
                     rel,
                     store.memory_store_id,
                 )
+            if remote_changed or rel in store.to_restore:
                 store.pending_deletes.pop(rel, None)
                 pulls.append((rel, remote))
             return base_sha
@@ -735,6 +972,8 @@ class SessionMemoryStores:
         `FileStoreError` — that is the escape guard.
         """
         try:
+            if await store.files.is_same_file(rel, MARKER_PATH):
+                raise FileStoreError("is the file that marks the folder as a memory store", rel)
             await store.files.put(rel, content)
         except (FileStoreError, OSError) as e:
             log.warning("failed to write memory path=%s memory_store_id=%s: %s", rel, store.memory_store_id, e)
@@ -760,7 +999,7 @@ class SessionMemoryStores:
             async with limiter:
                 try:
                     item = await self._client.beta.memory_stores.memories.retrieve(
-                        listed.id, memory_store_id=store.memory_store_id, view="full"
+                        listed.id, memory_store_id=store.memory_store_id, view="full", timeout=REQUEST_TIMEOUT
                     )
                 except Exception as e:
                     if isinstance(e, APIStatusError) and e.status_code == 404:
@@ -771,23 +1010,30 @@ class SessionMemoryStores:
                     return
                 if await self._write(store, rel, item.content or ""):
                     store.baseline[rel] = item.content_sha256
+                    store.to_restore.discard(rel)
 
         async with anyio.create_task_group() as tg:
             for rel, listed in pulls:
                 tg.start_soon(pull_one, rel, listed)
 
     async def _list_memories(
-        self, memory_store_id: str, *, view: BetaManagedAgentsMemoryView = "basic"
+        self,
+        memory_store_id: str,
+        *,
+        view: BetaManagedAgentsMemoryView = "basic",
+        timeout: float | NotGiven = REQUEST_TIMEOUT,
     ) -> AsyncIterator[BetaManagedAgentsMemory]:
         """The store's memories — `basic` view (shas, no content) at
         `_LIST_PAGE_SIZE` per page unless the caller needs `full`
         pages. `memory_prefix` rollups and the reserved marker path are
         skipped."""
         limit = _LIST_PAGE_SIZE if view == "basic" else _FULL_LIST_PAGE_SIZE
-        async for item in self._client.beta.memory_stores.memories.list(memory_store_id, view=view, limit=limit):
+        async for item in self._client.beta.memory_stores.memories.list(
+            memory_store_id, view=view, limit=limit, timeout=timeout
+        ):
             if item.type != "memory":
                 continue
-            if item.path.lstrip("/") == MARKER_PATH:
+            if is_marker(item.path):
                 log.warning(
                     "the server listed the reserved marker path; skipping path=%s memory_store_id=%s",
                     item.path,
@@ -808,24 +1054,18 @@ class SessionMemoryStores:
             data = await store.files.get(rel)
             if data is None:
                 return None
-            store.sent_shas[rel] = hashlib.sha256(data).hexdigest()
-            if existing is None:
-                item = await self._client.beta.memory_stores.memories.create(
-                    store.memory_store_id, path="/" + rel, content=data.decode("utf-8")
-                )
-            else:
-                item = await self._client.beta.memory_stores.memories.update(
-                    existing.id,
-                    memory_store_id=store.memory_store_id,
-                    content=data.decode("utf-8"),
-                    precondition={"type": "content_sha256", "content_sha256": existing.content_sha256},
-                )
+            return await self._send(store, rel, data, existing=existing)
         except Exception as e:
+            await anyio.lowlevel.checkpoint_if_cancelled()
             status = e.status_code if isinstance(e, APIStatusError) else None
             if existing is not None and status == 404:
                 # Deleted remotely since the listing, so this file is now the only copy.
                 return await self._upload(store, rel, local_sha, existing=None)
             permanent = isinstance(e, FileStoreError) or status in (400, 413)
+            if isinstance(e, FileStoreError):
+                store.upload_errors[rel, local_sha] = f"the file {e.reason}"
+            elif isinstance(e, APIStatusError) and e.status_code < 500 and status not in (408, 429):
+                store.upload_errors[rel, local_sha] = e.api_message or f"status {e.status_code}"
             if existing is not None and status == 409:
                 # The precondition lost a race: the remote moved under us, so
                 # the push is dropped. The next sync pulls the winner over the
@@ -850,8 +1090,37 @@ class SessionMemoryStores:
             else:
                 log.warning("failed to upload memory path=%s memory_store_id=%s: %s", rel, store.memory_store_id, e)
             return None
+
+    async def _send(
+        self, store: _AttachedStore, rel: str, data: bytes, *, existing: BetaManagedAgentsMemory | None
+    ) -> str:
+        sha = hashlib.sha256(data).hexdigest()
+        unsettled = store.sent_shas.get(rel, set[str]())
+        store.sent_shas[rel] = {*unsettled, sha}
+        # A cancelled request can still be saved after the next listing, and would then read as a remote edit.
+        time_left = anyio.current_effective_deadline() - anyio.current_time()
+        try:
+            with anyio.fail_after(min(time_left, MEMORY_FLUSH_TIMEOUT), shield=True):
+                if existing is None:
+                    item = await self._client.beta.memory_stores.memories.create(
+                        store.memory_store_id, path="/" + rel, content=data.decode("utf-8")
+                    )
+                else:
+                    item = await self._client.beta.memory_stores.memories.update(
+                        existing.id,
+                        memory_store_id=store.memory_store_id,
+                        content=data.decode("utf-8"),
+                        precondition={"type": "content_sha256", "content_sha256": existing.content_sha256},
+                    )
+        except APIStatusError as e:
+            if e.status_code in (400, 413):
+                del store.sent_shas[rel]
+                if unsettled:
+                    store.sent_shas[rel] = unsettled
+            raise
         store.refused_shas.pop(rel, None)
         store.sent_shas.pop(rel, None)
+        store.ids[rel] = item.id
         return item.content_sha256
 
     async def _corroborated_delete(
@@ -908,6 +1177,7 @@ class SessionMemoryStores:
                 remote.id,
                 memory_store_id=store.memory_store_id,
                 expected_content_sha256=base_sha,
+                timeout=REQUEST_TIMEOUT,
             )
         except Exception as e:
             status = e.status_code if isinstance(e, APIStatusError) else None
@@ -925,3 +1195,23 @@ class SessionMemoryStores:
             return base_sha
         log.info("propagated local deletion path=%s memory_store_id=%s", rel, store.memory_store_id)
         return None
+
+
+def is_marker(rel: str) -> bool:
+    return fold(str(normalize_path(rel))) == MARKER_PATH
+
+
+def path_on_disk(root: Path, rel: str) -> str:
+    """Return `rel` as the folder lists it. A disk can find a file under other spellings too."""
+    found = root
+    for name in PurePosixPath(rel).parts:
+        if os.path.lexists(found / name) and name not in (listed := os.listdir(found)):
+            # Hard links are the same file, so the most similar name goes first.
+            candidates = sorted(listed, key=lambda other: fold(other) != fold(name))
+            same = next((other for other in candidates if is_same_file(found / other, found / name)), None)
+            if same is None:
+                raise MemoryWriteError(f"{NOT_SAVED}: the folder does not list this file.")
+            found /= same
+        else:
+            found /= name
+    return found.relative_to(root).as_posix()

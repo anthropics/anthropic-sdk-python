@@ -278,7 +278,7 @@ class BetaFunctionTool(BaseFunctionTool[FunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return self._func_with_validate(**cast(Any, input))
+            return cast(Function, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
             raise ValueError(f"Invalid arguments for function {self.name}") from e
 
@@ -292,7 +292,7 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return await self._func_with_validate(**cast(Any, input))
+            return await cast(AsyncFunction, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
             raise ValueError(f"Invalid arguments for function {self.name}") from e
 
@@ -565,7 +565,6 @@ def beta_async_tool(
                     "an @asynccontextmanager tool needs an explicit input_schema= "
                     "(its parameters can't be inferred until the context manager is entered)"
                 )
-            cm = cast(Any, fn)()
             state: dict[str, Any] = {"validated": None, "entered": False}
             enter_lock = anyio.Lock()
             tool_box: list[BetaAsyncFunctionTool[AsyncFunctionT]] = []
@@ -574,6 +573,7 @@ def beta_async_tool(
                 if not state["entered"]:
                     async with enter_lock:
                         if not state["entered"]:
+                            cm = cast(Any, fn)()
                             inner = await cm.__aenter__()
                             state["validated"] = pydantic.validate_call(inner)
                             state["entered"] = True

@@ -1128,10 +1128,11 @@ class TestCallSpans:
         client = make_client(spans, _strict_response_validation=False)
 
         results = client.messages.batches.results("msgbatch_1")
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             for _ in results:
                 pass
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.batches.results")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"
@@ -1591,7 +1592,7 @@ class TestCallSpans:
         client = make_client(spans)
 
         with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -1608,7 +1609,7 @@ class TestCallSpans:
         client = make_async_client(spans)
 
         async with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 await response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -2454,7 +2455,7 @@ class TestCallSpans:
             raw = create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len(list(stream)) == len(list(raw.parse())) == len(stream_events())
 
     @pytest.mark.respx(base_url=base_url)
@@ -2468,7 +2469,7 @@ class TestCallSpans:
             raw = await create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len([event async for event in stream]) == len(stream_events())
             assert len([event async for event in await raw.parse()]) == len(stream_events())
 
@@ -3388,12 +3389,12 @@ class TestHttpAttributes:
         [request] = requests(route)
         assert (
             request.url.query
-            == b"tenant=t1&ids%5B%5D=file+1&ids%5B%5D=file_2&limit=5&trace=on&scope_id=a%26b&limit%5Bx%5D=1"
+            == b"tenant=t1&ids%5B%5D=file%201&ids%5B%5D=file_2&limit=5&trace=on&scope_id=a%26b&limit%5Bx%5D=1"
         )
         span = spans.one("anthropic.files.list")
         # What is left is as it was sent, in the order it was sent. A defined parameter stays however the caller set it.
         # `limit[x]` is no parameter of the endpoint, though `limit` is.
-        assert attributes(span)["url.query"] == "ids%5B%5D=file+1&ids%5B%5D=file_2&limit=5&scope_id=a%26b"
+        assert attributes(span)["url.query"] == "ids%5B%5D=file%201&ids%5B%5D=file_2&limit=5&scope_id=a%26b"
         assert attributes(span)["url.full"] == f"{base_url}/v1/files?" + attributes(span)["url.query"]
 
     @SYNC_AND_ASYNC
@@ -5780,10 +5781,11 @@ class TestContent:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, stream=Dropped(), headers=headers))
         client = make_client(spans, open_telemetry=spans.option(traces={"content_mode": "content"}))
 
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             with client.messages.stream(**REQUEST) as stream:
                 stream.until_done()
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.create")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"

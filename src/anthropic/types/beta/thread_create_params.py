@@ -35,6 +35,12 @@ class ThreadCreateParams(TypedDict, total=False):
     to the profile, or has not allowed your organization to bill it, the request is
     rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
     (the default), to be billed as usual.
+
+    Message Batches does not currently support billing the customer behind a user
+    profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+    batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+    `invalid_request_error`, nobody is billed for it, and the batch's other requests
+    run as usual.
     """
 
     cache_control: Optional[BetaCacheControlEphemeralParam] | Omit
@@ -137,8 +143,8 @@ class ThreadCreateParams(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """

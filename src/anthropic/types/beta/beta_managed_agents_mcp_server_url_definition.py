@@ -1,6 +1,6 @@
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ..._models import BaseModel
+from ..._models import BaseModel, Sensitive
 
 __all__ = ["BetaManagedAgentsMCPServerURLDefinition"]
 
@@ -12,4 +12,4 @@ class BetaManagedAgentsMCPServerURLDefinition(BaseModel):
 
     type: Literal["url"]
 
-    url: str
+    url: Annotated[str, Sensitive()]

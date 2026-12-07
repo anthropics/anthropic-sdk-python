@@ -6,23 +6,29 @@ import sys
 import time
 import base64
 import signal
+import threading
+import subprocess
 from types import SimpleNamespace
 from typing import Any, cast
 from pathlib import Path
+from functools import partial
+from collections.abc import AsyncIterator
 from typing_extensions import Required, get_args, get_origin, get_type_hints
 
 import anyio
 import pytest
 import anyio.to_thread
 
+from anthropic import NotGiven, not_given
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.agent_toolset import (
-    _BINARY_MEDIA_TYPES,
+    _MEDIA_SIGNATURES,
     DEFAULT_MAX_IMAGE_BASE64_BYTES,
     BashSession,
     AgentToolContext,
     resolve_path,
+    beta_bash_tool,
     beta_edit_tool,
     beta_glob_tool,
     beta_grep_tool,
@@ -31,6 +37,7 @@ from anthropic.lib.tools.agent_toolset import (
     _reject_read_only,
     beta_agent_toolset_20260401,
 )
+from anthropic.lib.tools._beta_functions import aclose_runnable_tool
 from anthropic.types.beta.beta_base64_pdf_source_param import BetaBase64PDFSourceParam
 from anthropic.types.beta.beta_base64_image_source_param import BetaBase64ImageSourceParam
 
@@ -110,9 +117,7 @@ def test_resolve_path_rejects_symlink_loop(tmp_path: Path, p: str) -> None:
     work = _symlink_fixture(tmp_path)
     env = AgentToolContext(workdir=str(work))
     started = time.monotonic()
-    with pytest.raises(
-        ValueError, match=rf"^path {re.escape(repr(p))}: too many levels of symbolic links$"
-    ) as exc_info:
+    with pytest.raises(ValueError, match=rf'^path "{re.escape(p)}": too many levels of symbolic links$') as exc_info:
         resolve_path(env, p)
     assert time.monotonic() - started < 2
     assert str(tmp_path) not in str(exc_info.value)
@@ -284,8 +289,16 @@ async def test_write_preserves_content_bytes(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
+async def test_edit_takes_a_file_that_is_too_large_to_read_whole(tmp_path: Path) -> None:
+    (tmp_path / "big.txt").write_bytes(b"a" * 110_000 + b"b")
+    env = AgentToolContext(workdir=str(tmp_path))
+    await beta_edit_tool(env).call({"file_path": "big.txt", "old_string": "b", "new_string": ""})
+    assert await beta_read_tool(env).call({"file_path": "big.txt"}) == "a" * 110_000
+
+
+@needs_pydantic_v2
 async def test_read_rejects_oversized_file(tmp_path: Path) -> None:
-    (tmp_path / "big.txt").write_bytes(b"a" * (257 * 1024))
+    (tmp_path / "big.txt").write_bytes(b"a" * 110_001)
     env = AgentToolContext(workdir=str(tmp_path))
     with pytest.raises(ToolError, match="exceeds") as exc_info:
         await beta_read_tool(env).call({"file_path": "big.txt"})
@@ -425,6 +438,51 @@ async def test_edit_uncapped_allows_oversized(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("max_file_bytes", "seed", "new_string", "message"),
+    [
+        pytest.param(11, "é-é-", "ééb", "2 replacements would make f.txt 12 bytes", id="one byte over a custom cap"),
+        pytest.param(not_given, "é" * 512, "b" * 513, "exceeds 262144-byte limit", id="over the default cap"),
+    ],
+)
+async def test_edit_replace_all_refuses_a_result_over_the_cap(
+    tmp_path: Path, max_file_bytes: int | NotGiven, seed: str, new_string: str, message: str
+) -> None:
+    (tmp_path / "f.txt").write_bytes(seed.encode())
+    env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=max_file_bytes)
+
+    with pytest.raises(ToolError, match=message):
+        await beta_edit_tool(env).call(
+            {"file_path": "f.txt", "old_string": "é", "new_string": new_string, "replace_all": True}
+        )
+
+    assert (tmp_path / "f.txt").read_bytes().decode() == seed
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("max_file_bytes", "seed", "new_string", "replace_all", "want"),
+    [
+        pytest.param(12, "é-é-", "ééb", True, "ééb-ééb-", id="at the cap"),
+        pytest.param(None, "é" * 512, "b" * 513, True, "b" * 512 * 513, id="no cap"),
+        pytest.param(4, "é-", "bbbb", True, "bbbb-", id="single match over the cap"),
+        pytest.param(4, "é-", "bbbb", False, "bbbb-", id="over the cap without replace_all"),
+    ],
+)
+async def test_edit_writes_a_result_the_cap_allows(
+    tmp_path: Path, max_file_bytes: int | None, seed: str, new_string: str, replace_all: bool, want: str
+) -> None:
+    (tmp_path / "f.txt").write_bytes(seed.encode())
+    env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=max_file_bytes)
+
+    await beta_edit_tool(env).call(
+        {"file_path": "f.txt", "old_string": "é", "new_string": new_string, "replace_all": replace_all}
+    )
+
+    assert (tmp_path / "f.txt").read_bytes().decode() == want
+
+
+@needs_pydantic_v2
 async def test_edit_rejects_directory_even_when_uncapped(tmp_path: Path) -> None:
     (tmp_path / "sub").mkdir()
     env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=None)
@@ -468,19 +526,18 @@ def _media_type_literal_values(typed_dict: type, key: str) -> set[str]:
 
 
 def test_binary_media_types_track_generated_api_types() -> None:
-    """Pin the read tool's extension map to the codegen'd media-type literals.
+    """Pin the read tool's media types to the codegen'd media-type literals.
 
     When a spec change adds or removes a supported image/document media type,
-    this fails to force the extension map (and its size caps) to be revisited.
+    this fails to force the read tool (and its size caps) to be revisited.
     """
     supported = _media_type_literal_values(BetaBase64ImageSourceParam, "media_type") | _media_type_literal_values(
         BetaBase64PDFSourceParam, "media_type"
     )
-    assert set(_BINARY_MEDIA_TYPES.values()) == supported
+    assert set(_MEDIA_SIGNATURES) == supported
 
 
-# Real magic bytes so the round-trip assertion exercises non-UTF-8 data; the
-# tool itself only sniffs the extension.
+# Real magic bytes, which the tool checks.
 _JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 _PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 _PDF_BYTES = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
@@ -494,6 +551,10 @@ _PDF_BYTES = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
         ("slide.JPEG", _JPEG_BYTES, "image", "image/jpeg"),
         ("chart.png", _PNG_BYTES, "image", "image/png"),
         ("doc.pdf", _PDF_BYTES, "document", "application/pdf"),
+        ("loop.gif", b"GIF89a\xff", "image", "image/gif"),
+        ("photo.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 \xff", "image", "image/webp"),
+        ("jpeg-named.png", _JPEG_BYTES, "image", "image/jpeg"),
+        ("pdf-named.png", _PDF_BYTES, "document", "application/pdf"),
     ],
 )
 async def test_read_binary_returns_content_block(
@@ -535,7 +596,7 @@ async def test_read_binary_honors_explicit_cap(tmp_path: Path) -> None:
 async def test_read_binary_rejects_over_media_cap(tmp_path: Path) -> None:
     """An image whose base64 form would exceed the default per-image cap is rejected up front."""
     raw_cap = (DEFAULT_MAX_IMAGE_BASE64_BYTES // 4) * 3
-    (tmp_path / "huge.png").write_bytes(b"\x00" * (raw_cap + 1))
+    (tmp_path / "huge.png").write_bytes(_PNG_BYTES.ljust(raw_cap + 1, b"\x00"))
     env = AgentToolContext(workdir=str(tmp_path), max_file_bytes=None)
     with pytest.raises(ToolError, match="exceeds"):
         await beta_read_tool(env).call({"file_path": "huge.png"})
@@ -572,12 +633,28 @@ async def test_read_binary_rejects_view_range(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
-async def test_read_undecodable_binary_raises_tool_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize("content", ["version https://git-lfs.github.com/spec/v1\n", ""], ids=["LFS pointer", "empty"])
+async def test_read_reads_other_content_in_a_media_file_as_text(tmp_path: Path, content: str) -> None:
+    (tmp_path / "chart.png").write_text(content)
+    env = AgentToolContext(workdir=str(tmp_path))
+    assert await beta_read_tool(env).call({"file_path": "chart.png"}) == content
+
+
+@needs_pydantic_v2
+async def test_read_applies_view_range_to_text_in_a_media_file(tmp_path: Path) -> None:
+    (tmp_path / "chart.png").write_text("one\ntwo\nthree\n")
+    env = AgentToolContext(workdir=str(tmp_path))
+    assert await beta_read_tool(env).call({"file_path": "chart.png", "view_range": [2, 2]}) == "two"
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize("name", ["blob.bin", "photo.png"])
+async def test_read_undecodable_binary_raises_tool_error(tmp_path: Path, name: str) -> None:
     """Non-image/PDF binary surfaces a clean ToolError, not a raw UnicodeDecodeError."""
-    (tmp_path / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
+    (tmp_path / name).write_bytes(b"\xff\xfe\x00\x01")
     env = AgentToolContext(workdir=str(tmp_path))
     with pytest.raises(ToolError, match="not valid UTF-8"):
-        await beta_read_tool(env).call({"file_path": "blob.bin"})
+        await beta_read_tool(env).call({"file_path": name})
 
 
 @needs_pydantic_v2
@@ -721,15 +798,28 @@ async def test_grep_runs_the_rg_named_for_the_platform(
     assert res == f"{expected}\n"
 
 
+RG_DIRS_IN_REACH = [
+    "work/bin",
+    "WORK/bin",
+    "work\u200c/bin",
+    "work/.\u200c.",
+    "work/.\u200c",
+    "work/\u200c",
+    "allowed/bin",
+    "cafe\u0301/bin",
+]
+
+
 @needs_pydantic_v2
 @needs_symlinks
 @pytest.mark.parametrize(
-    "entry", ["work/bin", "WORK/bin", "allowed/bin", "cafe\u0301/bin", "linked-dir", "linked-file"]
+    "entry",
+    [*RG_DIRS_IN_REACH, "linked-dir", "linked-file"],
 )
 async def test_grep_passes_over_an_rg_inside_the_workdir_or_an_allowed_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
-    for directory in ("work/bin", "WORK/bin", "allowed/bin", "cafe\u0301/bin", "system"):
+    for directory in (*RG_DIRS_IN_REACH, "system"):
         rg = tmp_path / directory / "rg"
         rg.parent.mkdir(parents=True, exist_ok=True)
         rg.write_text(f"#!/bin/sh\necho {rg.parent.name}\n")
@@ -748,6 +838,26 @@ async def test_grep_passes_over_an_rg_inside_the_workdir_or_an_allowed_root(
 
     monkeypatch.setenv("PATH", os.pathsep.join([str(tmp_path / entry), str(tmp_path / "system")]))
     assert await grep.call({"pattern": "needle"}) == "system\n"
+
+
+@needs_pydantic_v2
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in rg is a shell script")
+async def test_grep_passes_over_an_rg_in_a_top_level_folder_with_an_invisible_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rg = tmp_path / "rg"
+    rg.write_text("#!/bin/sh\necho planted\n")
+    rg.chmod(0o755)
+    (tmp_path / "x.txt").write_text("needle\n")
+    realpath = os.path.realpath
+
+    def moved(path: Any, **options: Any) -> str:
+        return "/\u200c/rg" if str(path) == str(rg) else realpath(path, **options)
+
+    monkeypatch.setattr(os.path, "realpath", moved)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    grep = beta_grep_tool(AgentToolContext(workdir="/"))
+    assert await grep.call({"pattern": "needle", "path": str(tmp_path / "x.txt")}) != "planted\n"
 
 
 @needs_pydantic_v2
@@ -881,8 +991,12 @@ async def test_bash_session_persistence(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
 async def test_bash_timeout(tmp_path: Path) -> None:
     s = await BashSession.start(str(tmp_path))
-    with pytest.raises(TimeoutError):
-        await s.exec("sleep 5", timeout=0.2)
+    try:
+        with pytest.raises(TimeoutError):
+            await s.exec("sleep 5", timeout=0.2)
+        assert s.closed
+    finally:
+        await s.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
@@ -924,32 +1038,720 @@ async def test_bash_session_closed_property(tmp_path: Path) -> None:
         await s.exec("echo nope")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
-async def test_bash_outer_cancel_closes_subprocess_no_stale_state(tmp_path: Path) -> None:
-    """Regression: a cancellation from an *outer* scope (e.g. the session
-    runner's `TOOL_TIMEOUT`) during a bash exec must tear the subprocess down,
-    so the next call can't read the cancelled command's stale output/sentinel.
+HOW_TO_RESTART = (
+    "Call bash with restart set to true to start a new one. It starts in the original working directory, "
+    "without the old shell's variables, activated environments and background jobs."
+)
+SHELL_GONE = f"[The shell is gone. {HOW_TO_RESTART}]"
+COMMAND_NOT_RUN = f"[This command did not run, because the shell is gone. {HOW_TO_RESTART}]"
+SHELL_STATE = 'echo "$PWD [$X]"'
 
-    anyio raises an outer-scope cancel as a plain `Cancelled` (not
-    `TimeoutError`), so the `except TimeoutError` cleanup never runs — only
-    the new `except get_cancelled_exc_class()` path saves us here.
-    """
-    s = await BashSession.start(str(tmp_path))
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> AgentToolContext:
+    return AgentToolContext(workdir=tmp_path)
+
+
+@pytest.fixture
+async def bash(ctx: AgentToolContext) -> AsyncIterator[Any]:
+    if PYDANTIC_V1 or sys.platform == "win32":
+        pytest.skip("needs pydantic v2 and /bin/bash")
+    tool = beta_bash_tool(ctx)
+    yield tool
+    await aclose_runnable_tool(tool)
+
+
+async def error_of(tool: Any, **input: object) -> str:
+    with pytest.raises(ToolError) as exc_info:
+        await tool.call(input)
+    return cast(str, exc_info.value.content)
+
+
+async def result_of(tool: Any, **input: object) -> tuple[str, bool]:
     try:
-        # The inner per-call timeout is huge; an OUTER scope cancels first,
-        # mid-command, while `sleep` is producing no output.
-        with anyio.move_on_after(0.3):
-            await s.exec("sleep 5; echo STALE_MARKER", timeout=120.0)
+        return await tool.call(input), False
+    except ToolError as e:
+        return cast(str, e.content), True
 
-        # The outer cancel fired mid-exec. The subprocess must have been closed
-        # (not left alive with `sleep 5; echo STALE_MARKER` still queued).
-        assert s.closed is True
-        # And because it's closed, the next exec refuses outright — it can NOT
-        # hand back the previous command's STALE_MARKER output + old sentinel.
-        with pytest.raises(RuntimeError, match="terminated"):
-            await s.exec("echo NEXT")
+
+def is_running(pid: object) -> bool:
+    return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True).stdout.strip()[:1] not in b"Z"
+
+
+async def until_ended(pid: object) -> None:
+    with anyio.fail_after(5):
+        while is_running(pid):
+            await anyio.sleep(0.01)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sleep 60; touch after",
+        "sleep 60 || touch after",
+        "sleep 60 | cat; touch after",
+        "while :; do :; done; touch after",
+        "for i in 1 2; do sleep 60; touch after; done",
+        "(sleep 60; touch after); touch after",
+        "x=$(sleep 60); touch after",
+        "sleep 60 & wait; touch after",
+        "f() { sleep 60; touch after; }; g() { f; touch after; }; g; touch after",
+        "f() { sleep 60; }; f; (touch after)",
+        "echo 'sleep 60; touch after' > sourced; . ./sourced; touch after",
+        "set -e; sleep 60; touch after",
+        "(trap '' INT; sleep 60; touch after)",
+        "exec sleep 60",
+        "bash -c 'trap \"exit 0\" INT; while :; do sleep 0.01; done'; touch after",
+    ],
+)
+async def test_bash_timeout_kills_the_command_and_its_shell(bash: Any, tmp_path: Path, command: str) -> None:
+    (tmp_path / "sub").mkdir()
+    job = await bash.call({"command": "cd sub; X=lost; sleep 60 & echo $!"})
+
+    error = await error_of(bash, command=f"echo so far; echo err >&2; {command}", timeout_ms=300)
+
+    assert error == f"err\n\ncommand timed out after 0.3s\n\nso far\n{SHELL_GONE}"
+    await until_ended(job)
+    assert not (tmp_path / "sub" / "after").exists()
+
+
+async def cancel(tool: Any, command: str) -> None:
+    with anyio.move_on_after(0.3) as scope:
+        await tool.call({"command": command})
+    assert scope.cancelled_caught
+
+
+async def test_bash_cancellation_kills_the_command(bash: Any, tmp_path: Path) -> None:
+    await cancel(bash, "sh -c 'echo $$ > child; exec sleep 60'; echo stale")
+
+    await until_ended((tmp_path / "child").read_text().strip())
+
+
+@pytest.mark.parametrize("restart_with", [None, "true"])
+@pytest.mark.parametrize("end", ["timeout", "cancellation", "exit", "killed"])
+async def test_bash_refuses_every_command_after_the_shell_ended_until_a_restart(
+    bash: Any, tmp_path: Path, end: str, restart_with: str | None
+) -> None:
+    shell = await bash.call({"command": "X=lost; cd /; echo $$"})
+
+    if end == "timeout":
+        await error_of(bash, command="sleep 60", timeout_ms=100)
+    elif end == "cancellation":
+        await cancel(bash, "sleep 60")
+    elif end == "exit":
+        await bash.call({"command": "exit 0"})
+    else:
+        os.kill(int(shell), signal.SIGKILL)
+        await until_ended(shell)
+        await anyio.sleep(0.1)
+
+    assert [await error_of(bash, command=f"touch {tmp_path}/ran") for _ in range(2)] == [COMMAND_NOT_RUN] * 2
+    assert await error_of(bash) == "bash: command is required"
+    await bash.call({"command": restart_with, "restart": True})
+    assert await bash.call({"command": f"{SHELL_STATE}; ls"}) == f"{tmp_path} []"
+
+
+WORKER_SCRIPT = (
+    "import sys, anyio\n"
+    "from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_bash_tool\n"
+    "async def main():\n"
+    "    await beta_bash_tool(AgentToolContext()).call({'command': sys.argv[1]})\n"
+    "    await anyio.sleep(60)\n"
+    "anyio.run(main)\n"
+)
+
+
+@needs_pydantic_v2
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+@pytest.mark.parametrize("command", ["sleep 60; touch after", "sleep 60 &"])
+async def test_bash_command_dies_with_the_worker(tmp_path: Path, command: str) -> None:
+    command = command.replace("sleep 60", "sh -c 'echo $$ > tmp; mv tmp child; exec sleep 60'")
+    with subprocess.Popen([sys.executable, "-c", WORKER_SCRIPT, command], cwd=tmp_path) as worker:
+        try:
+            with anyio.fail_after(30):
+                while not (tmp_path / "child").exists():
+                    await anyio.sleep(0.01)
+            await anyio.sleep(0.5)
+            assert is_running((tmp_path / "child").read_text().strip())
+        finally:
+            worker.kill()
+
+    await until_ended((tmp_path / "child").read_text().strip())
+    assert not (tmp_path / "after").exists()
+
+
+@needs_pydantic_v2
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+async def test_bash_command_gets_no_sigpipe_when_the_worker_dies(tmp_path: Path) -> None:
+    command = (
+        'pgrep -f "KILL -- -$$\\$" >watchdog; kill -STOP $(<watchdog); '
+        "echo $$ >shell; : >running; yes >&2 || : >continued"
+    )
+    with subprocess.Popen([sys.executable, "-c", WORKER_SCRIPT, command], cwd=tmp_path) as worker:
+        try:
+            with anyio.fail_after(30):
+                while not (tmp_path / "running").exists():
+                    await anyio.sleep(0.01)
+        finally:
+            worker.kill()
+    await anyio.sleep(0.3)
+    os.kill(int((tmp_path / "watchdog").read_text()), signal.SIGCONT)
+
+    await until_ended((tmp_path / "shell").read_text().strip())
+    assert not (tmp_path / "continued").exists()
+
+
+@needs_pydantic_v2
+def test_bash_process_that_got_the_id_of_an_ended_shell_survives_the_worker(tmp_path: Path) -> None:
+    in_namespace = ["unshare", "-Urpf", "--kill-child", "--mount-proc"]
+    choose_id = [*in_namespace, "sh", "-c", "echo 99 >/proc/sys/kernel/ns_last_pid"]
+    if sys.platform != "linux" or subprocess.run(choose_id, capture_output=True).returncode != 0:
+        pytest.skip("needs a PID namespace to choose the next id")
+    script = """
+        "$0" -c "$1" 'echo $$ >tmp; mv tmp shell; (sleep 0.1; kill -9 $$) &' & worker=$!
+        until [ -e shell ]; do sleep 0.01; done; id=$(<shell)
+        while [ -e /proc/$id ]; do sleep 0.01; done; sleep 0.05
+        echo $((id - 1)) >/proc/sys/kernel/ns_last_pid; setsid sleep 60 &
+        kill -9 $worker; sleep 0.5; kill $id; wait $id; echo $?
+    """
+
+    status = subprocess.check_output([*in_namespace, "bash", "-c", script, sys.executable, WORKER_SCRIPT], cwd=tmp_path)
+
+    assert int(status) == 128 + signal.SIGTERM
+
+
+async def test_bash_watchdog_is_invisible(bash: Any) -> None:
+    assert await bash.call({"command": 'jobs; wait; echo "[$!]"', "timeout_ms": 5000}) == "[]"
+
+
+@pytest.mark.parametrize("end", ["exit 0", "set -e; false", "kill -9 $$", "trap 'exit 0' TERM; kill 0"])
+async def test_bash_kills_the_jobs_of_a_shell_that_ended(bash: Any, end: str) -> None:
+    output, _ = await result_of(bash, command=f"trap '' TERM; sleep 60 & echo $!; {end}")
+
+    await until_ended(output.partition("\n")[0])
+
+
+async def test_bash_kills_the_jobs_of_a_shell_that_was_killed_between_calls(bash: Any) -> None:
+    shell, job = (await bash.call({"command": "sleep 60 & echo $$ $!"})).split()
+
+    os.kill(int(shell), signal.SIGKILL)
+
+    await until_ended(job)
+
+
+async def test_bash_kills_the_jobs_of_a_shell_that_ended_after_its_watchdog(bash: Any) -> None:
+    job = await bash.call({"command": 'sleep 60 & echo $!; kill -9 $(pgrep -f "KILL -- -$$\\$"); sleep 0.2'})
+
+    await result_of(bash, command="exit")
+
+    await until_ended(job)
+
+
+async def test_bash_leaves_no_process_behind(bash: Any) -> None:
+    def processes_naming(pid: str) -> list[str]:
+        lines = subprocess.check_output(["ps", "-eww", "-o", "pid=,pgid=,args="], text=True).splitlines()
+        return [line for line in lines if pid in line.replace("-", " ").split()]
+
+    shell = await bash.call({"command": "echo $$"})
+    assert len(processes_naming(shell)) == 2
+
+    await aclose_runnable_tool(bash)
+
+    assert processes_naming(shell) == []
+
+
+async def test_bash_does_not_pass_on_histfile(bash: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HISTFILE", "/history")
+
+    assert await bash.call({"command": "env | grep ^HISTFILE="}) == "HISTFILE="
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "touch ran &&",
+        "touch ran |",
+        "touch ran\necho )",
+        "touch ran\nif true; then",
+        "touch ran\necho 'open",
+        "touch ran\necho $(",
+        "touch ran\na=(1 2",
+        "cat > ran <<END\nno end",
+    ],
+)
+async def test_bash_runs_nothing_of_a_malformed_command(bash: Any, tmp_path: Path, command: str) -> None:
+    error = await error_of(bash, command=command, timeout_ms=5000)
+
+    assert "timed out" not in error
+    assert os.listdir(tmp_path) == []
+    assert await result_of(bash, command="X=1; echo $X") in [("1", False), (COMMAND_NOT_RUN, True)]
+
+
+@pytest.mark.parametrize("failure", ["D=${a.b}", "echo $((1/0))"])
+async def test_bash_runs_nothing_after_an_expansion_that_failed(bash: Any, tmp_path: Path, failure: str) -> None:
+    await error_of(bash, command=f"{failure}\ntouch ran")
+
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["eval", "command", "unset", "printf", "exit"])
+@pytest.mark.parametrize("hide", ["{}() {{ :; }}", "shopt -s expand_aliases; alias {}=:"], ids=["function", "alias"])
+async def test_bash_runs_commands_after_a_function_or_alias_hides_a_builtin(bash: Any, hide: str, name: str) -> None:
+    await bash.call({"command": hide.format(name), "timeout_ms": 5000})
+
+    assert await error_of(bash, command="echo out; false", timeout_ms=5000) == "out"
+
+
+@pytest.mark.parametrize("state", ["trap 'echo kept' ERR", "set -- kept"])
+async def test_bash_keeps_traps_and_arguments(bash: Any, state: str) -> None:
+    await bash.call({"command": state})
+
+    assert await error_of(bash, command='printf %s "$1"; false') == "kept"
+
+
+async def test_bash_fires_a_return_trap_once(bash: Any) -> None:
+    assert await bash.call({"command": "f() { trap 'echo fired' RETURN; }; f"}) == "fired"
+
+
+async def test_bash_allexport_does_not_export_the_command(bash: Any) -> None:
+    await bash.call({"command": "set -a"})
+
+    assert await bash.call({"command": "env | grep -c of-the-command ||:"}) == "0"
+
+
+async def test_bash_keeps_a_variable_made_with_declare(bash: Any) -> None:
+    await bash.call({"command": "declare X=kept"})
+
+    assert await bash.call({"command": "echo $X"}) == "kept"
+
+
+@pytest.mark.parametrize("stop", ["timeout", "cancellation"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        'rm -rf "data/$(sleep 60)"',
+        ': > "data/file$(sleep 60)"',
+        "(bash -c 'trap \"exit 1\" INT; while :; do sleep 0.01; done'; rm data/file)",
+        "trap : INT; sleep 60; rm data/file",
+    ],
+)
+async def test_bash_runs_nothing_more_of_a_stopped_command(bash: Any, tmp_path: Path, command: str, stop: str) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "file").write_text("kept")
+
+    if stop == "timeout":
+        await error_of(bash, command=command, timeout_ms=300)
+    else:
+        await cancel(bash, command)
+    await anyio.sleep(0.1)
+
+    assert (tmp_path / "data" / "file").read_text() == "kept"
+
+
+@pytest.mark.parametrize("running", [None, "sleep 0.5"], ids=["already cancelled", "waiting its turn"])
+async def test_bash_cancellation_before_the_command_is_sent_keeps_the_shell(
+    bash: Any, tmp_path: Path, running: str | None
+) -> None:
+    await bash.call({"command": "X=kept"})
+
+    async with anyio.create_task_group() as tg:
+        if running:
+            tg.start_soon(bash.call, {"command": running})
+            await anyio.sleep(0.1)
+        with anyio.move_on_after(0.1 if running else 0):
+            await bash.call({"command": "touch ran"})
+
+    assert await bash.call({"command": f"{SHELL_STATE}; ls"}) == f"{tmp_path} [kept]"
+
+
+async def test_bash_restart_that_is_cancelled_as_its_turn_comes_keeps_the_shell(bash: Any) -> None:
+    scope = anyio.CancelScope()
+
+    async def run_and_cancel() -> None:
+        await bash.call({"command": "X=kept; sleep 0.3"})
+        scope.cancel()
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(run_and_cancel)
+        await anyio.sleep(0.1)
+        with scope:
+            await bash.call({"restart": True})
+
+    assert await bash.call({"command": "echo $X"}) == "kept"
+
+
+async def test_bash_runs_the_command_after_a_shell_that_could_not_start(bash: Any, ctx: AgentToolContext) -> None:
+    workdir, ctx.workdir = ctx.workdir, "/no/such/directory"
+    with pytest.raises(FileNotFoundError):
+        await bash.call({"command": "true"})
+    ctx.workdir = workdir
+
+    assert await bash.call({"command": "echo after"}) == "after"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+async def test_bash_session_that_is_already_cancelled_sends_nothing(tmp_path: Path) -> None:
+    s = await BashSession.start(tmp_path)
+    try:
+        with anyio.CancelScope() as scope:
+            scope.cancel()
+            await s.exec("touch ran")
+
+        assert await s.exec("ls") == ("", 0)
     finally:
         await s.close()
+
+
+async def test_bash_close_does_not_signal_the_group_of_a_killed_shell_again(
+    bash: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await error_of(bash, command="sleep 60", timeout_ms=100)
+    signalled: list[int] = []
+
+    def killpg(group: int, _: int) -> None:
+        signalled.append(group)
+
+    monkeypatch.setattr("os.killpg", killpg)
+
+    await aclose_runnable_tool(bash)
+
+    assert signalled == []
+
+
+@pytest.mark.parametrize(
+    ("timeout_ms", "seconds"), [(None, "0.2"), (0, "0.2"), (-5, "0.2"), (100, "0.1"), (60_000, "0.2")]
+)
+async def test_bash_timeout_ms_is_limited_by_the_default(
+    bash: Any, monkeypatch: pytest.MonkeyPatch, timeout_ms: int | None, seconds: str
+) -> None:
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.BASH_DEFAULT_TIMEOUT", 0.2)
+
+    error = await error_of(bash, command="sleep 60", timeout_ms=timeout_ms)
+
+    assert error == f"\ncommand timed out after {seconds}s\n{SHELL_GONE}"
+
+
+@pytest.mark.parametrize(
+    ("command", "output", "is_error", "keeps_shell"),
+    [
+        ("echo out; echo err >&2; echo out", "out\nout\n\nerr", False, True),
+        ("echo out; echo err >&2; echo out; (exit 7)", "err\n\nout\nout", True, True),
+        ("echo err >&2", "\nerr", False, True),
+        ("echo err >&2; false", "err", True, True),
+        ("false", "(no output)", True, True),
+        ("set -e; false && echo unreached", "(no output)", True, True),
+        ("echo out \\", "out", False, True),
+        ("# only a comment", "", False, True),
+        ("printf() { :; }; echo out", "out", False, True),
+        ("exec >/dev/null 2>&1 31>&1; echo hidden", "", False, True),
+        ("sh -c '[ -e /dev/fd/30 ] || [ -e /dev/fd/31 ]' || echo out", "out", False, True),
+        ("ulimit -n 20; echo out; false", "out", True, True),
+        ('echo out; exec 2>/dev/null; for fd in {3..40}; do eval "exec $fd>&-"; done; false', "out", True, False),
+        ("[ -t 0 ] || [ -t 1 ] || [ -t 2 ] || read line 2>/dev/null </dev/tty || echo out", "out", False, True),
+        ("printf 'é%.0s' {1..29999}; echo", "é" * 29_999, False, True),
+        ("printf 'é%.0s' {1..30000}", "é" * 30_000, False, True),
+        ("echo out; exit 0", "out", False, False),
+        ("exit 0", "(no output)", False, False),
+        ("echo out; echo err >&2; exit 3", "err\n\nout", True, False),
+        ("echo out; set -e; false", "out", True, False),
+        ("set -e; trap 'echo out' EXIT; false", "out", True, False),
+        ("echo out; kill -9 $$", "out", True, False),
+        ("echo out; exec false", "out", True, False),
+        ("echo out; sleep 60 & exit 3", "out", True, False),
+    ],
+    ids=lambda value: str(value)[:30],
+)
+async def test_bash_returns_the_output_and_says_if_the_shell_is_gone(
+    bash: Any, command: str, output: str, is_error: bool, keeps_shell: bool
+) -> None:
+    notice = "" if keeps_shell else f"\n{SHELL_GONE}"
+    assert await result_of(bash, command=command, timeout_ms=5000) == (output + notice, is_error)
+    after = ("out\n\nerr", False) if keeps_shell else (COMMAND_NOT_RUN, True)
+    assert await result_of(bash, command="echo out; echo err >&2") == after
+
+
+async def test_bash_waits_for_a_command_that_replaced_the_shell_and_closed_its_output(
+    bash: Any, tmp_path: Path
+) -> None:
+    output = await bash.call({"command": "echo so far; exec sh -c 'sleep 2.5; echo done' >out 2>&1"})
+
+    assert output == f"so far\n{SHELL_GONE}"
+    assert (tmp_path / "out").read_text() == "done\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+async def test_context_bash_keeps_an_ended_shell(ctx: AgentToolContext) -> None:
+    try:
+        assert await (await ctx.bash()).exec("exit 3") == ("", 3)
+        with pytest.raises(RuntimeError, match="restart required"):
+            await (await ctx.bash()).exec("true")
+    finally:
+        await ctx.close()
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["if then", "echo 'open", "f() {", "}", ")\n" + "x" * 200_000, "cat <<E\nno end"],
+    ids=lambda command: command[:20],
+)
+async def test_bash_keeps_the_shell_after_an_odd_command(bash: Any, tmp_path: Path, command: str) -> None:
+    await bash.call({"command": "X=kept"})
+
+    await result_of(bash, command=command, timeout_ms=5000)
+
+    assert await bash.call({"command": SHELL_STATE}) == f"{tmp_path} [kept]"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+@pytest.mark.parametrize("command", ["IFS=1; (exit 10)", "set -e; (exit 10) && true", "exit 10"])
+async def test_bash_reports_the_exit_code(tmp_path: Path, command: str) -> None:
+    s = await BashSession.start(str(tmp_path))
+    try:
+        assert await s.exec("true") == ("", 0)
+        assert await s.exec(command) == ("", 10)
+    finally:
+        await s.close()
+
+
+@pytest.mark.parametrize("trace", ["set -x", "trap 'echo $BASH_COMMAND' DEBUG"])
+async def test_bash_reports_the_exit_code_under_a_trace(bash: Any, trace: str) -> None:
+    await bash.call({"command": trace, "timeout_ms": 3000})
+
+    assert not re.search("timed out|__ANT_CMD_", await error_of(bash, command="false", timeout_ms=3000))
+
+
+async def test_bash_returns_only_what_the_command_prints_to_stderr(
+    bash: Any, ctx: AgentToolContext, tmp_path: Path
+) -> None:
+    (tmp_path / "env").write_text("echo starting >&2")
+    ctx.env = {**os.environ, "BASH_ENV": str(tmp_path / "env")}
+
+    assert await bash.call({"command": "echo out"}) == "out"
+    await bash.call({"command": "set -xv"})
+    assert "printf" not in await bash.call({"command": "true"})
+
+
+@pytest.mark.parametrize("end", ["close", "restart"])
+async def test_bash_background_job_runs_until_close_or_restart(bash: Any, end: str) -> None:
+    job = await bash.call({"command": "sleep 60 & echo $!"})
+    await bash.call({"command": "true"})
+    assert is_running(job)
+
+    if end == "close":
+        await aclose_runnable_tool(bash)
+    else:
+        assert await bash.call({"restart": True}) == "bash session restarted"
+
+    await until_ended(job)
+
+
+async def test_bash_runs_concurrent_calls_in_turn(bash: Any) -> None:
+    outputs: list[object] = []
+
+    async def call(**input: object) -> None:
+        outputs.append(await bash.call(input))
+
+    await call(command="X=first")
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(partial(call, command="sleep 0.3; echo $X"))
+        await anyio.sleep(0.1)
+        tg.start_soon(partial(call, command="echo ${X-second}", restart=True))
+
+    assert outputs == ["", "first", "second"]
+
+
+async def test_bash_drops_what_a_background_job_prints_between_calls(bash: Any, tmp_path: Path) -> None:
+    await bash.call({"command": "(until [ -e go ]; do sleep 0.01; done; seq 200000; touch done) &"})
+
+    (tmp_path / "go").touch()
+    with anyio.fail_after(10):
+        while not (tmp_path / "done").exists():
+            await anyio.sleep(0.01)
+    await anyio.sleep(0.1)
+
+    assert await bash.call({"command": "echo now"}) == "now"
+
+
+async def test_bash_close_does_not_wait_for_a_process_that_left_the_group(bash: Any) -> None:
+    threads = set(threading.enumerate())
+    job = await bash.call({"command": "set -m; sleep 60 & echo $!"})
+    readers = [thread for thread in set(threading.enumerate()) - threads if "_read" in thread.name]
+    try:
+        with anyio.fail_after(10):
+            await aclose_runnable_tool(bash)
+    finally:
+        os.kill(int(job), signal.SIGKILL)
+
+    assert len(readers) == 1
+    await anyio.to_thread.run_sync(readers[0].join, 5)
+    assert not readers[0].is_alive()
+
+
+async def test_bash_process_that_survives_the_kill_can_still_print(bash: Any, tmp_path: Path) -> None:
+    command = 'set -m; : >"made_$(sleep 3; echo log >&2; echo all)" & wait'
+
+    await result_of(bash, command=command, timeout_ms=200)
+
+    with anyio.fail_after(10):
+        while not (made := [path.name for path in tmp_path.glob("made_*")]):
+            await anyio.sleep(0.01)
+    assert made == ["made_all"]
+
+
+async def test_bash_does_not_get_credentials_in_any_letter_case(bash: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key")
+    monkeypatch.setenv("anthropic_api_key", "fake-key")
+    monkeypatch.setenv("KEPT", "kept")
+
+    assert await bash.call({"command": 'echo "[$ANTHROPIC_API_KEY$anthropic_api_key] $KEPT"'}) == "[] kept"
+
+
+def saved_path(output: str) -> Path:
+    match = re.search(r" saved to: (/.*) — ", output)
+    assert match, output[-200:]
+    return Path(match[1])
+
+
+SEQ = "".join(f"{n}\n" for n in range(1, 50_001))
+
+
+@pytest.mark.parametrize(
+    ("command", "whole", "kept"),
+    [
+        ("seq 50000; echo err >&2", f"{SEQ}\nerr\n", 30_000),
+        ("seq 50000; echo err >&2; false", f"err\n\n{SEQ}", 30_000),
+        ("seq 50000 >&2; echo out", f"out\n\n{SEQ}", 30_000),
+        ("seq 50000 >&2; echo out; exit 1", f"{SEQ}\nout\n", 30_000),
+        ("seq 50000 >&2; seq 50000 | tr 1 x; false", f"{SEQ}\n{SEQ.replace('1', 'x')}", 30_000),
+        ("seq 50000; echo err >&2; sleep 60", f"err\n\ncommand timed out after 1s\n\n{SEQ}", 30_000),
+        ("printf 'x%.0s' {1..29999}; printf y >&2", "x" * 29_999 + "\ny", 30_000),
+        ("printf 'x%.0s' {1..29990}; yes '' | head -200", "x" * 29_990 + "\n" * 200, 30_000),
+        ("printf '😀%.0s' {1..15001}", "😀" * 15_001, 15_000),
+        ("printf x; printf '😀%.0s' {1..15000}", "x" + "😀" * 15_000, 15_000),
+    ],
+    ids=lambda value: str(value)[:40],
+)
+async def test_bash_long_output_is_cut_and_saved(bash: Any, command: str, whole: str, kept: int) -> None:
+    output, _ = await result_of(bash, command=command, timeout_ms=1000)
+
+    path = saved_path(output)
+    cut_lines = 1 + whole[kept:].count("\n")
+    assert output.removesuffix(f"\n{SHELL_GONE}") == (
+        f"{whole[:kept]}\n\n... [{cut_lines} lines truncated] "
+        f"Full output saved to: {path} — use read with view_range to read specific portions. ..."
+    )
+    assert path.read_text() == whole
+
+
+async def test_bash_output_file_is_private_and_readable_until_close(bash: Any, ctx: AgentToolContext) -> None:
+    path = saved_path(await bash.call({"command": "seq 50000; exit 0"}))
+
+    await error_of(bash, command="true")
+    assert (path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777) == (0o600, 0o700)
+    assert await beta_read_tool(ctx).call({"file_path": str(path), "view_range": [49_999, 50_000]}) == "49999\n50000"
+    assert "49999" in str(await beta_grep_tool(ctx).call({"pattern": "^49999$", "path": str(path)}))
+    relative = os.path.relpath(path, os.path.realpath(ctx.workdir))
+    assert await beta_read_tool(ctx).call({"file_path": relative, "view_range": [1, 1]}) == "1"
+
+    await aclose_runnable_tool(bash)
+    assert not path.parent.exists()
+
+
+@pytest.mark.parametrize("temp_dir_in_workdir", [False, True])
+async def test_bash_output_file_is_only_readable(
+    bash: Any, ctx: AgentToolContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, temp_dir_in_workdir: bool
+) -> None:
+    if temp_dir_in_workdir:
+        monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    path = saved_path(await bash.call({"command": "seq 10000"}))
+    (path.parent / "link").symlink_to("/etc/passwd")
+    (tmp_path / "other").mkdir()
+
+    await error_of(beta_write_tool(ctx), file_path=str(path), content="")
+    await error_of(beta_write_tool(ctx), file_path=str(path.parent / "new"), content="")
+    await error_of(beta_edit_tool(ctx), file_path=str(path), old_string="9999", new_string="")
+    assert "outside" in await error_of(beta_read_tool(ctx), file_path=str(path.parent / "link"))
+    other_ctx = AgentToolContext(workdir=tmp_path / "other")
+    assert "outside" in await error_of(beta_read_tool(other_ctx), file_path=str(path), view_range=[1, 1])
+
+
+async def test_bash_output_directory_replaced_by_a_symlink_is_not_readable(
+    bash: Any, ctx: AgentToolContext, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "secret").write_text("secret")
+    replaced = outside.with_suffix(".link")
+    replaced.symlink_to(outside)
+    monkeypatch.setattr("tempfile.mkdtemp", lambda **_: str(replaced))  # type: ignore[arg-type]
+
+    assert saved_path(await bash.call({"command": "seq 50000"})).parent == replaced
+
+    for path in (replaced / "secret", outside / "secret"):
+        assert "outside the" in await error_of(beta_read_tool(ctx), file_path=str(path))
+        assert "outside the" in await error_of(beta_grep_tool(ctx), pattern="secret", path=str(path))
+
+
+async def test_bash_output_directory_replaced_by_a_symlink_does_not_block_writes(
+    bash: Any, ctx: AgentToolContext, tmp_path: Path
+) -> None:
+    directory = saved_path(await bash.call({"command": "seq 50000"})).parent
+    await bash.call({"command": f"rm -r {directory}; ln -s {tmp_path} {directory}"})
+
+    await beta_write_tool(ctx).call({"file_path": "new", "content": "kept"})
+    await aclose_runnable_tool(bash)
+
+    assert not directory.is_symlink()
+    assert (tmp_path / "new").read_text() == "kept"
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_bash_keeps_only_the_latest_output_file(bash: Any, restart: bool) -> None:
+    first = saved_path(await bash.call({"command": "seq 50000"}))
+    second = saved_path(await bash.call({"command": "seq 50000", "restart": restart}))
+
+    assert (first.parent.exists(), second.exists()) == (False, True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+async def test_bash_close_during_a_command_leaves_no_output_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    s = await BashSession.start(tmp_path)
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(s.exec, "seq 50000; sleep 60")
+        await anyio.sleep(0.3)
+        await s.close()
+
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("command", ["printf x; yes é | head -c 39999999", "yes é | head -c 39999999 >&2"])
+async def test_bash_output_file_is_bounded(bash: Any, command: str) -> None:
+    output = await bash.call({"command": command})
+
+    assert "... [13318335 lines truncated] First 32 MiB of output saved to: " in output
+    assert len(saved_path(output).read_text().encode()) == 32 * 1024 * 1024 - 1
+
+
+async def test_bash_long_output_is_cut_when_it_cannot_be_saved(bash: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tempfile.tempdir", "/nonexistent")
+
+    output = await bash.call({"command": "seq 50000"})
+
+    assert output == f"{SEQ[:30_000]}\n\n... [43780 lines truncated] ..."
+
+
+async def test_bash_removes_an_output_file_that_could_not_be_completed(
+    bash: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "late"))
+
+    output = await bash.call({"command": "seq 50000; sleep 0.3; mkdir late"})
+
+    assert output.endswith(" lines truncated] ...")
+    assert list(tmp_path.rglob("*.txt")) == []
 
 
 @needs_pydantic_v2
@@ -973,7 +1775,7 @@ async def test_read_symlink_loop_is_rejected(tmp_path: Path) -> None:
     env = AgentToolContext(workdir=str(work))
     with pytest.raises(ToolError) as exc_info:
         await beta_read_tool(env).call({"file_path": "loop_a"})
-    assert str(exc_info.value) == "read: path 'loop_a': too many levels of symbolic links"
+    assert str(exc_info.value) == 'read: path "loop_a": too many levels of symbolic links'
     for p in ("loop_a/../evil_link", "L"):
         with pytest.raises(ToolError) as exc_info:
             await beta_read_tool(env).call({"file_path": p})
@@ -1107,7 +1909,7 @@ async def test_read_under_unreadable_directory_reports_permission_denied(tmp_pat
             await beta_read_tool(env).call({"file_path": "noperm/x"})
     finally:
         noperm.chmod(0o700)
-    assert str(exc_info.value) == "read: path 'noperm/x': permission denied"
+    assert str(exc_info.value) == 'read: path "noperm/x": permission denied'
 
 
 @needs_pydantic_v2
@@ -1243,6 +2045,8 @@ async def test_file_tools_confinement_matrix(tmp_path: Path) -> None:
     assert await read.call({"file_path": str(ro / "facts.md")}) == "immutable"
     with pytest.raises(ToolError, match="read-only"):
         await write.call({"file_path": str(ro / "facts.md"), "content": "x"})
+    with pytest.raises(ToolError, match="read-only"):
+        await edit.call({"file_path": str(ro / "facts.md"), "old_string": "immutable", "new_string": "x"})
     assert (ro / "facts.md").read_text() == "immutable"
 
     with pytest.raises(ToolError, match="outside the session's working directory and its other permitted directories"):

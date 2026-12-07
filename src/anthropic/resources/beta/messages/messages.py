@@ -16,6 +16,7 @@ from .batches import (
     BatchesWithStreamingResponse,
     AsyncBatchesWithStreamingResponse,
 )
+from ...._data import DEPRECATED_MODELS, MODELS_TO_WARN_WITH_THINKING_ENABLED
 from ...._types import Body, Omit, Query, Headers, NotGiven, SequenceNotStr, omit, not_given
 from ...._utils import is_given, required_args, strip_not_given
 from ...._compat import cached_property
@@ -49,7 +50,6 @@ from ...._base_client import (
 )
 from ....lib._tracing import messages_create_request_attributes
 from ....lib.streaming import BetaMessageStreamManager, BetaAsyncMessageStreamManager
-from ...messages.messages import DEPRECATED_MODELS, MODELS_TO_WARN_WITH_THINKING_ENABLED
 from ....types.model_param import ModelParam
 from ....lib.threads._params import given, turn_overrides
 from ....lib.tools._toolsets import BetaRunnableToolset, BetaAsyncRunnableToolset
@@ -173,8 +173,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -267,6 +268,12 @@ class Messages(SyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -339,8 +346,8 @@ class Messages(SyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -514,7 +521,11 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -555,6 +566,8 @@ class Messages(SyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -611,8 +624,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -714,6 +728,12 @@ class Messages(SyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -786,8 +806,8 @@ class Messages(SyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -952,7 +972,11 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -993,6 +1017,8 @@ class Messages(SyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -1049,8 +1075,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -1152,6 +1179,12 @@ class Messages(SyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -1224,8 +1257,8 @@ class Messages(SyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -1390,7 +1423,11 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -1431,6 +1468,8 @@ class Messages(SyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -1673,7 +1712,7 @@ class Messages(SyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedBetaMessage[ResponseFormatT]], BetaMessage),
+            cast_to=cast("Type[ParsedBetaMessage[ResponseFormatT]]", BetaMessage),
             stream=False,
         )
 
@@ -2230,8 +2269,8 @@ class Messages(SyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -2371,6 +2410,8 @@ class Messages(SyncAPIResource):
           CompactionToolChangesMismatchError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -2505,8 +2546,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -2599,6 +2641,12 @@ class AsyncMessages(AsyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -2671,8 +2719,8 @@ class AsyncMessages(AsyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -2846,7 +2894,11 @@ class AsyncMessages(AsyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -2887,6 +2939,8 @@ class AsyncMessages(AsyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -2943,8 +2997,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -3046,6 +3101,12 @@ class AsyncMessages(AsyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -3118,8 +3179,8 @@ class AsyncMessages(AsyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -3284,7 +3345,11 @@ class AsyncMessages(AsyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -3325,6 +3390,8 @@ class AsyncMessages(AsyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -3381,8 +3448,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -3484,6 +3552,12 @@ class AsyncMessages(AsyncAPIResource):
               rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
               (the default), to be billed as usual.
 
+              Message Batches does not currently support billing the customer behind a user
+              profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+              batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+              `invalid_request_error`, nobody is billed for it, and the batch's other requests
+              run as usual.
+
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
@@ -3556,8 +3630,8 @@ class AsyncMessages(AsyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -3722,7 +3796,11 @@ class AsyncMessages(AsyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          ImageDimensionsTooLargeError:
+
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
@@ -3763,6 +3841,8 @@ class AsyncMessages(AsyncAPIResource):
           RampLimitExceededError:
 
           CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
 
           CompactionUnavailableError:
         """
@@ -4005,7 +4085,7 @@ class AsyncMessages(AsyncAPIResource):
                 span_route="/v1/messages",
                 span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedBetaMessage[ResponseFormatT]], BetaMessage),
+            cast_to=cast("Type[ParsedBetaMessage[ResponseFormatT]]", BetaMessage),
             stream=False,
         )
 
@@ -4562,8 +4642,8 @@ class AsyncMessages(AsyncAPIResource):
           speed: The inference speed mode for this request. `"fast"` enables high
               output-tokens-per-second inference.
 
-              Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-              value. See
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
               [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
               which models.
 
@@ -4703,6 +4783,8 @@ class AsyncMessages(AsyncAPIResource):
           CompactionToolChangesMismatchError:
 
           OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
 
           RequestBodyEncodingInvalidError:
 
