@@ -294,16 +294,21 @@ async def aiter_work(
         try:
             yield item
         finally:
-            if auto_stop:
-                item_work = with_item_token(cast("AsyncAnthropic", work._client), item).beta.environments.work
-                stop_item = partial(
-                    async_stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
-                )
-                with as_current_span(work_span.span):
-                    # Not forced, because another worker may be serving the item by now.
-                    if isinstance(await stop_item(item_work, force=True), AuthenticationError):
-                        await stop_item(work, force=False)
-            work_span.end()
+            try:
+                if auto_stop:
+                    item_work = with_item_token(cast("AsyncAnthropic", work._client), item).beta.environments.work
+                    stop_item = partial(
+                        async_stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
+                    )
+                    with as_current_span(work_span.span):
+                        # Not forced, because another worker may be serving the item by now.
+                        if isinstance(await stop_item(item_work, force=True), AuthenticationError):
+                            await stop_item(work, force=False)
+            except BaseException as e:
+                work_span.end(e)
+                raise
+            else:
+                work_span.end()
 
 
 async def async_stop(
