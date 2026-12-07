@@ -84,6 +84,7 @@ from .types.organization.external_key_changed_error import ExternalKeyChangedErr
 from .types.organization.key_profile_mismatch_error import KeyProfileMismatchError
 from .types.organization.user_profile_cleared_error import UserProfileClearedError
 from .types.beta.organization.beta_scan_failed_error import BetaScanFailedError
+from .types.organization.compliance_api_in_use_error import ComplianceAPIInUseError
 from .types.organization.invite_already_exists_error import InviteAlreadyExistsError
 from .types.shared.claude_code_version_too_old_error import ClaudeCodeVersionTooOldError
 from .types.beta.beta_organization_not_eligible_error import BetaOrganizationNotEligibleError
@@ -240,6 +241,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "compaction_signature_invalid"): CompactionSignatureInvalidError,
     (400, "compaction_too_many_tool_references"): CompactionTooManyToolReferencesError,
     (400, "compaction_tool_changes_mismatch"): CompactionToolChangesMismatchError,
+    (400, "compliance_api_in_use"): ComplianceAPIInUseError,
     (400, "email_domain_not_allowed"): EmailDomainNotAllowedError,
     (400, "environment_archived"): BetaEnvironmentArchivedError,
     (400, "external_key_in_workspace_policy"): ExternalKeyInWorkspacePolicyError,

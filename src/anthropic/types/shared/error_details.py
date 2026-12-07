@@ -69,6 +69,7 @@ from ..organization.key_profile_mismatch_error_details import KeyProfileMismatch
 from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
 from ..beta.organization.beta_scan_failed_error_details import BetaScanFailedErrorDetails
+from ..organization.compliance_api_in_use_error_details import ComplianceAPIInUseErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
 from ..beta.beta_organization_not_eligible_error_details import BetaOrganizationNotEligibleErrorDetails
 from ..beta.organization.beta_scan_pending_error_details import BetaScanPendingErrorDetails
@@ -278,6 +279,7 @@ ErrorDetails: TypeAlias = Annotated[
         ChangeOutcomeUnknownErrorDetails,
         StorageAttachedDuringArchiveErrorDetails,
         WorkspaceMemberLimitExceededErrorDetails,
+        ComplianceAPIInUseErrorDetails,
         OrganizationTypeNotSupportedErrorDetails,
         ParentOrganizationRequiredErrorDetails,
         RBACRoleNotFoundErrorDetails,

@@ -1066,6 +1066,7 @@ Types:
 
 ```python
 from anthropic.types.organization import (
+    ComplianceAPIInUseErrorDetails,
     ComplianceSettingsState,
     ComplianceSettingsStateDisabled,
     ComplianceSettingsStateDisabledParam,
@@ -1073,6 +1074,7 @@ from anthropic.types.organization import (
     ComplianceSettingsStateEnabledParam,
     ComplianceSettingsStateParam,
     OrganizationComplianceSettings,
+    ComplianceAPIInUseError,
 )
 ```
 
