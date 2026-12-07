@@ -358,7 +358,7 @@ class APIResponse(BaseAPIResponse[R]):
             self.read()
 
         parsed = self._parse(to=to)
-        if is_given(self._options.post_parser):
+        if is_given(self._options.post_parser) and (to is None or to == self._cast_to):
             parsed = self._options.post_parser(parsed)
 
         if isinstance(parsed, BaseModel):
@@ -471,7 +471,7 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
             await self.read()
 
         parsed = self._parse(to=to)
-        if is_given(self._options.post_parser):
+        if is_given(self._options.post_parser) and (to is None or to == self._cast_to):
             parsed = self._options.post_parser(parsed)
 
         if isinstance(parsed, BaseModel):
