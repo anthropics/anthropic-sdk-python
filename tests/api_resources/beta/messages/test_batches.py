@@ -185,8 +185,14 @@ class TestBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },
@@ -684,8 +690,14 @@ class TestAsyncBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },
