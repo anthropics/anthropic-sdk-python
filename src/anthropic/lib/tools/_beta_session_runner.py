@@ -16,9 +16,9 @@ import logging
 import functools
 import itertools
 import contextlib
-from typing import TYPE_CHECKING, Union, Literal, cast
+from typing import TYPE_CHECKING, Any, Union, Literal, cast
 from dataclasses import dataclass
-from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, AsyncIterator
+from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, Coroutine, AsyncIterator
 
 import anyio
 from anyio.abc import TaskGroup
@@ -366,8 +366,8 @@ class SessionToolRunner:
         self._events_by_conversation: dict[str, AsyncEvents] = {}
         self._send_retry_window: Callable[[], float] = lambda: SEND_RETRY_WINDOW
         self._is_replaced: Callable[[], bool] = lambda: False
-        self._on_idle: Callable[[], Awaitable[None]] = checkpoint
-        self._on_yield: Callable[[], Awaitable[None]] = checkpoint
+        self._on_idle: Callable[[], Coroutine[Any, Any, None]] = checkpoint
+        self._on_yield: Callable[[], Coroutine[Any, Any, None]] = checkpoint
         self._on_call_stopped: Callable[[], Awaitable[None]] = checkpoint
 
     async def __aiter__(self) -> AsyncIterator[DispatchedToolCall]:
@@ -1082,8 +1082,8 @@ async def _run_session_tools(
     extra_headers: Headers | None = None,
     send_retry_window: Callable[[], float] = lambda: SEND_RETRY_WINDOW,
     is_replaced: Callable[[], bool] = lambda: False,
-    on_idle: Callable[[], Awaitable[None]] = checkpoint,
-    on_yield: Callable[[], Awaitable[None]] = checkpoint,
+    on_idle: Callable[[], Coroutine[Any, Any, None]] = checkpoint,
+    on_yield: Callable[[], Coroutine[Any, Any, None]] = checkpoint,
     on_call_stopped: Callable[[], Awaitable[None]] = checkpoint,
 ) -> AsyncIterator[AsyncIterator[DispatchedToolCall]]:
     """Internal: drive a `SessionToolRunner` as an async context manager.
