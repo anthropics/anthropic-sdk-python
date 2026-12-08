@@ -432,6 +432,8 @@ class Messages(SyncAPIResource):
 
           RequestBodyEncodingUnsupportedError:
 
+          RequestJSONValuesLimitExceededError:
+
           ThreadAlreadyContinuedError:
 
           ThreadContinueInFlightError:
@@ -813,6 +815,8 @@ class Messages(SyncAPIResource):
 
           RequestBodyEncodingUnsupportedError:
 
+          RequestJSONValuesLimitExceededError:
+
           ThreadAlreadyContinuedError:
 
           ThreadContinueInFlightError:
@@ -1193,6 +1197,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -1826,6 +1832,8 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          DocumentTextLimitExceededError:
+
           MediaProcessingFailedError:
 
           OrganizationOnHoldError:
@@ -1835,6 +1843,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ToolNameConflictError:
 
@@ -2275,6 +2285,8 @@ class AsyncMessages(AsyncAPIResource):
 
           RequestBodyEncodingUnsupportedError:
 
+          RequestJSONValuesLimitExceededError:
+
           ThreadAlreadyContinuedError:
 
           ThreadContinueInFlightError:
@@ -2656,6 +2668,8 @@ class AsyncMessages(AsyncAPIResource):
 
           RequestBodyEncodingUnsupportedError:
 
+          RequestJSONValuesLimitExceededError:
+
           ThreadAlreadyContinuedError:
 
           ThreadContinueInFlightError:
@@ -3036,6 +3050,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -3668,6 +3684,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          DocumentTextLimitExceededError:
+
           MediaProcessingFailedError:
 
           OrganizationOnHoldError:
@@ -3677,6 +3695,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ToolNameConflictError:
 

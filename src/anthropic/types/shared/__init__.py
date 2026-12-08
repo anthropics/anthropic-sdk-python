@@ -63,6 +63,9 @@ from .sandbox_egress_restricted_error_details import (
 from .claude_code_key_creator_not_member_error import (
     ClaudeCodeKeyCreatorNotMemberError as ClaudeCodeKeyCreatorNotMemberError,
 )
+from .request_json_values_limit_exceeded_error import (
+    RequestJSONValuesLimitExceededError as RequestJSONValuesLimitExceededError,
+)
 from .claude_code_version_too_old_error_details import (
     ClaudeCodeVersionTooOldErrorDetails as ClaudeCodeVersionTooOldErrorDetails,
 )
@@ -101,6 +104,9 @@ from .request_body_encoding_unsupported_error_details import (
 )
 from .claude_code_key_creator_not_member_error_details import (
     ClaudeCodeKeyCreatorNotMemberErrorDetails as ClaudeCodeKeyCreatorNotMemberErrorDetails,
+)
+from .request_json_values_limit_exceeded_error_details import (
+    RequestJSONValuesLimitExceededErrorDetails as RequestJSONValuesLimitExceededErrorDetails,
 )
 from .request_body_too_large_after_decoding_error_details import (
     RequestBodyTooLargeAfterDecodingErrorDetails as RequestBodyTooLargeAfterDecodingErrorDetails,

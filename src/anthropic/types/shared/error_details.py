@@ -52,6 +52,7 @@ from .enforced_spend_limit_reached_error_details import EnforcedSpendLimitReache
 from .parent_organization_required_error_details import ParentOrganizationRequiredErrorDetails
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
+from ..document_text_limit_exceeded_error_details import DocumentTextLimitExceededErrorDetails
 from .request_body_encoding_invalid_error_details import RequestBodyEncodingInvalidErrorDetails
 from ..api_key_requester_unconfirmed_error_details import APIKeyRequesterUnconfirmedErrorDetails
 from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerifiedErrorDetails
@@ -73,6 +74,7 @@ from ..organization.external_key_changed_error_details import ExternalKeyChanged
 from ..organization.key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails
 from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
+from .request_json_values_limit_exceeded_error_details import RequestJSONValuesLimitExceededErrorDetails
 from ..beta.organization.beta_scan_failed_error_details import BetaScanFailedErrorDetails
 from ..organization.compliance_api_in_use_error_details import ComplianceAPIInUseErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
@@ -254,6 +256,7 @@ ErrorDetails: TypeAlias = Annotated[
         OrganizationURLFetchDisabledErrorDetails,
         RequestBodyEncodingInvalidErrorDetails,
         RequestBodyEncodingUnsupportedErrorDetails,
+        RequestJSONValuesLimitExceededErrorDetails,
         ThreadAlreadyContinuedErrorDetails,
         ThreadContinueInFlightErrorDetails,
         ThreadFingerprintMismatchErrorDetails,
@@ -274,6 +277,7 @@ ErrorDetails: TypeAlias = Annotated[
         CMEKKeyUnreachableErrorDetails,
         StorageNotReadyErrorDetails,
         CompactionUnavailableErrorDetails,
+        DocumentTextLimitExceededErrorDetails,
         WorkspaceHumanReviewDisabledErrorDetails,
         StorageQuotaExceededErrorDetails,
         FileNotDownloadableErrorDetails,

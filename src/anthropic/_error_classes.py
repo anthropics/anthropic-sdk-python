@@ -69,6 +69,7 @@ from .types.shared.organization_on_hold_error import OrganizationOnHoldError
 from .types.thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError
 from .types.compaction_signature_invalid_error import CompactionSignatureInvalidError
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
+from .types.document_text_limit_exceeded_error import DocumentTextLimitExceededError
 from .types.api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError
 from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError
 from .types.shared.inference_geo_required_error import InferenceGeoRequiredError
@@ -128,6 +129,7 @@ from .types.beta.organization.beta_repository_renamed_error import BetaRepositor
 from .types.beta.organization.beta_unsupported_region_error import BetaUnsupportedRegionError
 from .types.organization.workspace_created_incomplete_error import WorkspaceCreatedIncompleteError
 from .types.shared.claude_code_key_creator_not_member_error import ClaudeCodeKeyCreatorNotMemberError
+from .types.shared.request_json_values_limit_exceeded_error import RequestJSONValuesLimitExceededError
 from .types.beta.organization.beta_invalid_storage_arn_error import BetaInvalidStorageARNError
 from .types.beta.organization.beta_too_many_connectors_error import BetaTooManyConnectorsError
 from .types.beta.organization.beta_cannot_sign_out_self_error import BetaCannotSignOutSelfError
@@ -272,6 +274,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "connector_request_denied"): BetaConnectorRequestDeniedError,
     (400, "connector_requires_setup"): BetaConnectorRequiresSetupError,
     (400, "connector_unavailable"): BetaConnectorUnavailableError,
+    (400, "document_text_limit_exceeded"): DocumentTextLimitExceededError,
     (400, "email_domain_not_allowed"): EmailDomainNotAllowedError,
     (400, "environment_archived"): BetaEnvironmentArchivedError,
     (400, "external_key_in_workspace_policy"): ExternalKeyInWorkspacePolicyError,
@@ -320,6 +323,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "request_body_encoding_invalid"): RequestBodyEncodingInvalidError,
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,
+    (400, "request_json_values_limit_exceeded"): RequestJSONValuesLimitExceededError,
     (400, "scan_failed"): BetaScanFailedError,
     (400, "settings_document_limit_exceeded"): BetaSettingsDocumentLimitExceededError,
     (400, "settings_history_limit_exceeded"): BetaSettingsHistoryLimitExceededError,

@@ -53,6 +53,7 @@ from .shared import (
     CMEKContextUnavailableErrorDetails as CMEKContextUnavailableErrorDetails,
     ClaudeCodeVersionTooOldErrorDetails as ClaudeCodeVersionTooOldErrorDetails,
     RequestBodyEncodingUnsupportedError as RequestBodyEncodingUnsupportedError,
+    RequestJSONValuesLimitExceededError as RequestJSONValuesLimitExceededError,
     SandboxEgressRestrictedErrorDetails as SandboxEgressRestrictedErrorDetails,
     ContractSpendLimitReachedErrorDetails as ContractSpendLimitReachedErrorDetails,
     EnforcedSpendLimitReachedErrorDetails as EnforcedSpendLimitReachedErrorDetails,
@@ -66,6 +67,7 @@ from .shared import (
     ClaudeCodeKeyCreatorNotMemberErrorDetails as ClaudeCodeKeyCreatorNotMemberErrorDetails,
     LinkedOrganizationBillingUnavailableError as LinkedOrganizationBillingUnavailableError,
     RequestBodyEncodingUnsupportedErrorDetails as RequestBodyEncodingUnsupportedErrorDetails,
+    RequestJSONValuesLimitExceededErrorDetails as RequestJSONValuesLimitExceededErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails as RequestBodyTooLargeAfterDecodingErrorDetails,
     LinkedOrganizationSpendLimitReachedErrorDetails as LinkedOrganizationSpendLimitReachedErrorDetails,
     LinkedOrganizationBillingUnavailableErrorDetails as LinkedOrganizationBillingUnavailableErrorDetails,
@@ -483,6 +485,7 @@ from .computer_screenshot_tool_use_block import ComputerScreenshotToolUseBlock a
 from .computer_triple_click_config_param import ComputerTripleClickConfigParam as ComputerTripleClickConfigParam
 from .concurrent_membership_change_error import ConcurrentMembershipChangeError as ConcurrentMembershipChangeError
 from .content_block_source_content_param import ContentBlockSourceContentParam as ContentBlockSourceContentParam
+from .document_text_limit_exceeded_error import DocumentTextLimitExceededError as DocumentTextLimitExceededError
 from .tool_search_tool_result_error_code import ToolSearchToolResultErrorCode as ToolSearchToolResultErrorCode
 from .user_profile_external_user_details import UserProfileExternalUserDetails as UserProfileExternalUserDetails
 from .web_search_tool_result_block_param import WebSearchToolResultBlockParam as WebSearchToolResultBlockParam
@@ -733,6 +736,9 @@ from .compaction_signature_invalid_error_details import (
 )
 from .concurrent_membership_change_error_details import (
     ConcurrentMembershipChangeErrorDetails as ConcurrentMembershipChangeErrorDetails,
+)
+from .document_text_limit_exceeded_error_details import (
+    DocumentTextLimitExceededErrorDetails as DocumentTextLimitExceededErrorDetails,
 )
 from .response_browser_form_input_tool_use_block import (
     ResponseBrowserFormInputToolUseBlock as ResponseBrowserFormInputToolUseBlock,
