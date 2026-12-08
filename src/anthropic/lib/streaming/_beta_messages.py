@@ -14,8 +14,10 @@ from anthropic.types.beta.beta_server_tool_use_block import BetaServerToolUseBlo
 
 from ..._types import NotGiven, not_given
 from ..._utils import consume_sync_iterator, consume_async_iterator
-from ..._models import build, construct_type, construct_type_unchecked
+from ..._compat import cached_property
+from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
+from ._messages import build
 from ._beta_types import (
     BetaCitationEvent,
     BetaThinkingEvent,
@@ -35,15 +37,18 @@ from ...types.beta.parsed_beta_message import ParsedBetaMessage, ParsedBetaConte
 
 
 class BetaMessageStream(Generic[ResponseFormatT]):
-    text_stream: Iterator[str]
-    """Iterator over just the text deltas in the stream.
+    @cached_property
+    def text_stream(self) -> Iterator[str]:
+        """Iterator over just the text deltas in the stream.
 
-    ```py
-    for text in stream.text_stream:
-        print(text, end="", flush=True)
-    print()
-    ```
-    """
+        ```py
+        for text in stream.text_stream:
+            print(text, end="", flush=True)
+        print()
+        ```
+        """
+        # made on first use, as a generator that is never started would keep the stream in a reference cycle
+        return self.__stream_text__()
 
     def __init__(
         self,
@@ -51,7 +56,6 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
-        self.text_stream = self.__stream_text__()
         self._iterator = self.__stream__()
         self._message_complete = False
         self._completed_blocks = 0
@@ -207,15 +211,18 @@ class BetaMessageStreamManager(Generic[ResponseFormatT]):
 
 
 class BetaAsyncMessageStream(Generic[ResponseFormatT]):
-    text_stream: AsyncIterator[str]
-    """Async iterator over just the text deltas in the stream.
+    @cached_property
+    def text_stream(self) -> AsyncIterator[str]:
+        """Async iterator over just the text deltas in the stream.
 
-    ```py
-    async for text in stream.text_stream:
-        print(text, end="", flush=True)
-    print()
-    ```
-    """
+        ```py
+        async for text in stream.text_stream:
+            print(text, end="", flush=True)
+        print()
+        ```
+        """
+        # made on first use, as a generator that is never started would keep the stream in a reference cycle
+        return self.__stream_text__()
 
     def __init__(
         self,
@@ -223,7 +230,6 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
-        self.text_stream = self.__stream_text__()
         self._iterator = self.__stream__()
         self._message_complete = False
         self._completed_blocks = 0
@@ -428,7 +434,8 @@ def build_events(
                         BetaCitationEvent,
                         type="citation",
                         citation=event.delta.citation,
-                        snapshot=content_block.citations or [],
+                        # a copy, so citations accumulated later don't show up in this event's snapshot
+                        snapshot=list(content_block.citations or []),
                     )
                 )
         elif event.delta.type == "thinking_delta":
@@ -469,7 +476,7 @@ def build_events(
         content_block = message_snapshot.content[event.index]
 
         event_to_fire = build(
-            ParsedBetaContentBlockStopEvent,
+            ParsedBetaContentBlockStopEvent[ResponseFormatT],
             type="content_block_stop",
             index=event.index,
             content_block=content_block,
@@ -513,7 +520,7 @@ def accumulate_event(
     if current_snapshot is None:
         if event.type == "message_start":
             return cast(
-                ParsedBetaMessage[ResponseFormatT], ParsedBetaMessage.construct(**cast(Any, event.message.to_dict()))
+                "ParsedBetaMessage[ResponseFormatT]", ParsedBetaMessage.construct(**cast(Any, event.message.to_dict()))
             )
 
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')

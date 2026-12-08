@@ -12,6 +12,7 @@ from .data_residency import DataResidency as DataResidency
 from .workspace_role import WorkspaceRole as WorkspaceRole
 from .analytics_order import AnalyticsOrder as AnalyticsOrder
 from .service_account import ServiceAccount as ServiceAccount
+from .rbac_role_source import RBACRoleSource as RBACRoleSource
 from .user_list_params import UserListParams as UserListParams
 from .workspace_member import WorkspaceMember as WorkspaceMember
 from .organization_user import OrganizationUser as OrganizationUser
@@ -45,6 +46,7 @@ from .api_key_workspace_scope import APIKeyWorkspaceScope as APIKeyWorkspaceScop
 from .aws_external_key_config import AWSExternalKeyConfig as AWSExternalKeyConfig
 from .gcp_external_key_config import GCPExternalKeyConfig as GCPExternalKeyConfig
 from .organization_rate_limit import OrganizationRateLimit as OrganizationRateLimit
+from .rbac_role_source_custom import RBACRoleSourceCustom as RBACRoleSourceCustom
 from .workspace_create_params import WorkspaceCreateParams as WorkspaceCreateParams
 from .workspace_update_params import WorkspaceUpdateParams as WorkspaceUpdateParams
 from .analytics_cowork_metrics import AnalyticsCoworkMetrics as AnalyticsCoworkMetrics
@@ -61,6 +63,7 @@ from .analytics_science_metrics import AnalyticsScienceMetrics as AnalyticsScien
 from .azure_external_key_config import AzureExternalKeyConfig as AzureExternalKeyConfig
 from .compliance_settings_state import ComplianceSettingsState as ComplianceSettingsState
 from .no_billing_workspace_role import NoBillingWorkspaceRole as NoBillingWorkspaceRole
+from .rbac_role_source_built_in import RBACRoleSourceBuiltIn as RBACRoleSourceBuiltIn
 from .analytics_project_activity import AnalyticsProjectActivity as AnalyticsProjectActivity
 from .analytics_project_group_by import AnalyticsProjectGroupBy as AnalyticsProjectGroupBy
 from .api_key_organization_scope import APIKeyOrganizationScope as APIKeyOrganizationScope
@@ -68,6 +71,7 @@ from .external_key_changed_error import ExternalKeyChangedError as ExternalKeyCh
 from .external_key_create_params import ExternalKeyCreateParams as ExternalKeyCreateParams
 from .external_key_update_params import ExternalKeyUpdateParams as ExternalKeyUpdateParams
 from .key_profile_mismatch_error import KeyProfileMismatchError as KeyProfileMismatchError
+from .user_profile_cleared_error import UserProfileClearedError as UserProfileClearedError
 from .analytics_artifact_activity import AnalyticsArtifactActivity as AnalyticsArtifactActivity
 from .analytics_artifact_group_by import AnalyticsArtifactGroupBy as AnalyticsArtifactGroupBy
 from .analytics_core_code_metrics import AnalyticsCoreCodeMetrics as AnalyticsCoreCodeMetrics
@@ -76,6 +80,7 @@ from .service_account_list_params import ServiceAccountListParams as ServiceAcco
 from .spend_limit_seat_tier_scope import SpendLimitSeatTierScope as SpendLimitSeatTierScope
 from .spend_limit_workspace_scope import SpendLimitWorkspaceScope as SpendLimitWorkspaceScope
 from .already_member_error_details import AlreadyMemberErrorDetails as AlreadyMemberErrorDetails
+from .analytics_claude_tag_metrics import AnalyticsClaudeTagMetrics as AnalyticsClaudeTagMetrics
 from .analytics_connector_activity import AnalyticsConnectorActivity as AnalyticsConnectorActivity
 from .analytics_connector_group_by import AnalyticsConnectorGroupBy as AnalyticsConnectorGroupBy
 from .analytics_skill_chat_metrics import AnalyticsSkillChatMetrics as AnalyticsSkillChatMetrics
@@ -95,6 +100,7 @@ from .analytics_skill_office_metrics import AnalyticsSkillOfficeMetrics as Analy
 from .email_domain_not_allowed_error import EmailDomainNotAllowedError as EmailDomainNotAllowedError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
 from .spend_limit_organization_scope import SpendLimitOrganizationScope as SpendLimitOrganizationScope
+from .storage_profile_mismatch_error import StorageProfileMismatchError as StorageProfileMismatchError
 from .analytics_plugin_cowork_metrics import AnalyticsPluginCoworkMetrics as AnalyticsPluginCoworkMetrics
 from .azure_external_key_config_param import AzureExternalKeyConfigParam as AzureExternalKeyConfigParam
 from .cannot_remove_last_member_error import CannotRemoveLastMemberError as CannotRemoveLastMemberError
@@ -117,6 +123,8 @@ from .data_residency_update_config_param import DataResidencyUpdateConfigParam a
 from .external_key_changed_error_details import ExternalKeyChangedErrorDetails as ExternalKeyChangedErrorDetails
 from .external_key_unattached_attachment import ExternalKeyUnattachedAttachment as ExternalKeyUnattachedAttachment
 from .key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails as KeyProfileMismatchErrorDetails
+from .user_profile_cleared_error_details import UserProfileClearedErrorDetails as UserProfileClearedErrorDetails
+from .workspace_created_incomplete_error import WorkspaceCreatedIncompleteError as WorkspaceCreatedIncompleteError
 from .analytics_skill_claude_code_metrics import AnalyticsSkillClaudeCodeMetrics as AnalyticsSkillClaudeCodeMetrics
 from .invite_already_exists_error_details import InviteAlreadyExistsErrorDetails as InviteAlreadyExistsErrorDetails
 from .organization_rate_limit_batch_group import OrganizationRateLimitBatchGroup as OrganizationRateLimitBatchGroup
@@ -132,6 +140,9 @@ from .analytics_chat_cowork_unified_metrics import (
 from .analytics_single_day_activity_summary import (
     AnalyticsSingleDayActivitySummary as AnalyticsSingleDayActivitySummary,
 )
+from .storage_attached_during_archive_error import (
+    StorageAttachedDuringArchiveError as StorageAttachedDuringArchiveError,
+)
 from .workspace_member_limit_exceeded_error import (
     WorkspaceMemberLimitExceededError as WorkspaceMemberLimitExceededError,
 )
@@ -146,6 +157,9 @@ from .external_key_in_workspace_policy_error import (
 )
 from .spend_limit_organization_service_scope import (
     SpendLimitOrganizationServiceScope as SpendLimitOrganizationServiceScope,
+)
+from .storage_profile_mismatch_error_details import (
+    StorageProfileMismatchErrorDetails as StorageProfileMismatchErrorDetails,
 )
 from .workspace_api_key_limit_exceeded_error import (
     WorkspaceAPIKeyLimitExceededError as WorkspaceAPIKeyLimitExceededError,
@@ -186,6 +200,9 @@ from .analytics_chat_cowork_unified_chat_metrics import (
 from .analytics_connector_office_product_metrics import (
     AnalyticsConnectorOfficeProductMetrics as AnalyticsConnectorOfficeProductMetrics,
 )
+from .workspace_created_incomplete_error_details import (
+    WorkspaceCreatedIncompleteErrorDetails as WorkspaceCreatedIncompleteErrorDetails,
+)
 from .analytics_skill_chat_cowork_unified_metrics import (
     AnalyticsSkillChatCoworkUnifiedMetrics as AnalyticsSkillChatCoworkUnifiedMetrics,
 )
@@ -197,6 +214,9 @@ from .external_key_validation_failed_error_details import (
 )
 from .rbac_group_grants_owner_access_error_details import (
     RBACGroupGrantsOwnerAccessErrorDetails as RBACGroupGrantsOwnerAccessErrorDetails,
+)
+from .storage_attached_during_archive_error_details import (
+    StorageAttachedDuringArchiveErrorDetails as StorageAttachedDuringArchiveErrorDetails,
 )
 from .workspace_member_limit_exceeded_error_details import (
     WorkspaceMemberLimitExceededErrorDetails as WorkspaceMemberLimitExceededErrorDetails,

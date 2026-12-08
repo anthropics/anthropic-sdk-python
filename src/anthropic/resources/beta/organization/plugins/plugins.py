@@ -124,13 +124,13 @@ class Plugins(SyncAPIResource):
         409 with `error_code` `plugin_name_taken` and, when a Plugin holds it, that
         Plugin's ID in `details.plugin_id`. A Plugin going into the organization's
         library marketplace is also refused with a 409 when one of its skills has the
-        name of an organization skill (a skill an administrator uploaded for the whole
-        organization in claude.ai): `error_code` `skill_name_taken`, with that name in
-        `details.skill_name`; rename the skill, or remove the organization skill in
-        claude.ai. A 503 with `error_code` `registration_pending` means the Plugin and
-        its version were stored (their IDs are in `details`) but are not yet usable in
-        claude.ai: do not retry the create (the retry would return `plugin_name_taken`);
-        create a version on the stored Plugin instead, which completes it.
+        name of an organization skill that this API does not list: `error_code`
+        `skill_name_taken`, with that name in `details.skill_name`; rename the skill, or
+        remove the organization skill in claude.ai. A 503 with `error_code`
+        `registration_pending` means the Plugin and its version were stored (their IDs
+        are in `details`) but are not yet usable in claude.ai: do not retry the create
+        (the retry would return `plugin_name_taken`); create a version on the stored
+        Plugin instead, which completes it.
 
         For a worked example, see
         [Create a plugin](/docs/en/manage-claude/plugins-api#create-a-plugin) in the
@@ -179,6 +179,8 @@ class Plugins(SyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           BetaUnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
 
           BetaPluginNameTakenError:
 
@@ -263,7 +265,8 @@ class Plugins(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -321,8 +324,12 @@ class Plugins(SyncAPIResource):
         """
         Change which stored version of an organization-owned Plugin is served to
         members, for example to roll back to an earlier one. This pins the served
-        version: later uploads are stored but no longer change what is served, and
-        pinning cannot currently be undone, here or in claude.ai.
+        version: later uploads through this API are stored but no longer change what is
+        served, and pinning cannot currently be undone, here or in claude.ai.
+
+        A version from claude.ai might still change what is served: see
+        [Versions and the served version](/docs/en/manage-claude/plugins-api#versions-and-the-served-version)
+        in the Plugins API guide.
 
         Pass the version as `served_version_id`: an earlier one to roll back, a later
         one to start serving a version that was stored without being served, or the one
@@ -337,10 +344,9 @@ class Plugins(SyncAPIResource):
         accepted. If the scan outcome cannot be read at that moment, the request fails
         with a retryable 503 instead. When the Plugin is in the organization's library
         marketplace, a version other than the one served is also refused with a 409 when
-        one of its skills has a name that an organization skill (one an administrator
-        uploaded for the whole organization in claude.ai) has since taken: `error_code`
-        `skill_name_taken`, with that name in `details.skill_name`. A member-owned
-        Plugin cannot be updated here (403).
+        an organization skill that this API does not list has since taken the name of
+        one of its skills: `error_code` `skill_name_taken`, with that name in
+        `details.skill_name`. A member-owned Plugin cannot be updated here (403).
 
         This endpoint does not write installation settings; they are written at
         `/v1/organizations/plugins/{plugin_id}/installation_settings/{target}`.
@@ -377,6 +383,8 @@ class Plugins(SyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           BetaScanFailedError:
+
+          SandboxEgressRestrictedError:
 
           BetaScanPendingError:
 
@@ -439,8 +447,8 @@ class Plugins(SyncAPIResource):
 
         Plugins in members' personal marketplaces are listed with the same detail as the
         organization's own, and their files can be downloaded through the version
-        archive endpoint, which records each such download on the Compliance API
-        activity feed.
+        archive endpoint. Those downloads can be recorded on the Compliance API activity
+        feed; the version archive endpoint says when.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
@@ -474,7 +482,8 @@ class Plugins(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           owner_type: `organization` for Plugins in the organization's plugin marketplaces, `user` for
               Plugins in members' personal plugin marketplaces.
@@ -548,7 +557,9 @@ class Plugins(SyncAPIResource):
         """
         Permanently delete a Plugin and every version it holds, exactly as when an
         administrator deletes it in claude.ai. The Plugin may belong to the organization
-        or to a member, including a member who has since left the organization.
+        or to a member, including a member who has since left the organization. Do not
+        delete a Plugin only because your pipeline did not create it: a member or an
+        administrator might have added it in claude.ai.
 
         An organization-owned Plugin's installation settings go with it; a member-owned
         Plugin's shares are withdrawn and its owner no longer has it.
@@ -584,6 +595,8 @@ class Plugins(SyncAPIResource):
 
         Raises:
           CMEKKeyDisabledError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
@@ -677,13 +690,13 @@ class AsyncPlugins(AsyncAPIResource):
         409 with `error_code` `plugin_name_taken` and, when a Plugin holds it, that
         Plugin's ID in `details.plugin_id`. A Plugin going into the organization's
         library marketplace is also refused with a 409 when one of its skills has the
-        name of an organization skill (a skill an administrator uploaded for the whole
-        organization in claude.ai): `error_code` `skill_name_taken`, with that name in
-        `details.skill_name`; rename the skill, or remove the organization skill in
-        claude.ai. A 503 with `error_code` `registration_pending` means the Plugin and
-        its version were stored (their IDs are in `details`) but are not yet usable in
-        claude.ai: do not retry the create (the retry would return `plugin_name_taken`);
-        create a version on the stored Plugin instead, which completes it.
+        name of an organization skill that this API does not list: `error_code`
+        `skill_name_taken`, with that name in `details.skill_name`; rename the skill, or
+        remove the organization skill in claude.ai. A 503 with `error_code`
+        `registration_pending` means the Plugin and its version were stored (their IDs
+        are in `details`) but are not yet usable in claude.ai: do not retry the create
+        (the retry would return `plugin_name_taken`); create a version on the stored
+        Plugin instead, which completes it.
 
         For a worked example, see
         [Create a plugin](/docs/en/manage-claude/plugins-api#create-a-plugin) in the
@@ -732,6 +745,8 @@ class AsyncPlugins(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           BetaUnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
 
           BetaPluginNameTakenError:
 
@@ -816,7 +831,8 @@ class AsyncPlugins(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
               header.
@@ -874,8 +890,12 @@ class AsyncPlugins(AsyncAPIResource):
         """
         Change which stored version of an organization-owned Plugin is served to
         members, for example to roll back to an earlier one. This pins the served
-        version: later uploads are stored but no longer change what is served, and
-        pinning cannot currently be undone, here or in claude.ai.
+        version: later uploads through this API are stored but no longer change what is
+        served, and pinning cannot currently be undone, here or in claude.ai.
+
+        A version from claude.ai might still change what is served: see
+        [Versions and the served version](/docs/en/manage-claude/plugins-api#versions-and-the-served-version)
+        in the Plugins API guide.
 
         Pass the version as `served_version_id`: an earlier one to roll back, a later
         one to start serving a version that was stored without being served, or the one
@@ -890,10 +910,9 @@ class AsyncPlugins(AsyncAPIResource):
         accepted. If the scan outcome cannot be read at that moment, the request fails
         with a retryable 503 instead. When the Plugin is in the organization's library
         marketplace, a version other than the one served is also refused with a 409 when
-        one of its skills has a name that an organization skill (one an administrator
-        uploaded for the whole organization in claude.ai) has since taken: `error_code`
-        `skill_name_taken`, with that name in `details.skill_name`. A member-owned
-        Plugin cannot be updated here (403).
+        an organization skill that this API does not list has since taken the name of
+        one of its skills: `error_code` `skill_name_taken`, with that name in
+        `details.skill_name`. A member-owned Plugin cannot be updated here (403).
 
         This endpoint does not write installation settings; they are written at
         `/v1/organizations/plugins/{plugin_id}/installation_settings/{target}`.
@@ -930,6 +949,8 @@ class AsyncPlugins(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           BetaScanFailedError:
+
+          SandboxEgressRestrictedError:
 
           BetaScanPendingError:
 
@@ -992,8 +1013,8 @@ class AsyncPlugins(AsyncAPIResource):
 
         Plugins in members' personal marketplaces are listed with the same detail as the
         organization's own, and their files can be downloaded through the version
-        archive endpoint, which records each such download on the Compliance API
-        activity feed.
+        archive endpoint. Those downloads can be recorded on the Compliance API activity
+        feed; the version archive endpoint says when.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
@@ -1027,7 +1048,8 @@ class AsyncPlugins(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           owner_type: `organization` for Plugins in the organization's plugin marketplaces, `user` for
               Plugins in members' personal plugin marketplaces.
@@ -1101,7 +1123,9 @@ class AsyncPlugins(AsyncAPIResource):
         """
         Permanently delete a Plugin and every version it holds, exactly as when an
         administrator deletes it in claude.ai. The Plugin may belong to the organization
-        or to a member, including a member who has since left the organization.
+        or to a member, including a member who has since left the organization. Do not
+        delete a Plugin only because your pipeline did not create it: a member or an
+        administrator might have added it in claude.ai.
 
         An organization-owned Plugin's installation settings go with it; a member-owned
         Plugin's shares are withdrawn and its owner no longer has it.
@@ -1137,6 +1161,8 @@ class AsyncPlugins(AsyncAPIResource):
 
         Raises:
           CMEKKeyDisabledError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")

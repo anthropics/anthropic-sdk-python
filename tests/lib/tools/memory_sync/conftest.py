@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
+from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Callable, Iterator, AsyncIterator
 
@@ -28,6 +30,21 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     c = Clock()
     monkeypatch.setattr(memories_mod, "monotonic", c)
     return c
+
+
+@pytest.fixture()
+def lenient_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let files under `tmp_path`, whose names are lowercase, be found in any letter case, with a U+200C, and
+    with a dot at the end."""
+    lstat = os.lstat
+
+    def lenient(path: Any, **options: Any) -> os.stat_result:
+        if isinstance(path, (str, Path)) and str(path).startswith(str(tmp_path)):
+            rest = str(path)[len(str(tmp_path)) :]
+            path = str(tmp_path) + rest.lower().replace("\u200c", "").rstrip(".")
+        return lstat(path, **options)
+
+    monkeypatch.setattr(os, "lstat", lenient)
 
 
 async def run_sync(stores: SessionMemoryStores) -> None:

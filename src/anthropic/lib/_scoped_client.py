@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Dict, TypeVar, cast
 
-from .._types import OpenTelemetryClientOption
-from ._stainless_helpers import STAINLESS_HELPER_HEADER, StainlessHelperHeaderValue
+from .._types import Headers, OpenTelemetryClientOption
+from .._base_client import merge_headers
+from ._stainless_helpers import StainlessHelperHeaderValue, helper_header
 
 if TYPE_CHECKING:
     from .._client import Anthropic, AsyncAnthropic
@@ -28,7 +29,9 @@ __all__ = ["_copy_client_with_bearer_auth", "copy_scoped_client"]
 ClientT = TypeVar("ClientT", "Anthropic", "AsyncAnthropic")
 
 
-def _copy_client_with_bearer_auth(client: ClientT, *, auth_token: str, helper: StainlessHelperHeaderValue) -> ClientT:
+def _copy_client_with_bearer_auth(
+    client: ClientT, *, auth_token: str, helper: StainlessHelperHeaderValue, headers: Headers | None = None
+) -> ClientT:
     """Return a copy of `client` authenticated with `auth_token` as Bearer.
 
     The returned sub-client inherits the parent's full configuration via
@@ -45,7 +48,7 @@ def _copy_client_with_bearer_auth(client: ClientT, *, auth_token: str, helper: S
       such as a profile's `anthropic-workspace-id` — kept. `copy()` drops
       both with the credential that brought them, but the bearer is for the
       deployment and workspace the parent talks to.
-    - `default_headers` merges in `x-stainless-helper: <helper>` so every
+    - `default_headers` merges in `headers`, and `x-stainless-helper: <helper>` so every
       request the sub-client issues is tagged for SDK telemetry without
       per-call plumbing.
     - Any inherited `Authorization` / `X-Api-Key` entries in the parent's
@@ -60,7 +63,7 @@ def _copy_client_with_bearer_auth(client: ClientT, *, auth_token: str, helper: S
     scoped = client.copy(
         auth_token=auth_token,
         base_url=client.base_url,
-        default_headers={STAINLESS_HELPER_HEADER: helper},
+        default_headers=merge_headers(headers or {}, helper_header(helper)),
     )
     scoped._credential_headers = client._credential_headers
     keep_only_bearer_auth(scoped)

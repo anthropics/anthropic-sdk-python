@@ -400,6 +400,40 @@ class TestCopy:
         copied = client.copy(aws_region="us-west-2")
         assert copied.aws_region == "us-west-2"
 
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+    async def test_copy_with_new_region_sends_to_that_region(self, sync: bool, respx_mock: MockRouter) -> None:
+        respx_mock.post(path="/anthropic/v1/messages").mock(side_effect=respond_with_message)
+
+        if sync:
+            client = AnthropicBedrockMantle(aws_region="us-east-1", aws_access_key="key", aws_secret_key="secret")
+            client.copy(aws_region="us-west-2").messages.create(max_tokens=16, messages=[], model=MODEL)
+        else:
+            aclient = AsyncAnthropicBedrockMantle(aws_region="us-east-1", aws_access_key="key", aws_secret_key="secret")
+            await aclient.copy(aws_region="us-west-2").messages.create(max_tokens=16, messages=[], model=MODEL)
+
+        [request] = sent_requests(respx_mock)
+        assert request.url.host == "bedrock-mantle.us-west-2.api.aws"
+        assert "/us-west-2/bedrock-mantle/aws4_request" in request.headers["Authorization"]
+
+    @pytest.mark.parametrize("client_class", [AnthropicBedrockMantle, AsyncAnthropicBedrockMantle])
+    def test_copy_with_new_region_keeps_supplied_base_url(
+        self,
+        client_class: type[AnthropicBedrockMantle] | type[AsyncAnthropicBedrockMantle],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        client = client_class(api_key="test-key", aws_region="us-east-1", base_url="https://example.com")
+        assert client.copy(aws_region="us-west-2").base_url == "https://example.com"
+
+        client = client_class(api_key="test-key", aws_region="us-east-1")
+        client.base_url = "https://example.com"
+        assert client.copy(aws_region="us-west-2").base_url == "https://example.com"
+
+        monkeypatch.setenv("ANTHROPIC_BEDROCK_MANTLE_BASE_URL", "https://example.com")
+        client = client_class(api_key="test-key", aws_region="us-east-1")
+        monkeypatch.delenv("ANTHROPIC_BEDROCK_MANTLE_BASE_URL")
+        assert client.copy(aws_region="us-west-2").base_url == "https://example.com"
+
     def test_copy_x_stainless_helper_header_appends(self) -> None:
         # `x-stainless-helper` accumulates across copies instead of being clobbered
         client = AnthropicBedrockMantle(

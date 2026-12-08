@@ -24,7 +24,7 @@ class TestTargets:
         target = client.beta.organization.claude_tag.bundles.targets.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -36,10 +36,10 @@ class TestTargets:
         target = client.beta.organization.claude_tag.bundles.targets.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagBundleTarget, target, path=["response"])
@@ -49,7 +49,7 @@ class TestTargets:
         response = client.beta.organization.claude_tag.bundles.targets.with_raw_response.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -65,7 +65,7 @@ class TestTargets:
         with client.beta.organization.claude_tag.bundles.targets.with_streaming_response.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -84,7 +84,7 @@ class TestTargets:
             client.beta.organization.claude_tag.bundles.targets.with_raw_response.create(
                 bundle_id="",
                 target={
-                    "slack_channel_id": "xxxxxxxx",
+                    "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                     "type": "slack_channel",
                 },
             )
@@ -103,7 +103,7 @@ class TestTargets:
         target = client.beta.organization.claude_tag.bundles.targets.retrieve(
             target_id="btgt_01SvpyRQK3nN6eH9uhRA7n1qHq8TzW5mKc2YbX7vNd4RfJ",
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagBundleTarget, target, path=["response"])
@@ -164,7 +164,7 @@ class TestTargets:
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaClaudeTagBundleTarget], target, path=["response"])
@@ -216,7 +216,7 @@ class TestTargets:
         target = client.beta.organization.claude_tag.bundles.targets.delete(
             target_id="btgt_01SvpyRQK3nN6eH9uhRA7n1qHq8TzW5mKc2YbX7vNd4RfJ",
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagDeletedBundleTarget, target, path=["response"])
@@ -274,7 +274,7 @@ class TestAsyncTargets:
         target = await async_client.beta.organization.claude_tag.bundles.targets.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -286,10 +286,10 @@ class TestAsyncTargets:
         target = await async_client.beta.organization.claude_tag.bundles.targets.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagBundleTarget, target, path=["response"])
@@ -299,7 +299,7 @@ class TestAsyncTargets:
         response = await async_client.beta.organization.claude_tag.bundles.targets.with_raw_response.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -315,7 +315,7 @@ class TestAsyncTargets:
         async with async_client.beta.organization.claude_tag.bundles.targets.with_streaming_response.create(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             target={
-                "slack_channel_id": "xxxxxxxx",
+                "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                 "type": "slack_channel",
             },
             extra_query={"beta": "true"},
@@ -334,7 +334,7 @@ class TestAsyncTargets:
             await async_client.beta.organization.claude_tag.bundles.targets.with_raw_response.create(
                 bundle_id="",
                 target={
-                    "slack_channel_id": "xxxxxxxx",
+                    "slack_channel_id": "slch_01SvpyRQK3nN6eH9uhRA7n1q",
                     "type": "slack_channel",
                 },
             )
@@ -353,7 +353,7 @@ class TestAsyncTargets:
         target = await async_client.beta.organization.claude_tag.bundles.targets.retrieve(
             target_id="btgt_01SvpyRQK3nN6eH9uhRA7n1qHq8TzW5mKc2YbX7vNd4RfJ",
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagBundleTarget, target, path=["response"])
@@ -414,7 +414,7 @@ class TestAsyncTargets:
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaClaudeTagBundleTarget], target, path=["response"])
@@ -466,7 +466,7 @@ class TestAsyncTargets:
         target = await async_client.beta.organization.claude_tag.bundles.targets.delete(
             target_id="btgt_01SvpyRQK3nN6eH9uhRA7n1qHq8TzW5mKc2YbX7vNd4RfJ",
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaClaudeTagDeletedBundleTarget, target, path=["response"])

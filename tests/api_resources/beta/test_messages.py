@@ -44,6 +44,10 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -151,8 +155,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -170,7 +180,7 @@ class TestMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
@@ -245,6 +255,10 @@ class TestMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -351,8 +365,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -370,7 +390,7 @@ class TestMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
@@ -442,6 +462,10 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -530,8 +554,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -625,6 +655,10 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -732,8 +766,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -751,7 +791,7 @@ class TestAsyncMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
@@ -826,6 +866,10 @@ class TestAsyncMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -932,8 +976,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -951,7 +1001,7 @@ class TestAsyncMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
@@ -1023,6 +1073,10 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -1111,8 +1165,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },

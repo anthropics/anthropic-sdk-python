@@ -10,7 +10,6 @@ from ..._qs import Querystring
 from .._env import with_environment_headers
 from ..._types import Omit, Headers, Timeout, NotGiven, OpenTelemetryClientOption, omit, not_given
 from ..._utils import is_dict, asyncify, get_async_library
-from ..._client import _keep_client_header_params
 from ..._compat import cached_property
 from ..._version import __version__
 from ..aws._auth import get_auth_headers
@@ -70,9 +69,20 @@ class AsyncMantleBeta(AsyncAPIResource):
 
 
 class BaseMantleClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
+    _base_url_overridden: bool
     # Mantle is an Amazon Bedrock endpoint.
     _gen_ai_provider_name = "aws.bedrock"
     _otel_platform = "bedrock"
+
+    @property
+    @override
+    def base_url(self) -> httpx2.URL:
+        return self._base_url
+
+    @base_url.setter
+    def base_url(self, url: httpx2.URL | str) -> None:
+        self._base_url_overridden = True
+        self._base_url = self._enforce_trailing_slash(url if isinstance(url, httpx2.URL) else httpx2.URL(url))
 
     def _move_user_profile_id_to_body(self, options: FinalRequestOptions) -> FinalRequestOptions:
         """Mantle reads the user profile ID from the body of these requests, and from the header on other routes."""
@@ -210,6 +220,9 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         self.aws_profile = aws_profile
         self.skip_auth = skip_auth
         self._use_sigv4 = use_sigv4
+        self._base_url_overridden = (
+            base_url is not None or os.environ.get("ANTHROPIC_BEDROCK_MANTLE_BASE_URL") is not None
+        )
 
         self._default_stream_cls = Stream
 
@@ -247,7 +260,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return self._move_user_profile_id_to_body(_keep_client_header_params(options))
+        return self._move_user_profile_id_to_body(options)
 
     @override
     def _prepare_request(self, request: httpx2.Request) -> None:
@@ -304,7 +317,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             aws_region=aws_region or self.aws_region,
             aws_profile=aws_profile or self.aws_profile,
             skip_auth=skip_auth if skip_auth is not None else self.skip_auth,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -400,6 +413,9 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         self.aws_profile = aws_profile
         self.skip_auth = skip_auth
         self._use_sigv4 = use_sigv4
+        self._base_url_overridden = (
+            base_url is not None or os.environ.get("ANTHROPIC_BEDROCK_MANTLE_BASE_URL") is not None
+        )
 
         self._default_stream_cls = AsyncStream
 
@@ -437,7 +453,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return self._move_user_profile_id_to_body(_keep_client_header_params(options))
+        return self._move_user_profile_id_to_body(options)
 
     @override
     async def _prepare_request(self, request: httpx2.Request) -> None:
@@ -494,7 +510,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             aws_region=aws_region or self.aws_region,
             aws_profile=aws_profile or self.aws_profile,
             skip_auth=skip_auth if skip_auth is not None else self.skip_auth,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,

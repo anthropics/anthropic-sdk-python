@@ -14,37 +14,59 @@ from .shared import (
     RateLimitError as RateLimitError,
     OverloadedError as OverloadedError,
     PermissionError as PermissionError,
+    BillingErrorObject as BillingErrorObject,
     AuthenticationError as AuthenticationError,
     GatewayTimeoutError as GatewayTimeoutError,
     InvalidRequestError as InvalidRequestError,
+    NotFoundErrorObject as NotFoundErrorObject,
     CMEKKeyDisabledError as CMEKKeyDisabledError,
+    RateLimitErrorObject as RateLimitErrorObject,
+    StorageNotReadyError as StorageNotReadyError,
+    OverloadedErrorObject as OverloadedErrorObject,
+    PermissionErrorObject as PermissionErrorObject,
     RampLimitExceededError as RampLimitExceededError,
     CMEKKeyUnreachableError as CMEKKeyUnreachableError,
     OrganizationOnHoldError as OrganizationOnHoldError,
+    AuthenticationErrorObject as AuthenticationErrorObject,
+    GatewayTimeoutErrorObject as GatewayTimeoutErrorObject,
+    InvalidRequestErrorObject as InvalidRequestErrorObject,
     CMEKKeyNetworkBlockedError as CMEKKeyNetworkBlockedError,
     CMEKContextUnavailableError as CMEKContextUnavailableError,
     CMEKKeyDisabledErrorDetails as CMEKKeyDisabledErrorDetails,
+    StorageNotReadyErrorDetails as StorageNotReadyErrorDetails,
     ClaudeCodeVersionTooOldError as ClaudeCodeVersionTooOldError,
     SandboxEgressRestrictedError as SandboxEgressRestrictedError,
     RampLimitExceededErrorDetails as RampLimitExceededErrorDetails,
     CMEKKeyUnreachableErrorDetails as CMEKKeyUnreachableErrorDetails,
+    ContractSpendLimitReachedError as ContractSpendLimitReachedError,
     EnforcedSpendLimitReachedError as EnforcedSpendLimitReachedError,
     OrganizationOnHoldErrorDetails as OrganizationOnHoldErrorDetails,
+    ParentOrganizationRequiredError as ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError as RequestBodyEncodingInvalidError,
     CMEKKeyNetworkBlockedErrorDetails as CMEKKeyNetworkBlockedErrorDetails,
     OrganizationTypeNotSupportedError as OrganizationTypeNotSupportedError,
+    OrganizationURLFetchDisabledError as OrganizationURLFetchDisabledError,
+    WorkspaceHumanReviewDisabledError as WorkspaceHumanReviewDisabledError,
     ClaudeCodeKeyCreatorNotMemberError as ClaudeCodeKeyCreatorNotMemberError,
     CMEKContextUnavailableErrorDetails as CMEKContextUnavailableErrorDetails,
     ClaudeCodeVersionTooOldErrorDetails as ClaudeCodeVersionTooOldErrorDetails,
     RequestBodyEncodingUnsupportedError as RequestBodyEncodingUnsupportedError,
     SandboxEgressRestrictedErrorDetails as SandboxEgressRestrictedErrorDetails,
+    ContractSpendLimitReachedErrorDetails as ContractSpendLimitReachedErrorDetails,
     EnforcedSpendLimitReachedErrorDetails as EnforcedSpendLimitReachedErrorDetails,
     RequestBodyTooLargeAfterDecodingError as RequestBodyTooLargeAfterDecodingError,
+    ParentOrganizationRequiredErrorDetails as ParentOrganizationRequiredErrorDetails,
     RequestBodyEncodingInvalidErrorDetails as RequestBodyEncodingInvalidErrorDetails,
+    LinkedOrganizationSpendLimitReachedError as LinkedOrganizationSpendLimitReachedError,
     OrganizationTypeNotSupportedErrorDetails as OrganizationTypeNotSupportedErrorDetails,
+    OrganizationURLFetchDisabledErrorDetails as OrganizationURLFetchDisabledErrorDetails,
+    WorkspaceHumanReviewDisabledErrorDetails as WorkspaceHumanReviewDisabledErrorDetails,
     ClaudeCodeKeyCreatorNotMemberErrorDetails as ClaudeCodeKeyCreatorNotMemberErrorDetails,
+    LinkedOrganizationBillingUnavailableError as LinkedOrganizationBillingUnavailableError,
     RequestBodyEncodingUnsupportedErrorDetails as RequestBodyEncodingUnsupportedErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails as RequestBodyTooLargeAfterDecodingErrorDetails,
+    LinkedOrganizationSpendLimitReachedErrorDetails as LinkedOrganizationSpendLimitReachedErrorDetails,
+    LinkedOrganizationBillingUnavailableErrorDetails as LinkedOrganizationBillingUnavailableErrorDetails,
 )
 from .message import Message as Message
 from .container import Container as Container
@@ -93,6 +115,7 @@ from .input_json_delta import InputJSONDelta as InputJSONDelta
 from .text_block_param import TextBlockParam as TextBlockParam
 from .tool_union_param import ToolUnionParam as ToolUnionParam
 from .base64_pdf_source import Base64PDFSource as Base64PDFSource
+from .beta_error_object import BetaErrorObject as BetaErrorObject
 from .browser_key_input import BrowserKeyInput as BrowserKeyInput
 from .cache_miss_reason import CacheMissReason as CacheMissReason
 from .diagnostics_param import DiagnosticsParam as DiagnosticsParam
@@ -158,6 +181,7 @@ from .thinking_block_param import ThinkingBlockParam as ThinkingBlockParam
 from .tool_reference_block import ToolReferenceBlock as ToolReferenceBlock
 from .tool_use_block_param import ToolUseBlockParam as ToolUseBlockParam
 from .url_pdf_source_param import URLPDFSourceParam as URLPDFSourceParam
+from .beta_api_error_object import BetaAPIErrorObject as BetaAPIErrorObject
 from .beta_overloaded_error import BetaOverloadedError as BetaOverloadedError
 from .beta_permission_error import BetaPermissionError as BetaPermissionError
 from .beta_rate_limit_error import BetaRateLimitError as BetaRateLimitError
@@ -229,6 +253,8 @@ from .user_profile_efs_program import UserProfileEfsProgram as UserProfileEfsPro
 from .user_profile_list_params import UserProfileListParams as UserProfileListParams
 from .base64_image_source_param import Base64ImageSourceParam as Base64ImageSourceParam
 from .beta_authentication_error import BetaAuthenticationError as BetaAuthenticationError
+from .beta_billing_error_object import BetaBillingErrorObject as BetaBillingErrorObject
+from .beta_storage_in_use_error import BetaStorageInUseError as BetaStorageInUseError
 from .browser_coordinate_target import BrowserCoordinateTarget as BrowserCoordinateTarget
 from .browser_file_upload_input import BrowserFileUploadInput as BrowserFileUploadInput
 from .browser_find_config_param import BrowserFindConfigParam as BrowserFindConfigParam
@@ -245,6 +271,7 @@ from .computer_screenshot_input import ComputerScreenshotInput as ComputerScreen
 from .computer_scroll_direction import ComputerScrollDirection as ComputerScrollDirection
 from .content_block_delta_event import ContentBlockDeltaEvent as ContentBlockDeltaEvent
 from .content_block_start_event import ContentBlockStartEvent as ContentBlockStartEvent
+from .rbac_role_not_found_error import RBACRoleNotFoundError as RBACRoleNotFoundError
 from .search_result_block_param import SearchResultBlockParam as SearchResultBlockParam
 from .beta_gateway_timeout_error import BetaGatewayTimeoutError as BetaGatewayTimeoutError
 from .beta_invalid_request_error import BetaInvalidRequestError as BetaInvalidRequestError
@@ -270,6 +297,7 @@ from .user_profile_create_params import UserProfileCreateParams as UserProfileCr
 from .user_profile_cyber_program import UserProfileCyberProgram as UserProfileCyberProgram
 from .user_profile_list_order_by import UserProfileListOrderBy as UserProfileListOrderBy
 from .user_profile_update_params import UserProfileUpdateParams as UserProfileUpdateParams
+from .beta_not_found_error_object import BetaNotFoundErrorObject as BetaNotFoundErrorObject
 from .browser_find_tool_use_block import BrowserFindToolUseBlock as BrowserFindToolUseBlock
 from .browser_get_page_text_input import BrowserGetPageTextInput as BrowserGetPageTextInput
 from .browser_left_mouse_up_input import BrowserLeftMouseUpInput as BrowserLeftMouseUpInput
@@ -290,10 +318,16 @@ from .message_count_tokens_params import MessageCountTokensParams as MessageCoun
 from .server_tool_caller_20260120 import ServerToolCaller20260120 as ServerToolCaller20260120
 from .server_tool_use_block_param import ServerToolUseBlockParam as ServerToolUseBlockParam
 from .user_profile_program_status import UserProfileProgramStatus as UserProfileProgramStatus
+from .user_profile_required_error import UserProfileRequiredError as UserProfileRequiredError
 from .web_fetch_tool_result_block import WebFetchToolResultBlock as WebFetchToolResultBlock
 from .web_fetch_url_sources_param import WebFetchURLSourcesParam as WebFetchURLSourcesParam
+from .beta_cmek_not_approved_error import BetaCMEKNotApprovedError as BetaCMEKNotApprovedError
+from .beta_overloaded_error_object import BetaOverloadedErrorObject as BetaOverloadedErrorObject
+from .beta_permission_error_object import BetaPermissionErrorObject as BetaPermissionErrorObject
+from .beta_rate_limit_error_object import BetaRateLimitErrorObject as BetaRateLimitErrorObject
 from .browser_hover_tool_use_block import BrowserHoverToolUseBlock as BrowserHoverToolUseBlock
 from .browser_new_tab_config_param import BrowserNewTabConfigParam as BrowserNewTabConfigParam
+from .change_outcome_unknown_error import ChangeOutcomeUnknownError as ChangeOutcomeUnknownError
 from .citation_char_location_param import CitationCharLocationParam as CitationCharLocationParam
 from .citation_page_location_param import CitationPageLocationParam as CitationPageLocationParam
 from .compaction_unavailable_error import CompactionUnavailableError as CompactionUnavailableError
@@ -351,6 +385,9 @@ from .web_fetch_url_source_all_param import WebFetchURLSourceAllParam as WebFetc
 from .web_search_tool_20250305_param import WebSearchTool20250305Param as WebSearchTool20250305Param
 from .web_search_tool_20260209_param import WebSearchTool20260209Param as WebSearchTool20260209Param
 from .web_search_tool_20260318_param import WebSearchTool20260318Param as WebSearchTool20260318Param
+from .beta_region_not_supported_error import BetaRegionNotSupportedError as BetaRegionNotSupportedError
+from .beta_request_body_timeout_error import BetaRequestBodyTimeoutError as BetaRequestBodyTimeoutError
+from .beta_storage_not_approved_error import BetaStorageNotApprovedError as BetaStorageNotApprovedError
 from .browser_form_input_config_param import BrowserFormInputConfigParam as BrowserFormInputConfigParam
 from .browser_hold_key_tool_use_block import BrowserHoldKeyToolUseBlock as BrowserHoldKeyToolUseBlock
 from .browser_left_click_config_param import BrowserLeftClickConfigParam as BrowserLeftClickConfigParam
@@ -372,10 +409,12 @@ from .tool_text_editor_20250728_param import ToolTextEditor20250728Param as Tool
 from .user_profile_cyber_requirements import UserProfileCyberRequirements as UserProfileCyberRequirements
 from .user_profile_enforcement_action import UserProfileEnforcementAction as UserProfileEnforcementAction
 from .user_profile_enforcement_status import UserProfileEnforcementStatus as UserProfileEnforcementStatus
+from .user_profile_not_billable_error import UserProfileNotBillableError as UserProfileNotBillableError
 from .web_fetch_url_source_none_param import WebFetchURLSourceNoneParam as WebFetchURLSourceNoneParam
 from .web_fetch_url_source_only_param import WebFetchURLSourceOnlyParam as WebFetchURLSourceOnlyParam
 from .bash_code_execution_output_block import BashCodeExecutionOutputBlock as BashCodeExecutionOutputBlock
 from .bash_code_execution_result_block import BashCodeExecutionResultBlock as BashCodeExecutionResultBlock
+from .beta_authentication_error_object import BetaAuthenticationErrorObject as BetaAuthenticationErrorObject
 from .browser_close_tab_tool_use_block import BrowserCloseTabToolUseBlock as BrowserCloseTabToolUseBlock
 from .browser_file_upload_config_param import BrowserFileUploadConfigParam as BrowserFileUploadConfigParam
 from .browser_list_tabs_tool_use_block import BrowserListTabsToolUseBlock as BrowserListTabsToolUseBlock
@@ -392,10 +431,15 @@ from .computer_hold_key_tool_use_block import ComputerHoldKeyToolUseBlock as Com
 from .computer_left_click_config_param import ComputerLeftClickConfigParam as ComputerLeftClickConfigParam
 from .computer_mouse_move_config_param import ComputerMouseMoveConfigParam as ComputerMouseMoveConfigParam
 from .computer_screenshot_config_param import ComputerScreenshotConfigParam as ComputerScreenshotConfigParam
+from .image_dimensions_too_large_error import ImageDimensionsTooLargeError as ImageDimensionsTooLargeError
 from .response_computer_tool_use_block import ResponseComputerToolUseBlock as ResponseComputerToolUseBlock
 from .thread_unsupported_request_error import ThreadUnsupportedRequestError as ThreadUnsupportedRequestError
 from .tool_name_conflict_error_details import ToolNameConflictErrorDetails as ToolNameConflictErrorDetails
 from .web_fetch_tool_result_error_code import WebFetchToolResultErrorCode as WebFetchToolResultErrorCode
+from .beta_external_key_not_found_error import BetaExternalKeyNotFoundError as BetaExternalKeyNotFoundError
+from .beta_gateway_timeout_error_object import BetaGatewayTimeoutErrorObject as BetaGatewayTimeoutErrorObject
+from .beta_invalid_request_error_object import BetaInvalidRequestErrorObject as BetaInvalidRequestErrorObject
+from .beta_storage_in_use_error_details import BetaStorageInUseErrorDetails as BetaStorageInUseErrorDetails
 from .browser_double_click_config_param import BrowserDoubleClickConfigParam as BrowserDoubleClickConfigParam
 from .browser_form_input_tool_use_block import BrowserFormInputToolUseBlock as BrowserFormInputToolUseBlock
 from .browser_left_click_tool_use_block import BrowserLeftClickToolUseBlock as BrowserLeftClickToolUseBlock
@@ -410,6 +454,7 @@ from .code_execution_output_block_param import CodeExecutionOutputBlockParam as 
 from .code_execution_result_block_param import CodeExecutionResultBlockParam as CodeExecutionResultBlockParam
 from .compaction_content_mismatch_error import CompactionContentMismatchError as CompactionContentMismatchError
 from .computer_right_click_config_param import ComputerRightClickConfigParam as ComputerRightClickConfigParam
+from .rbac_role_not_found_error_details import RBACRoleNotFoundErrorDetails as RBACRoleNotFoundErrorDetails
 from .server_tool_caller_20260120_param import ServerToolCaller20260120Param as ServerToolCaller20260120Param
 from .thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError as ThreadFingerprintMismatchError
 from .web_fetch_tool_result_block_param import WebFetchToolResultBlockParam as WebFetchToolResultBlockParam
@@ -436,6 +481,8 @@ from .content_block_source_content_param import ContentBlockSourceContentParam a
 from .tool_search_tool_result_error_code import ToolSearchToolResultErrorCode as ToolSearchToolResultErrorCode
 from .user_profile_external_user_details import UserProfileExternalUserDetails as UserProfileExternalUserDetails
 from .web_search_tool_result_block_param import WebSearchToolResultBlockParam as WebSearchToolResultBlockParam
+from .api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError as APIKeyRequesterUnconfirmedError
+from .beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError as BetaGCPProjectNotVerifiedError
 from .browser_double_click_tool_use_block import BrowserDoubleClickToolUseBlock as BrowserDoubleClickToolUseBlock
 from .browser_middle_click_tool_use_block import BrowserMiddleClickToolUseBlock as BrowserMiddleClickToolUseBlock
 from .browser_read_console_tool_use_block import BrowserReadConsoleToolUseBlock as BrowserReadConsoleToolUseBlock
@@ -449,13 +496,17 @@ from .thinking_config_between_tools_param import ThinkingConfigBetweenToolsParam
 from .tool_search_tool_result_block_param import ToolSearchToolResultBlockParam as ToolSearchToolResultBlockParam
 from .tool_search_tool_result_error_param import ToolSearchToolResultErrorParam as ToolSearchToolResultErrorParam
 from .user_profile_enforcement_action_ban import UserProfileEnforcementActionBan as UserProfileEnforcementActionBan
+from .user_profile_required_error_details import UserProfileRequiredErrorDetails as UserProfileRequiredErrorDetails
 from .web_search_tool_request_error_param import WebSearchToolRequestErrorParam as WebSearchToolRequestErrorParam
+from .web_search_tool_result_error_object import WebSearchToolResultErrorObject as WebSearchToolResultErrorObject
 from .available_tools_limit_exceeded_error import AvailableToolsLimitExceededError as AvailableToolsLimitExceededError
+from .beta_cmek_not_approved_error_details import BetaCMEKNotApprovedErrorDetails as BetaCMEKNotApprovedErrorDetails
 from .browser_get_page_text_tool_use_block import BrowserGetPageTextToolUseBlock as BrowserGetPageTextToolUseBlock
 from .browser_javascript_exec_config_param import BrowserJavascriptExecConfigParam as BrowserJavascriptExecConfigParam
 from .browser_left_click_drag_config_param import BrowserLeftClickDragConfigParam as BrowserLeftClickDragConfigParam
 from .browser_left_mouse_down_config_param import BrowserLeftMouseDownConfigParam as BrowserLeftMouseDownConfigParam
 from .browser_left_mouse_up_tool_use_block import BrowserLeftMouseUpToolUseBlock as BrowserLeftMouseUpToolUseBlock
+from .change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDetails as ChangeOutcomeUnknownErrorDetails
 from .citations_web_search_result_location import CitationsWebSearchResultLocation as CitationsWebSearchResultLocation
 from .compaction_unavailable_error_details import CompactionUnavailableErrorDetails as CompactionUnavailableErrorDetails
 from .computer_double_click_tool_use_block import ComputerDoubleClickToolUseBlock as ComputerDoubleClickToolUseBlock
@@ -468,6 +519,7 @@ from .response_browser_zoom_tool_use_block import ResponseBrowserZoomToolUseBloc
 from .response_computer_key_tool_use_block import ResponseComputerKeyToolUseBlock as ResponseComputerKeyToolUseBlock
 from .storage_quota_exceeded_error_details import StorageQuotaExceededErrorDetails as StorageQuotaExceededErrorDetails
 from .tool_search_tool_bm25_20251119_param import ToolSearchToolBm25_20251119Param as ToolSearchToolBm25_20251119Param
+from .tool_search_tool_result_error_object import ToolSearchToolResultErrorObject as ToolSearchToolResultErrorObject
 from .tool_search_tool_search_result_block import ToolSearchToolSearchResultBlock as ToolSearchToolSearchResultBlock
 from .user_profile_not_found_error_details import UserProfileNotFoundErrorDetails as UserProfileNotFoundErrorDetails
 from .web_search_tool_result_block_content import WebSearchToolResultBlockContent as WebSearchToolResultBlockContent
@@ -540,6 +592,18 @@ from .user_profile_enforcement_action_reason import (
 from .user_profile_external_user_entity_type import (
     UserProfileExternalUserEntityType as UserProfileExternalUserEntityType,
 )
+from .beta_region_not_supported_error_details import (
+    BetaRegionNotSupportedErrorDetails as BetaRegionNotSupportedErrorDetails,
+)
+from .beta_request_body_timeout_error_details import (
+    BetaRequestBodyTimeoutErrorDetails as BetaRequestBodyTimeoutErrorDetails,
+)
+from .beta_storage_not_approved_error_details import (
+    BetaStorageNotApprovedErrorDetails as BetaStorageNotApprovedErrorDetails,
+)
+from .code_execution_tool_result_error_object import (
+    CodeExecutionToolResultErrorObject as CodeExecutionToolResultErrorObject,
+)
 from .computer_cursor_position_tool_use_block import (
     ComputerCursorPositionToolUseBlock as ComputerCursorPositionToolUseBlock,
 )
@@ -564,6 +628,9 @@ from .thread_continue_in_flight_error_details import (
 from .tool_reference_unresolved_error_details import (
     ToolReferenceUnresolvedErrorDetails as ToolReferenceUnresolvedErrorDetails,
 )
+from .user_profile_not_billable_error_details import (
+    UserProfileNotBillableErrorDetails as UserProfileNotBillableErrorDetails,
+)
 from .web_fetch_tool_result_error_block_param import (
     WebFetchToolResultErrorBlockParam as WebFetchToolResultErrorBlockParam,
 )
@@ -579,6 +646,9 @@ from .compaction_block_misplaced_error_details import (
 from .compaction_incomplete_turn_error_details import (
     CompactionIncompleteTurnErrorDetails as CompactionIncompleteTurnErrorDetails,
 )
+from .image_dimensions_too_large_error_details import (
+    ImageDimensionsTooLargeErrorDetails as ImageDimensionsTooLargeErrorDetails,
+)
 from .response_browser_hold_key_tool_use_block import (
     ResponseBrowserHoldKeyToolUseBlock as ResponseBrowserHoldKeyToolUseBlock,
 )
@@ -587,6 +657,12 @@ from .response_browser_navigate_tool_use_block import (
 )
 from .thread_unsupported_request_error_details import (
     ThreadUnsupportedRequestErrorDetails as ThreadUnsupportedRequestErrorDetails,
+)
+from .beta_external_key_not_found_error_details import (
+    BetaExternalKeyNotFoundErrorDetails as BetaExternalKeyNotFoundErrorDetails,
+)
+from .beta_external_key_provider_mismatch_error import (
+    BetaExternalKeyProviderMismatchError as BetaExternalKeyProviderMismatchError,
 )
 from .citation_web_search_result_location_param import (
     CitationWebSearchResultLocationParam as CitationWebSearchResultLocationParam,
@@ -614,6 +690,9 @@ from .response_computer_hold_key_tool_use_block import (
 )
 from .thread_fingerprint_mismatch_error_details import (
     ThreadFingerprintMismatchErrorDetails as ThreadFingerprintMismatchErrorDetails,
+)
+from .user_profile_billing_not_authorized_error import (
+    UserProfileBillingNotAuthorizedError as UserProfileBillingNotAuthorizedError,
 )
 from .user_profile_enforcement_action_next_step import (
     UserProfileEnforcementActionNextStep as UserProfileEnforcementActionNextStep,
@@ -657,11 +736,20 @@ from .response_browser_switch_tab_tool_use_block import (
 from .tool_search_tool_search_result_block_param import (
     ToolSearchToolSearchResultBlockParam as ToolSearchToolSearchResultBlockParam,
 )
+from .web_search_tool_request_error_object_param import (
+    WebSearchToolRequestErrorObjectParam as WebSearchToolRequestErrorObjectParam,
+)
+from .api_key_requester_unconfirmed_error_details import (
+    APIKeyRequesterUnconfirmedErrorDetails as APIKeyRequesterUnconfirmedErrorDetails,
+)
 from .bash_code_execution_tool_result_block_param import (
     BashCodeExecutionToolResultBlockParam as BashCodeExecutionToolResultBlockParam,
 )
 from .bash_code_execution_tool_result_error_param import (
     BashCodeExecutionToolResultErrorParam as BashCodeExecutionToolResultErrorParam,
+)
+from .beta_gcp_project_not_verified_error_details import (
+    BetaGCPProjectNotVerifiedErrorDetails as BetaGCPProjectNotVerifiedErrorDetails,
 )
 from .browser_state_change_download_started_param import (
     BrowserStateChangeDownloadStartedParam as BrowserStateChangeDownloadStartedParam,
@@ -689,6 +777,9 @@ from .user_profile_enforcement_action_restriction import (
 )
 from .available_tools_limit_exceeded_error_details import (
     AvailableToolsLimitExceededErrorDetails as AvailableToolsLimitExceededErrorDetails,
+)
+from .bash_code_execution_tool_result_error_object import (
+    BashCodeExecutionToolResultErrorObject as BashCodeExecutionToolResultErrorObject,
 )
 from .beta_organization_not_enrolled_in_beta_error import (
     BetaOrganizationNotEnrolledInBetaError as BetaOrganizationNotEnrolledInBetaError,
@@ -774,11 +865,17 @@ from .response_computer_left_mouse_down_tool_use_block import (
 from .web_search_tool_result_block_param_content_param import (
     WebSearchToolResultBlockParamContentParam as WebSearchToolResultBlockParamContentParam,
 )
+from .beta_external_key_provider_mismatch_error_details import (
+    BetaExternalKeyProviderMismatchErrorDetails as BetaExternalKeyProviderMismatchErrorDetails,
+)
 from .compaction_too_many_tool_references_error_details import (
     CompactionTooManyToolReferencesErrorDetails as CompactionTooManyToolReferencesErrorDetails,
 )
 from .text_editor_code_execution_tool_result_error_code import (
     TextEditorCodeExecutionToolResultErrorCode as TextEditorCodeExecutionToolResultErrorCode,
+)
+from .user_profile_billing_not_authorized_error_details import (
+    UserProfileBillingNotAuthorizedErrorDetails as UserProfileBillingNotAuthorizedErrorDetails,
 )
 from .text_editor_code_execution_tool_result_block_param import (
     TextEditorCodeExecutionToolResultBlockParam as TextEditorCodeExecutionToolResultBlockParam,
@@ -792,6 +889,9 @@ from .text_editor_code_execution_view_result_block_param import (
 from .text_editor_code_execution_str_replace_result_block import (
     TextEditorCodeExecutionStrReplaceResultBlock as TextEditorCodeExecutionStrReplaceResultBlock,
 )
+from .text_editor_code_execution_tool_result_error_object import (
+    TextEditorCodeExecutionToolResultErrorObject as TextEditorCodeExecutionToolResultErrorObject,
+)
 from .beta_organization_not_enrolled_in_beta_error_details import (
     BetaOrganizationNotEnrolledInBetaErrorDetails as BetaOrganizationNotEnrolledInBetaErrorDetails,
 )
@@ -801,6 +901,12 @@ from .code_execution_tool_result_block_param_content_param import (
 from .text_editor_code_execution_create_result_block_param import (
     TextEditorCodeExecutionCreateResultBlockParam as TextEditorCodeExecutionCreateResultBlockParam,
 )
+from .beta_gcp_project_controlled_by_another_organization_error import (
+    BetaGCPProjectControlledByAnotherOrganizationError as BetaGCPProjectControlledByAnotherOrganizationError,
+)
 from .text_editor_code_execution_str_replace_result_block_param import (
     TextEditorCodeExecutionStrReplaceResultBlockParam as TextEditorCodeExecutionStrReplaceResultBlockParam,
+)
+from .beta_gcp_project_controlled_by_another_organization_error_details import (
+    BetaGCPProjectControlledByAnotherOrganizationErrorDetails as BetaGCPProjectControlledByAnotherOrganizationErrorDetails,
 )

@@ -32,7 +32,6 @@ class TestUserProfiles:
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         user_profile = client.beta.user_profiles.create(
             access_type="application",
-            external_id="x",
             external_user_details={
                 "account_status": "active",
                 "country": "US",
@@ -42,10 +41,15 @@ class TestUserProfiles:
                 "onboarded_at": parse_datetime("2024-11-02T08:15:00Z"),
                 "reference_id": "user_12345",
             },
-            external_user_onboarded_at=parse_datetime("2019-12-27T18:11:19.117Z"),
             metadata={},
             name="Example User",
-            betas=["message-batches-2024-09-24"],
+            policy_attestations={
+                "foo": {
+                    "eligibility_list_id": "eligibility_list_id",
+                    "type": "list",
+                }
+            },
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -87,7 +91,7 @@ class TestUserProfiles:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         user_profile = client.beta.user_profiles.retrieve(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -139,7 +143,6 @@ class TestUserProfiles:
         user_profile = client.beta.user_profiles.update(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
             access_type="application",
-            external_id="x",
             external_user_details={
                 "account_status": "suspended",
                 "country": "SE",
@@ -149,10 +152,15 @@ class TestUserProfiles:
                 "onboarded_at": parse_datetime("2019-12-27T18:11:19.117Z"),
                 "reference_id": "x",
             },
-            external_user_onboarded_at=parse_datetime("2019-12-27T18:11:19.117Z"),
             metadata={"foo": "string"},
             name="x",
-            betas=["message-batches-2024-09-24"],
+            policy_attestations={
+                "foo": {
+                    "eligibility_list_id": "eligibility_list_id",
+                    "type": "list",
+                }
+            },
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -201,11 +209,12 @@ class TestUserProfiles:
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         user_profile = client.beta.user_profiles.list(
+            enforcement_status=["unrestricted"],
             limit=0,
             order="asc",
             order_by="created_at",
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -247,7 +256,7 @@ class TestUserProfiles:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         user_profile = client.beta.user_profiles.delete(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -298,7 +307,7 @@ class TestUserProfiles:
     def test_method_create_enrollment_url_with_all_params(self, client: Anthropic) -> None:
         user_profile = client.beta.user_profiles.create_enrollment_url(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -354,7 +363,6 @@ class TestAsyncUserProfiles:
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         user_profile = await async_client.beta.user_profiles.create(
             access_type="application",
-            external_id="x",
             external_user_details={
                 "account_status": "active",
                 "country": "US",
@@ -364,10 +372,15 @@ class TestAsyncUserProfiles:
                 "onboarded_at": parse_datetime("2024-11-02T08:15:00Z"),
                 "reference_id": "user_12345",
             },
-            external_user_onboarded_at=parse_datetime("2019-12-27T18:11:19.117Z"),
             metadata={},
             name="Example User",
-            betas=["message-batches-2024-09-24"],
+            policy_attestations={
+                "foo": {
+                    "eligibility_list_id": "eligibility_list_id",
+                    "type": "list",
+                }
+            },
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -409,7 +422,7 @@ class TestAsyncUserProfiles:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         user_profile = await async_client.beta.user_profiles.retrieve(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -461,7 +474,6 @@ class TestAsyncUserProfiles:
         user_profile = await async_client.beta.user_profiles.update(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
             access_type="application",
-            external_id="x",
             external_user_details={
                 "account_status": "suspended",
                 "country": "SE",
@@ -471,10 +483,15 @@ class TestAsyncUserProfiles:
                 "onboarded_at": parse_datetime("2019-12-27T18:11:19.117Z"),
                 "reference_id": "x",
             },
-            external_user_onboarded_at=parse_datetime("2019-12-27T18:11:19.117Z"),
             metadata={"foo": "string"},
             name="x",
-            betas=["message-batches-2024-09-24"],
+            policy_attestations={
+                "foo": {
+                    "eligibility_list_id": "eligibility_list_id",
+                    "type": "list",
+                }
+            },
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -523,11 +540,12 @@ class TestAsyncUserProfiles:
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         user_profile = await async_client.beta.user_profiles.list(
+            enforcement_status=["unrestricted"],
             limit=0,
             order="asc",
             order_by="created_at",
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -569,7 +587,7 @@ class TestAsyncUserProfiles:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         user_profile = await async_client.beta.user_profiles.delete(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -620,7 +638,7 @@ class TestAsyncUserProfiles:
     async def test_method_create_enrollment_url_with_all_params(self, async_client: AsyncAnthropic) -> None:
         user_profile = await async_client.beta.user_profiles.create_enrollment_url(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

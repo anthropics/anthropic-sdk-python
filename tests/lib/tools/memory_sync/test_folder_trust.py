@@ -9,6 +9,7 @@ the folder as found and syncs nothing at all.
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -182,9 +183,16 @@ async def test_a_single_local_deletion_with_the_marker_intact_still_propagates(t
 
 
 @pytest.mark.asyncio()
-async def test_the_marker_never_syncs_in_either_direction(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    "name", [MARKER_PATH, MARKER_PATH.upper(), f"\\{MARKER_PATH}", f"./{MARKER_PATH}", f"{MARKER_PATH}\u200c"]
+)
+async def test_the_marker_never_syncs_in_either_direction(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
     caplog.set_level("WARNING", logger=LOGGER)
     local, server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
+
+    (local / name).write_text(marker_stamp(local))
 
     # The marker sits in the folder yet is never uploaded or remote-deleted.
     await run_sync(stores)
@@ -192,11 +200,23 @@ async def test_the_marker_never_syncs_in_either_direction(tmp_path: Path, caplog
 
     # A marker path the server lists is refused: skipped with a warning,
     # never written over the real marker on disk.
-    server.write(MARKER_PATH, "not a store id")
+    server.write(name, "not a store id")
     await run_sync(stores)
     assert server.received == []
-    assert marker_stamp(local) == f"version 1\n{STORE_ID}"
+    assert (local / name).read_text() == marker_stamp(local) == f"version 1\n{STORE_ID}"
     assert "reserved marker path" in caplog.text
+
+
+@pytest.mark.asyncio()
+@pytest.mark.usefixtures("lenient_disk")
+async def test_a_memory_that_the_disk_would_write_over_the_marker_is_not_written(tmp_path: Path) -> None:
+    local, server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
+
+    server.write(f"{MARKER_PATH}.", "not a store id")
+    await run_sync(stores)
+
+    assert sorted(os.listdir(local)) == [MARKER_PATH, "a.md"]
+    assert server.received == []
 
 
 @pytest.mark.asyncio()

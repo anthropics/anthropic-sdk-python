@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ..._models import BaseModel
+from ..._models import BaseModel, Sensitive
 
 __all__ = ["BetaUserProfileEnrollmentURL"]
 
@@ -17,5 +17,5 @@ class BetaUserProfileEnrollmentURL(BaseModel):
     type: Literal["enrollment_url"]
     """Object type. Always `enrollment_url`."""
 
-    url: str
+    url: Annotated[str, Sensitive()]
     """Enrollment URL to send to the end user. Valid until `expires_at`."""

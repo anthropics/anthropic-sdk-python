@@ -56,6 +56,10 @@ class Webhooks(SyncAPIResource):
         *,
         enabled_events: List[
             Literal[
+                "external_key.failed",
+                "external_key.recovered",
+                "external_storage.failed",
+                "external_storage.recovered",
                 "user_profile.enforcement_action_opened",
                 "user_profile.enforcement_action_resolved",
                 "user_profile.program_status_updated",
@@ -214,6 +218,10 @@ class Webhooks(SyncAPIResource):
         description: str | Omit = omit,
         enabled_events: List[
             Literal[
+                "external_key.failed",
+                "external_key.recovered",
+                "external_storage.failed",
+                "external_storage.recovered",
                 "user_profile.enforcement_action_opened",
                 "user_profile.enforcement_action_resolved",
                 "user_profile.program_status_updated",
@@ -558,6 +566,10 @@ class AsyncWebhooks(AsyncAPIResource):
         *,
         enabled_events: List[
             Literal[
+                "external_key.failed",
+                "external_key.recovered",
+                "external_storage.failed",
+                "external_storage.recovered",
                 "user_profile.enforcement_action_opened",
                 "user_profile.enforcement_action_resolved",
                 "user_profile.program_status_updated",
@@ -716,6 +728,10 @@ class AsyncWebhooks(AsyncAPIResource):
         description: str | Omit = omit,
         enabled_events: List[
             Literal[
+                "external_key.failed",
+                "external_key.recovered",
+                "external_storage.failed",
+                "external_storage.recovered",
                 "user_profile.enforcement_action_opened",
                 "user_profile.enforcement_action_resolved",
                 "user_profile.program_status_updated",

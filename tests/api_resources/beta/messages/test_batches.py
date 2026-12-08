@@ -74,6 +74,10 @@ class TestBatches:
                             }
                         ],
                         "model": "claude-opus-5-5",
+                        "billing_policy": {
+                            "type": "billing_policy",
+                            "bill_to": "self",
+                        },
                         "cache_control": {
                             "type": "ephemeral",
                             "ttl": "5m",
@@ -181,8 +185,14 @@ class TestBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },
@@ -569,6 +579,10 @@ class TestAsyncBatches:
                             }
                         ],
                         "model": "claude-opus-5-5",
+                        "billing_policy": {
+                            "type": "billing_policy",
+                            "bill_to": "self",
+                        },
                         "cache_control": {
                             "type": "ephemeral",
                             "ttl": "5m",
@@ -676,8 +690,14 @@ class TestAsyncBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },

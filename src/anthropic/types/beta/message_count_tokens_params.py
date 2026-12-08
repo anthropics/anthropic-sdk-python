@@ -11,6 +11,7 @@ from .beta_text_block_param import BetaTextBlockParam
 from .beta_mcp_toolset_param import BetaMCPToolsetParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param
@@ -126,6 +127,14 @@ class MessageCountTokensParams(TypedDict, total=False):
     details and options.
     """
 
+    billing_policy: Optional[BetaBillingPolicyParam]
+    """Declares which organization is billed when this body is sent to `/v1/messages`.
+
+    Accepted here so that you can count the tokens of the exact body you will send,
+    and otherwise ignored: counting tokens bills nobody, so no user profile is
+    required.
+    """
+
     cache_control: Optional[BetaCacheControlEphemeralParam]
     """
     Top-level cache control automatically applies a cache_control marker to the last
@@ -162,8 +171,8 @@ class MessageCountTokensParams(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """

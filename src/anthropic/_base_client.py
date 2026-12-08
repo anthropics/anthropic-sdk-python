@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 import email
+import errno
 import socket
 import asyncio
 import inspect
@@ -34,6 +35,7 @@ from typing import (
     cast,
     overload,
 )
+from weakref import WeakValueDictionary
 from typing_extensions import Literal, final, override, get_origin
 
 import anyio
@@ -71,6 +73,7 @@ from ._types import (
     not_given,
 )
 from ._utils import (
+    SensitiveHeadersFilter,
     is_dict,
     is_list,
     asyncify,
@@ -86,6 +89,7 @@ from ._models import GenericModel, FinalRequestOptions, validate_type, construct
 from ._request import APIRequest
 from ._tracing import (
     ApiCall,
+    ApiCallResult,
     get_tracer,
     start_api_call_span,
     inject_trace_headers,
@@ -107,7 +111,7 @@ from ._constants import (
     OVERRIDE_CAST_TO_HEADER,
     DEFAULT_CONNECTION_LIMITS,
 )
-from ._streaming import Stream, SSEDecoder, AsyncStream, SSEBytesDecoder
+from ._streaming import Stream, SSEDecoder, AsyncStream, ResponseBody, SSEBytesDecoder, AsyncResponseBody
 from ._exceptions import (
     AnthropicError,
     APIStatusError,
@@ -132,6 +136,7 @@ from ._utils._httpx import get_environment_proxies
 from ._error_classes import make_status_error
 
 log: logging.Logger = logging.getLogger(__name__)
+log.addFilter(SensitiveHeadersFilter())
 
 # TODO: make base page type vars covariant
 SyncPageT = TypeVar("SyncPageT", bound="BaseSyncPage[Any]")
@@ -513,6 +518,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         """
         return {**self._open_telemetry, "traces": {**self._open_telemetry["traces"]}}
 
+    def _finish_api_call_span(self, span: trace.Span, result: ApiCallResult) -> None:
+        """Records the call's `result` on its span, and ends the span, or has the body of the response end it."""
+        finish_api_call_span(self, span, result)
+
     def _enforce_trailing_slash(self, url: URL) -> URL:
         if url.raw_path.endswith(b"/"):
             return url
@@ -550,6 +559,57 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
     ) -> _exceptions.APIStatusError:
         return make_status_error(err_msg, body=body, response=response)
 
+    def _make_connection_error(self, request: httpx2.Request, cause: Exception) -> APIConnectionError:
+        if not isinstance(cause, httpx2.RequestError):
+            # anything else is not the connection's failure, such as a request body that can't be read
+            return APIConnectionError(request=request)
+
+        reason = type(cause).__name__
+
+        # the text of any other error can quote the request, as h11 quotes a header value that it rejects
+        network_errors = (httpx2.NetworkError, httpx2.ProxyError, httpx2.RemoteProtocolError)
+        if isinstance(cause, network_errors):
+            for error in self._error_chain(cause):
+                if isinstance(error, (*network_errors, OSError)):
+                    reason = str(error) or reason
+
+        host = self._failed_host(request, cause)
+        connection = f"Connection to {host}" if host else "Connection"
+        return APIConnectionError(message=f"{connection} failed: {reason}", request=request)
+
+    def _make_timeout_error(self, request: httpx2.Request, cause: httpx2.TimeoutException) -> APITimeoutError:
+        phases: dict[type[httpx2.TimeoutException], str] = {
+            httpx2.ConnectTimeout: "connect",
+            httpx2.WriteTimeout: "write",
+            httpx2.PoolTimeout: "pool",
+        }
+        timeout: float | None = request.extensions.get("timeout", {}).get(phases.get(type(cause), "read"))
+        # the operating system can give up on a connection before the client's own timeout runs out
+        if any(isinstance(error, OSError) and error.errno == errno.ETIMEDOUT for error in self._error_chain(cause)):
+            timeout = None
+        after = "" if timeout is None else f" after {timeout:g}s"
+        return APITimeoutError(request, message=f"Request to {self._failed_host(request, cause)} timed out{after}")
+
+    def _failed_host(self, request: httpx2.Request, cause: httpx2.RequestError) -> str:
+        try:
+            # after a redirect, this is the request to the host that the redirect named
+            request = cause.request
+        except RuntimeError:
+            pass
+
+        return request.url.netloc.decode("ascii")
+
+    def _error_chain(self, error: BaseException) -> Iterator[BaseException]:
+        seen: set[int] = set()
+        current: BaseException | None = error
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            yield current
+            # anyio groups the errors of a host that has several addresses, and httpcore2 clears
+            # the cause of an error that it wraps but keeps that error as its argument
+            wrapped: list[object] = [*getattr(current, "exceptions", ()), current.__cause__, *current.args]
+            current = next((inner for inner in wrapped if isinstance(inner, BaseException)), None)
+
     def _build_headers(self, options: FinalRequestOptions, *, retries_taken: int = 0) -> httpx2.Headers:
         timeout = self.timeout if isinstance(options.timeout, NotGiven) else options.timeout
         read_timeout = timeout.read if isinstance(timeout, Timeout) else timeout
@@ -576,6 +636,19 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return headers
 
+    def _add_client_headers(self, request: APIRequest) -> None:
+        """Merge this client's headers under the call's own, and record which ones came from the client.
+
+        `anthropic-beta` is never recorded, as Bedrock only copies it into the body from the request options.
+        """
+        call_headers = _keep_client_header_params(request.options).headers or {}
+        client_headers, _ = build_headers(self.default_headers, self._custom_headers)
+        request.options.headers = merge_headers(client_headers, call_headers)
+
+        for name in (*call_headers, "anthropic-beta"):
+            client_headers.pop(name, None)
+        request._client_headers = client_headers
+
     def _prepare_url(self, url: str) -> URL:
         """
         Merge a URL argument together with any 'base_url' on the client,
@@ -589,7 +662,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return merge_url
 
-    def _make_sse_decoder(self) -> SSEDecoder | SSEBytesDecoder:
+    def _make_sse_decoder(
+        self,
+        options: FinalRequestOptions | None = None,  # noqa: ARG002
+    ) -> SSEDecoder | SSEBytesDecoder:
         return SSEDecoder()
 
     def _build_request(
@@ -690,8 +766,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             headers.pop("Content-Type", None)
             kwargs.pop("data", None)
 
-        # TODO: report this error to httpx
-        return self._client.build_request(  # pyright: ignore[reportUnknownMemberType]
+        request = self._client.build_request(
             headers=headers,
             timeout=self.timeout if isinstance(options.timeout, NotGiven) else options.timeout,
             method=options.method,
@@ -703,10 +778,15 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             params=self.qs.stringify(cast(Mapping[str, Any], params)) if params else None,
             **kwargs,
         )
+        if params and b"+" in request.url.query:
+            # httpx writes a space as `+` and a plus as `%2B`
+            request.url = request.url.copy_with(query=request.url.query.replace(b"+", b"%20"))
+
+        return request
 
     def _serialize_multipartform(self, data: Mapping[object, object]) -> dict[str, object]:
         items = self.qs.stringify_items(
-            # TODO: type ignore is required as stringify_items is well typed but we can't be
+            # the type ignore is required as `stringify_items` is well typed but we can't be
             # well typed without heavy validation.
             data,  # type: ignore
             array_format="brackets",
@@ -966,6 +1046,24 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         log.debug("Not retrying")
         return False
 
+    def _should_retry_failure(self, response: httpx2.Response | None) -> bool:
+        """Whether to retry an attempt that failed in transport.
+
+        `response` is set when its headers had arrived before the failure.
+        """
+        if response is not None and response.headers.get("x-should-retry") == "false":
+            log.debug("Not retrying as header `x-should-retry` is set to `false`")
+            return False
+
+        return True
+
+    def _transport_error(self, error: APIConnectionError, response: httpx2.Response | None) -> APIConnectionError:
+        """`error`, recorded for the retry policy when `response` says not to retry it."""
+        if not self._should_retry_failure(response):
+            errors_not_to_retry[id(error)] = error
+
+        return error
+
     def _should_retry_exception(self, err: BaseException) -> tuple[bool, httpx2.Response | None]:
         """Whether an exception raised by a request attempt should be retried.
 
@@ -982,6 +1080,8 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         current: BaseException | None = err
         while current is not None and id(current) not in seen:
             seen.add(id(current))
+            if id(current) in errors_not_to_retry:
+                return False, None
             if isinstance(current, RetryableError):
                 return True, None
             if isinstance(current, APIStatusError):
@@ -1021,7 +1121,11 @@ class _DefaultHttpxClient(httpx2.Client):
             if TCP_KEEPIDLE is not None:
                 socket_options.append((socket.IPPROTO_TCP, TCP_KEEPIDLE, 60))
 
-            proxy_map = {key: None if url is None else Proxy(url=url) for key, url in get_environment_proxies().items()}
+            proxy_map: dict[str, URL | str | Proxy | None] = {}
+            if (proxy := kwargs.pop("proxy", None)) is not None:
+                proxy_map["all://"] = proxy
+            elif kwargs.get("trust_env", True):
+                proxy_map.update(get_environment_proxies())
 
             transport_kwargs = {
                 arg: kwargs[arg] for arg in ("verify", "cert", "trust_env", "http1", "http2", "limits") if arg in kwargs
@@ -1241,7 +1345,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
         except BaseException as err:
-            finish_api_call_span(self, span, call.result(options, error=err, cast_to=cast_to))
+            self._finish_api_call_span(span, call.result(options, error=err, cast_to=cast_to))
             raise
 
     def _request(
@@ -1270,7 +1374,10 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             try:
                 if chain is None:
                     response, prepared = self._attempt_request(
-                        model_copy(input_options), stream=stream, retries_taken=retries_taken, call=call
+                        _keep_client_header_params(model_copy(input_options)),
+                        stream=stream,
+                        retries_taken=retries_taken,
+                        call=call,
                     )
                     if response.is_success:
                         result = self._process_response(
@@ -1283,7 +1390,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                         )
                         if call is not None:
                             call_result = call.result(options, response=response, data=result, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return result
                 else:
                     request = APIRequest(
@@ -1293,17 +1400,16 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
                         stream_cls=stream_cls,
                         retries_taken=retries_taken,
                     )
+                    self._add_client_headers(request)
                     chain_result: Any = chain(request)
-                    if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
+                    response = chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else chain_result
+                    if not isinstance(response, httpx2.Response) or response.is_success:
                         value = self._finalize_middleware_result(chain_result, request)
                         if call is not None:
-                            last_response = (
-                                chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
-                            )
+                            last_response = response if isinstance(response, httpx2.Response) else None
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _StreamT], value)
-                    response = chain_result.http_response
             except Exception as err:
                 should_retry, failed_response = self._should_retry_exception(err)
                 if remaining_retries <= 0 or not should_retry:
@@ -1342,13 +1448,15 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
 
         raise RuntimeError("could not resolve response (should never happen)")
 
-    def _build_middleware_chain(self, call: ApiCall | None = None) -> CallNext | None:
+    def _build_middleware_chain(
+        self,
+        call: ApiCall | None = None,
+    ) -> CallNext | None:
         """Build the middleware invocation chain.
 
         The chain only depends on the immutable `self._middleware` tuple so it is built
         once at construction time. It is invoked once per HTTP attempt, inside the
-        SDK's retry loop, with that attempt's `APIRequest`. A traced API call builds
-        its own, whose attempts are recorded on `call`.
+        SDK's retry loop, with that attempt's `APIRequest`.
         """
         if not self._middleware:
             return None
@@ -1356,7 +1464,10 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         def base_handler(req: APIRequest) -> APIResponse[Any]:
             options = _prepare_middleware_options(req)
             response, prepared = self._attempt_request(
-                options, stream=req.stream, retries_taken=req.retries_taken, call=call
+                options,
+                stream=req.stream,
+                retries_taken=req.retries_taken,
+                call=call,
             )
             return cast(
                 "APIResponse[Any]",
@@ -1374,7 +1485,11 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             handler = middleware.handle if isinstance(middleware, Middleware) else cast(MiddlewareCallable, middleware)
 
             def handle(req: APIRequest) -> APIResponse[Any]:
-                return handler(req, call_next)
+                def forward(next_req: APIRequest) -> APIResponse[Any]:
+                    next_req._client_headers = req._client_headers
+                    return call_next(next_req)
+
+                return handler(req, forward)
 
             return handle
 
@@ -1420,7 +1535,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         options it was sent with — status handling (the retry policy, raising typed
         errors for the caller) happens above, where middleware can inspect error
         responses first. Connection failures raise typed errors (`APITimeoutError`,
-        `APIConnectionError`). `call`, an API call that has a span, records the attempt.
+        `APIConnectionError`).
         """
         options = self._prepare_options(options)
 
@@ -1443,22 +1558,25 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             call.sending(request, options)
             if call.propagation:
                 inject_trace_headers(call.span, request.headers)
+        response: httpx2.Response | None = None
         try:
-            response = self._client.send(
-                request,
-                stream=stream or self._should_stream_response_body(request=request),
-                **kwargs,
-            )
+            response = self._client.send(request, stream=True, **kwargs)
+            streamed = stream or self._should_stream_response_body(request=request)
+            # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
+            if (streamed or not response.is_success) and hasattr(response, "stream"):
+                response.stream = ResponseBody(response, self)
+            if not streamed:
+                self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise APITimeoutError(request=request) from err
+            raise self._transport_error(self._make_timeout_error(request, err), response) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise APIConnectionError(request=request) from err
+            raise self._transport_error(self._make_connection_error(request, err), response) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
@@ -1472,6 +1590,14 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
 
         return response, options
+
+    def _read(self, response: httpx2.Response) -> None:
+        """Read the body the way `send` does when it is not asked to stream."""
+        try:
+            response.read()
+        except BaseException:
+            response.close()
+            raise
 
     def _copy_and_prepare(self, options: FinalRequestOptions) -> FinalRequestOptions:
         """A copy of `options` with `extra_body` merged into the body, and the body and query prepared.
@@ -1778,7 +1904,11 @@ class _DefaultAsyncHttpxClient(httpx2.AsyncClient):
             if TCP_KEEPIDLE is not None:
                 socket_options.append((socket.IPPROTO_TCP, TCP_KEEPIDLE, 60))
 
-            proxy_map = {key: None if url is None else Proxy(url=url) for key, url in get_environment_proxies().items()}
+            proxy_map: dict[str, URL | str | Proxy | None] = {}
+            if (proxy := kwargs.pop("proxy", None)) is not None:
+                proxy_map["all://"] = proxy
+            elif kwargs.get("trust_env", True):
+                proxy_map.update(get_environment_proxies())
 
             transport_kwargs = {
                 arg: kwargs[arg] for arg in ("verify", "cert", "trust_env", "http1", "http2", "limits") if arg in kwargs
@@ -1804,12 +1934,6 @@ class _DefaultAsyncHttpxClient(httpx2.AsyncClient):
 
 try:
     from ._vendor import httpx_aiohttp
-except (ImportError, AttributeError):
-
-    class _DefaultAioHttpClient(httpx2.AsyncClient):
-        def __init__(self, **_kwargs: Any) -> None:
-            raise RuntimeError("To use the aiohttp client you must have installed the package with the `aiohttp` extra")
-else:
 
     class _DefaultAioHttpClient(httpx_aiohttp.Httpx2AiohttpClient):  # type: ignore
         def __init__(self, **kwargs: Any) -> None:
@@ -1818,6 +1942,11 @@ else:
             kwargs.setdefault("follow_redirects", True)
 
             super().__init__(**kwargs)
+except (ImportError, AttributeError):
+
+    class _DefaultAioHttpClient(httpx2.AsyncClient):
+        def __init__(self, **_kwargs: Any) -> None:
+            raise RuntimeError("To use the aiohttp client you must have installed the package with the `aiohttp` extra")
 
 
 if TYPE_CHECKING:
@@ -2023,7 +2152,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
         except BaseException as err:
-            finish_api_call_span(self, span, call.result(options, error=err, cast_to=cast_to))
+            self._finish_api_call_span(span, call.result(options, error=err, cast_to=cast_to))
             raise
 
     async def _request(
@@ -2052,7 +2181,10 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             try:
                 if chain is None:
                     response, prepared = await self._attempt_request(
-                        model_copy(input_options), stream=stream, retries_taken=retries_taken, call=call
+                        _keep_client_header_params(model_copy(input_options)),
+                        stream=stream,
+                        retries_taken=retries_taken,
+                        call=call,
                     )
                     if response.is_success:
                         result = await self._process_response(
@@ -2065,7 +2197,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                         )
                         if call is not None:
                             call_result = call.result(options, response=response, data=result, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return result
                 else:
                     request = APIRequest(
@@ -2075,17 +2207,16 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
                         stream_cls=stream_cls,
                         retries_taken=retries_taken,
                     )
+                    self._add_client_headers(request)
                     chain_result: Any = await chain(request)
-                    if not isinstance(chain_result, BaseAPIResponse) or chain_result.http_response.is_success:
+                    response = chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else chain_result
+                    if not isinstance(response, httpx2.Response) or response.is_success:
                         value = await self._finalize_middleware_result(chain_result, request)
                         if call is not None:
-                            last_response = (
-                                chain_result.http_response if isinstance(chain_result, BaseAPIResponse) else None
-                            )
+                            last_response = response if isinstance(response, httpx2.Response) else None
                             call_result = call.result(options, response=last_response, data=value, cast_to=cast_to)
-                            finish_api_call_span(self, call.span, call_result)
+                            self._finish_api_call_span(call.span, call_result)
                         return cast(Union[ResponseT, _AsyncStreamT], value)
-                    response = chain_result.http_response
             except Exception as err:
                 should_retry, failed_response = self._should_retry_exception(err)
                 if remaining_retries <= 0 or not should_retry:
@@ -2124,13 +2255,15 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
 
         raise RuntimeError("could not resolve response (should never happen)")
 
-    def _build_middleware_chain(self, call: ApiCall | None = None) -> AsyncCallNext | None:
+    def _build_middleware_chain(
+        self,
+        call: ApiCall | None = None,
+    ) -> AsyncCallNext | None:
         """Build the middleware invocation chain.
 
         The chain only depends on the immutable `self._middleware` tuple so it is built
         once at construction time. It is invoked once per HTTP attempt, inside the
-        SDK's retry loop, with that attempt's `APIRequest`. A traced API call builds
-        its own, whose attempts are recorded on `call`.
+        SDK's retry loop, with that attempt's `APIRequest`.
         """
         if not self._middleware:
             return None
@@ -2138,7 +2271,10 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         async def base_handler(req: APIRequest) -> AsyncAPIResponse[Any]:
             options = _prepare_middleware_options(req)
             response, prepared = await self._attempt_request(
-                options, stream=req.stream, retries_taken=req.retries_taken, call=call
+                options,
+                stream=req.stream,
+                retries_taken=req.retries_taken,
+                call=call,
             )
             return cast(
                 "AsyncAPIResponse[Any]",
@@ -2160,7 +2296,11 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             )
 
             async def handle(req: APIRequest) -> AsyncAPIResponse[Any]:
-                return await handler(req, call_next)
+                async def forward(next_req: APIRequest) -> AsyncAPIResponse[Any]:
+                    next_req._client_headers = req._client_headers
+                    return await call_next(next_req)
+
+                return await handler(req, forward)
 
             return handle
 
@@ -2206,7 +2346,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         options it was sent with — status handling (the retry policy, raising typed
         errors for the caller) happens above, where middleware can inspect error
         responses first. Connection failures raise typed errors (`APITimeoutError`,
-        `APIConnectionError`). `call`, an API call that has a span, records the attempt.
+        `APIConnectionError`).
         """
         options = await self._prepare_options(options)
 
@@ -2229,22 +2369,25 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             call.sending(request, options)
             if call.propagation:
                 inject_trace_headers(call.span, request.headers)
+        response: httpx2.Response | None = None
         try:
-            response = await self._client.send(
-                request,
-                stream=stream or self._should_stream_response_body(request=request),
-                **kwargs,
-            )
+            response = await self._client.send(request, stream=True, **kwargs)
+            streamed = stream or self._should_stream_response_body(request=request)
+            # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
+            if (streamed or not response.is_success) and hasattr(response, "stream"):
+                response.stream = AsyncResponseBody(response, self)
+            if not streamed:
+                await self._read(response)
         except httpx2.TimeoutException as err:
             log.debug("Encountered httpx2.TimeoutException", exc_info=True)
-            raise APITimeoutError(request=request) from err
+            raise self._transport_error(self._make_timeout_error(request, err), response) from err
         except Exception as err:
             if isinstance(err, AnthropicError):
                 # SDK-originated errors already carry their own type; don't wrap.
                 raise
 
             log.debug("Encountered Exception", exc_info=True)
-            raise APIConnectionError(request=request) from err
+            raise self._transport_error(self._make_connection_error(request, err), response) from err
 
         log.debug(
             'HTTP Response: %s %s "%i %s" %s',
@@ -2258,6 +2401,14 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
 
         return response, options
+
+    async def _read(self, response: httpx2.Response) -> None:
+        """Read the body the way `send` does when it is not asked to stream."""
+        try:
+            await response.aread()
+        except BaseException:
+            await response.aclose()
+            raise
 
     async def _copy_and_prepare(self, options: FinalRequestOptions) -> FinalRequestOptions:
         """A copy of `options` with `extra_body` merged into the body, and the body and query prepared.
@@ -2818,6 +2969,28 @@ def merge_headers(*layers: Mapping[str, Union[str, Omit]]) -> Dict[str, str]:
     return cast("Dict[str, str]", layer)
 
 
+_CLIENT_LEVEL_HEADER_PARAMS = frozenset(("anthropic-workspace-id", "anthropic-user-profile-id"))
+
+
+def _keep_client_header_params(options: FinalRequestOptions) -> FinalRequestOptions:
+    """Per-request header params arrive as `Omit` when unset, which would strip a value the
+    client itself sends (e.g. `AnthropicAWS(workspace_id=...)`, a credentials profile's
+    `workspace_id`, or `default_headers`). Drop those so the client-level header survives."""
+    headers = options.headers
+    if not is_given(headers) or not any(
+        name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit) for name, value in headers.items()
+    ):
+        return options
+
+    options = model_copy(options)
+    options.headers = {
+        name: value
+        for name, value in headers.items()
+        if not (name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit))
+    }
+    return options
+
+
 def _middleware_entry_mode(request: APIRequest) -> Literal["raw", "stream"] | None:
     """The raw-response mode the original caller entered the middleware chain with."""
     headers = request.options.headers
@@ -2834,10 +3007,11 @@ def _prepare_middleware_options(request: APIRequest) -> FinalRequestOptions:
     Returns a copy so that mutations made by the request pipeline never leak back
     into the `APIRequest` between separate `call_next(...)` invocations, with the
     raw-response header set so that the pipeline produces an `APIResponse` /
-    `AsyncAPIResponse` for the middleware chain.
+    `AsyncAPIResponse` for the middleware chain. Client headers that the chain left
+    unchanged are dropped, so they keep their precedence and stay out of the debug log.
     """
     options = model_copy(request.options)
-    headers = dict(options.headers) if is_given(options.headers) else {}
+    headers = {name: value for name, value in request.headers.items() if request._client_headers.get(name) != value}
     if headers.get(RAW_RESPONSE_HEADER) not in ("raw", "stream"):
         # plain calls (no raw-response header) are upgraded to "raw" so that the
         # middleware chain always operates on an `APIResponse` / `AsyncAPIResponse`;
@@ -2853,3 +3027,8 @@ def _expects_response_wrapper(cast_to: Any) -> bool:
     """Whether the given `cast_to` asks for the `APIResponse` wrapper itself."""
     origin = get_origin(cast_to) or cast_to
     return inspect.isclass(origin) and issubclass(origin, BaseAPIResponse)
+
+
+# Only the error reaches the retry policy, so this records the ones that must not be retried.
+# Held weakly, so an entry lasts as long as its error.
+errors_not_to_retry: WeakValueDictionary[int, AnthropicError] = WeakValueDictionary()

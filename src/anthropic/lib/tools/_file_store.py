@@ -13,7 +13,8 @@ import time
 import errno
 import shutil
 import hashlib
-from typing import IO, Union, NamedTuple
+import unicodedata
+from typing import IO, Union, Literal, NamedTuple
 from pathlib import Path, PurePosixPath
 from contextlib import suppress
 
@@ -154,7 +155,7 @@ class FileStore:
 
         def read() -> bytes | None:
             try:
-                f = _open_regular_file(rel_path, dest)
+                f = open_regular_file(rel_path, dest)
             except FileNotFoundError:
                 return None
             with f:
@@ -217,6 +218,10 @@ class FileStore:
 
         return await run_sync(one)
 
+    async def is_same_file(self, a: str, b: str) -> bool:
+        """Whether the disk has one file for `a` and `b`, however they are spelled."""
+        return await run_sync(is_same_file, self._resolve_under_root(a), self._resolve_under_root(b))
+
     async def move(self, src: str, dst: str) -> None:
         """Rename `src` to `dst`; an existing `dst` is refused. The banned
         store root as either end does nothing."""
@@ -250,7 +255,7 @@ class FileStore:
         await run_sync(delete)
 
     def _resolve_under_root(self, rel_path: str) -> Path:
-        norm = PurePosixPath(rel_path.replace("\\", "/").lstrip("/"))
+        norm = normalize_path(rel_path)
         if norm.is_absolute() or ".." in norm.parts:
             raise FileStoreError(FileStoreError.ESCAPES_ROOT, rel_path)
         return self._root.joinpath(*norm.parts)
@@ -285,6 +290,57 @@ class FileStore:
         if _old_enough_to_cache(st, walk_start_ns):
             self._hashes[rel] = _Hashed(st.st_mtime_ns, st.st_ctime_ns, st.st_size, sha)
         return sha
+
+
+def normalize_path(rel_path: str) -> PurePosixPath:
+    return PurePosixPath(rel_path.replace("\\", "/").lstrip("/"))
+
+
+#: The inodes that Windows reports for a file that has no ID. An ID has 64 or 128 bits.
+NO_FILE_ID = (0, 2**64 - 1, 2**128 - 1)
+
+#: Characters that HFS+, an older macOS file system, ignores in a name.
+IGNORED_BY_HFS = dict.fromkeys([*range(0x200C, 0x2010), *range(0x202A, 0x202F), *range(0x206A, 0x2070), 0xFEFF])
+
+
+def fold(name: str) -> str:
+    # A macOS disk usually ignores letter case and the Unicode form of a name.
+    return unicodedata.normalize("NFC", name.translate(IGNORED_BY_HFS).casefold())
+
+
+def file_id(path: Path) -> tuple[int, int] | Literal["missing", "no_id"]:
+    try:
+        # Follows no link: a command can replace a protected folder with a link to the working directory.
+        found = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return "missing"
+    return "no_id" if found.st_ino in NO_FILE_ID else (found.st_dev, found.st_ino)
+
+
+def is_same_file(a: Path, b: Path) -> bool:
+    """Return whether the disk has one file for `a` and `b`. Where it cannot tell, their names decide.
+
+    Raises `OSError` if the disk fails to look one of them up.
+    """
+    ids = {file_id(a), file_id(b)}
+    if "no_id" in ids or ids == {"missing"}:
+        return fold(str(a)) == fold(str(b))
+    if len(ids) == 1:
+        return True
+    if "missing" in ids or fold(str(a)) != fold(str(b)):
+        return False
+
+    # A network mount can make up an inode for each spelling of a name, but it lists only one of them.
+    pairs = zip((a, *a.parents), (b, *b.parents), strict=False)
+    return not any(x.name != y.name and {x.name, y.name}.issubset(os.listdir(x.parent)) for x, y in pairs)
+
+
+def is_inside(path: Path, root: Path) -> bool:
+    """Return whether the disk puts `path` in `root`, however the two are spelled. Both are resolved.
+
+    Raises `OSError` if the disk fails to look one of them up.
+    """
+    return path.is_relative_to(root) or any(is_same_file(folder, root) for folder in (path, *path.parents))
 
 
 # The helpers below block; they are always called via run_sync.
@@ -330,7 +386,7 @@ def _replace_via_temp(dest: Path, data: bytes, is_executable: bool) -> None:
         raise
 
 
-def _open_regular_file(rel_path: str, dest: Path) -> IO[bytes]:
+def open_regular_file(rel_path: str, dest: Path) -> IO[bytes]:
     # O_NONBLOCK: a FIFO fails the fstat check below instead of blocking the open.
     try:
         fd = os.open(dest, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK)
@@ -350,7 +406,7 @@ def _open_regular_file(rel_path: str, dest: Path) -> IO[bytes]:
 
 def _hash_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with _open_regular_file(path.name, path) as f:
+    with open_regular_file(path.name, path) as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
