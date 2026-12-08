@@ -4,13 +4,28 @@ import os
 import re
 import pathlib
 from typing import Any, Iterator, cast
+from datetime import datetime, timezone, timedelta
+from collections.abc import Awaitable
 
+import boto3
 import httpx2
 import pytest
+import time_machine
+from botocore.auth import SigV4Auth
 from botocore.utils import ContainerMetadataFetcher
+from botocore.awsrequest import AWSRequest
 from botocore.exceptions import EndpointConnectionError, CredentialRetrievalError
+from botocore.credentials import Credentials, RefreshableCredentials
 
-from anthropic import AnthropicAWS, AsyncAnthropicAWS, APIConnectionError
+from anthropic import (
+    AnthropicAWS,
+    AnthropicBedrock,
+    AsyncAnthropicAWS,
+    APIConnectionError,
+    AsyncAnthropicBedrock,
+    AnthropicBedrockMantle,
+    AsyncAnthropicBedrockMantle,
+)
 from anthropic._base_client import BaseClient
 from anthropic.lib.aws._auth import _get_session, get_auth_headers
 from anthropic.lib.aws._credentials import (
@@ -617,6 +632,84 @@ class TestGetAuthHeaders:
                 data="{}",
                 service_name="aws-external-anthropic",
             )
+
+
+# --- credentials that renew ---
+
+SIGV4_CLIENTS = {
+    "aws-external-anthropic": (AnthropicAWS, AsyncAnthropicAWS),
+    "bedrock": (AnthropicBedrock, AsyncAnthropicBedrock),
+    "bedrock-mantle": (AnthropicBedrockMantle, AsyncAnthropicBedrockMantle),
+}
+
+
+@pytest.mark.parametrize("short_lived", [True, False], ids=["short-lived", "static"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize("service_name", SIGV4_CLIENTS)
+async def test_signs_with_one_set_of_credentials(
+    service_name: str, sync: bool, short_lived: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    renewals = 0
+
+    def renew() -> dict[str, str]:
+        nonlocal renewals
+        renewals += 1
+        return {
+            "access_key": f"example-access-key-{renewals}",
+            "secret_key": f"example-secret-key-{renewals}",
+            "token": f"example-session-token-{renewals}",
+            # `botocore` renews credentials with under 15 minutes left each time one of their values is read.
+            "expiry_time": (datetime.now(timezone.utc) + timedelta(minutes=14)).isoformat(),
+        }
+
+    requests: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={"foo": "bar"})
+
+    for name in ("ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_AWS_WORKSPACE_ID", "ws-123")
+
+    with time_machine.travel("2026-01-02T03:04:05Z", tick=False):
+        credentials = (
+            RefreshableCredentials.create_from_metadata(renew(), renew, "example")
+            if short_lived
+            else Credentials("example-access-key-0", "example-secret-key-0", "example-session-token-0")
+        )
+
+        def get_credentials(_session: boto3.Session) -> Credentials:
+            return credentials
+
+        monkeypatch.setattr(boto3.Session, "get_credentials", get_credentials)
+
+        http_client = (httpx2.Client if sync else httpx2.AsyncClient)(transport=httpx2.MockTransport(respond))
+        message = (
+            SIGV4_CLIENTS[service_name][0 if sync else 1](aws_region="us-east-1", http_client=cast(Any, http_client))
+        ).messages.create(max_tokens=1, model="claude-haiku-4-5", messages=[{"role": "user", "content": "hi"}])
+        if not sync:
+            await cast("Awaitable[object]", message)
+
+        [request] = requests
+        used = re.search(r"Credential=example-access-key-(\d+)/", request.headers["authorization"])
+        assert used is not None
+        added = {"authorization", "x-amz-date", "x-amz-security-token"}
+        expected = AWSRequest(
+            method=request.method,
+            url=str(request.url),
+            headers={name: value for name, value in request.headers.items() if name not in {*added, "connection"}},
+            data=request.content,
+        )
+        SigV4Auth(
+            Credentials(
+                f"example-access-key-{used[1]}", f"example-secret-key-{used[1]}", f"example-session-token-{used[1]}"
+            ),
+            service_name,
+            "us-east-1",
+        ).add_auth(expected)
+
+    assert {name: request.headers[name] for name in added} == {name: expected.headers[name] for name in added}
 
 
 # --- credentials endpoint ---
