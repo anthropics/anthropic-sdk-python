@@ -345,6 +345,7 @@ from .storage_quota_exceeded_error import StorageQuotaExceededError as StorageQu
 from .user_profile_not_found_error import UserProfileNotFoundError as UserProfileNotFoundError
 from .web_search_tool_result_block import WebSearchToolResultBlock as WebSearchToolResultBlock
 from .web_search_tool_result_error import WebSearchToolResultError as WebSearchToolResultError
+from .beta_cmek_not_ruled_out_error import BetaCMEKNotRuledOutError as BetaCMEKNotRuledOutError
 from .browser_hold_key_config_param import BrowserHoldKeyConfigParam as BrowserHoldKeyConfigParam
 from .browser_javascript_exec_input import BrowserJavascriptExecInput as BrowserJavascriptExecInput
 from .browser_left_click_drag_input import BrowserLeftClickDragInput as BrowserLeftClickDragInput
@@ -530,6 +531,10 @@ from .user_profile_not_found_error_details import UserProfileNotFoundErrorDetail
 from .web_search_tool_result_block_content import WebSearchToolResultBlockContent as WebSearchToolResultBlockContent
 from .bash_code_execution_tool_result_block import BashCodeExecutionToolResultBlock as BashCodeExecutionToolResultBlock
 from .bash_code_execution_tool_result_error import BashCodeExecutionToolResultError as BashCodeExecutionToolResultError
+from .beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDetails as BetaCMEKNotRuledOutErrorDetails
+from .beta_cmek_operation_unsupported_error import (
+    BetaCMEKOperationUnsupportedError as BetaCMEKOperationUnsupportedError,
+)
 from .browser_state_change_tab_opened_param import BrowserStateChangeTabOpenedParam as BrowserStateChangeTabOpenedParam
 from .cache_miss_previous_message_not_found import CacheMissPreviousMessageNotFound as CacheMissPreviousMessageNotFound
 from .citation_content_block_location_param import (
@@ -567,6 +572,9 @@ from .bash_code_execution_output_block_param import (
 )
 from .bash_code_execution_result_block_param import (
     BashCodeExecutionResultBlockParam as BashCodeExecutionResultBlockParam,
+)
+from .beta_remote_sessions_not_enabled_error import (
+    BetaRemoteSessionsNotEnabledError as BetaRemoteSessionsNotEnabledError,
 )
 from .beta_unsupported_charset_error_details import (
     BetaUnsupportedCharsetErrorDetails as BetaUnsupportedCharsetErrorDetails,
@@ -819,6 +827,9 @@ from .text_editor_code_execution_tool_result_error import (
 from .text_editor_code_execution_view_result_block import (
     TextEditorCodeExecutionViewResultBlock as TextEditorCodeExecutionViewResultBlock,
 )
+from .beta_cmek_operation_unsupported_error_details import (
+    BetaCMEKOperationUnsupportedErrorDetails as BetaCMEKOperationUnsupportedErrorDetails,
+)
 from .browser_state_change_download_completed_param import (
     BrowserStateChangeDownloadCompletedParam as BrowserStateChangeDownloadCompletedParam,
 )
@@ -839,6 +850,9 @@ from .response_computer_middle_click_tool_use_block import (
 )
 from .response_computer_triple_click_tool_use_block import (
     ResponseComputerTripleClickToolUseBlock as ResponseComputerTripleClickToolUseBlock,
+)
+from .beta_remote_sessions_not_enabled_error_details import (
+    BetaRemoteSessionsNotEnabledErrorDetails as BetaRemoteSessionsNotEnabledErrorDetails,
 )
 from .compaction_tool_changes_mismatch_error_details import (
     CompactionToolChangesMismatchErrorDetails as CompactionToolChangesMismatchErrorDetails,

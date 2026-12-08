@@ -21,6 +21,7 @@ from ..change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDeta
 from ..compaction_unavailable_error_details import CompactionUnavailableErrorDetails
 from ..storage_quota_exceeded_error_details import StorageQuotaExceededErrorDetails
 from ..user_profile_not_found_error_details import UserProfileNotFoundErrorDetails
+from ..beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDetails
 from ..media_processing_failed_error_details import MediaProcessingFailedErrorDetails
 from .cmek_context_unavailable_error_details import CMEKContextUnavailableErrorDetails
 from .cmek_key_network_blocked_error_details import CMEKKeyNetworkBlockedErrorDetails
@@ -61,8 +62,10 @@ from .organization_url_fetch_disabled_error_details import OrganizationURLFetchD
 from .workspace_human_review_disabled_error_details import WorkspaceHumanReviewDisabledErrorDetails
 from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFoundErrorDetails
 from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
+from ..beta_cmek_operation_unsupported_error_details import BetaCMEKOperationUnsupportedErrorDetails
 from ..compaction_nothing_to_summarize_error_details import CompactionNothingToSummarizeErrorDetails
 from ..beta.beta_too_many_report_groups_error_details import BetaTooManyReportGroupsErrorDetails
+from ..beta_remote_sessions_not_enabled_error_details import BetaRemoteSessionsNotEnabledErrorDetails
 from ..compaction_tool_changes_mismatch_error_details import CompactionToolChangesMismatchErrorDetails
 from ..skill_read_blocked_undecryptable_error_details import SkillReadBlockedUndecryptableErrorDetails
 from .request_body_encoding_unsupported_error_details import RequestBodyEncodingUnsupportedErrorDetails
@@ -100,19 +103,23 @@ from ..beta.organization.beta_block_not_removed_error_details import BetaBlockNo
 from ..beta.organization.beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails
 from ..beta.beta_authorization_check_unavailable_error_details import BetaAuthorizationCheckUnavailableErrorDetails
 from ..beta.organization.beta_block_not_recorded_error_details import BetaBlockNotRecordedErrorDetails
+from ..beta.organization.beta_repository_renamed_error_details import BetaRepositoryRenamedErrorDetails
 from ..beta.organization.beta_unsupported_region_error_details import BetaUnsupportedRegionErrorDetails
 from ..organization.workspace_created_incomplete_error_details import WorkspaceCreatedIncompleteErrorDetails
 from ..beta.organization.beta_invalid_storage_arn_error_details import BetaInvalidStorageARNErrorDetails
 from ..beta.organization.beta_too_many_connectors_error_details import BetaTooManyConnectorsErrorDetails
 from ..beta.organization.beta_cannot_sign_out_self_error_details import BetaCannotSignOutSelfErrorDetails
+from ..beta.organization.beta_plugin_not_available_error_details import BetaPluginNotAvailableErrorDetails
 from ..beta.organization.beta_provider_not_allowed_error_details import BetaProviderNotAllowedErrorDetails
 from ..beta.organization.beta_rbac_group_not_found_error_details import BetaRBACGroupNotFoundErrorDetails
 from ..beta.organization.beta_registration_pending_error_details import BetaRegistrationPendingErrorDetails
+from ..beta.organization.beta_repository_read_only_error_details import BetaRepositoryReadOnlyErrorDetails
 from ..organization.external_key_validation_failed_error_details import ExternalKeyValidationFailedErrorDetails
 from ..organization.rbac_group_grants_owner_access_error_details import RBACGroupGrantsOwnerAccessErrorDetails
 from ..beta.organization.beta_api_key_scope_missing_error_details import BetaAPIKeyScopeMissingErrorDetails
 from ..beta.organization.beta_cannot_sign_out_owner_error_details import BetaCannotSignOutOwnerErrorDetails
 from ..beta.organization.beta_connector_unavailable_error_details import BetaConnectorUnavailableErrorDetails
+from ..beta.organization.beta_plugin_limit_exceeded_error_details import BetaPluginLimitExceededErrorDetails
 from ..organization.storage_attached_during_archive_error_details import StorageAttachedDuringArchiveErrorDetails
 from ..organization.workspace_member_limit_exceeded_error_details import WorkspaceMemberLimitExceededErrorDetails
 from ..beta.organization.beta_storage_not_attachable_error_details import BetaStorageNotAttachableErrorDetails
@@ -122,7 +129,9 @@ from ..beta.organization.beta_external_storage_in_use_error_details import BetaE
 from ..organization.external_key_validation_timed_out_error_details import ExternalKeyValidationTimedOutErrorDetails
 from ..beta.organization.beta_connector_request_denied_error_details import BetaConnectorRequestDeniedErrorDetails
 from ..beta.organization.beta_connector_requires_setup_error_details import BetaConnectorRequiresSetupErrorDetails
+from ..beta.organization.beta_repository_not_available_error_details import BetaRepositoryNotAvailableErrorDetails
 from ..beta.organization.beta_storage_capacity_reached_error_details import BetaStorageCapacityReachedErrorDetails
+from ..beta.organization.beta_repository_limit_exceeded_error_details import BetaRepositoryLimitExceededErrorDetails
 from ..organization.rbac_group_owner_access_unconfirmed_error_details import RBACGroupOwnerAccessUnconfirmedErrorDetails
 from ..beta.organization.beta_connector_request_approved_error_details import BetaConnectorRequestApprovedErrorDetails
 from ..beta.organization.beta_storage_already_registered_error_details import BetaStorageAlreadyRegisteredErrorDetails
@@ -381,6 +390,15 @@ ErrorDetails: TypeAlias = Annotated[
         BetaSlackChannelSetUpSettingsConflictErrorDetails,
         BetaBundleAttachmentNotSupportedErrorDetails,
         BetaBundleOnCallErrorDetails,
+        BetaCMEKNotRuledOutErrorDetails,
+        BetaCMEKOperationUnsupportedErrorDetails,
+        BetaPluginLimitExceededErrorDetails,
+        BetaPluginNotAvailableErrorDetails,
+        BetaRemoteSessionsNotEnabledErrorDetails,
+        BetaRepositoryLimitExceededErrorDetails,
+        BetaRepositoryNotAvailableErrorDetails,
+        BetaRepositoryReadOnlyErrorDetails,
+        BetaRepositoryRenamedErrorDetails,
     ],
     UnionDiscriminator("error_code"),
 ]

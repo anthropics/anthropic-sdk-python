@@ -40,6 +40,7 @@ from .types.change_outcome_unknown_error import ChangeOutcomeUnknownError
 from .types.compaction_unavailable_error import CompactionUnavailableError
 from .types.storage_quota_exceeded_error import StorageQuotaExceededError
 from .types.user_profile_not_found_error import UserProfileNotFoundError
+from .types.beta_cmek_not_ruled_out_error import BetaCMEKNotRuledOutError
 from .types.media_processing_failed_error import MediaProcessingFailedError
 from .types.beta_unsupported_charset_error import BetaUnsupportedCharsetError
 from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
@@ -75,10 +76,12 @@ from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExcee
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
 from .types.beta.beta_environment_not_found_error import BetaEnvironmentNotFoundError
 from .types.beta.beta_report_page_too_large_error import BetaReportPageTooLargeError
+from .types.beta_cmek_operation_unsupported_error import BetaCMEKOperationUnsupportedError
 from .types.compaction_nothing_to_summarize_error import CompactionNothingToSummarizeError
 from .types.shared.cmek_context_unavailable_error import CMEKContextUnavailableError
 from .types.shared.cmek_key_network_blocked_error import CMEKKeyNetworkBlockedError
 from .types.beta.beta_too_many_report_groups_error import BetaTooManyReportGroupsError
+from .types.beta_remote_sessions_not_enabled_error import BetaRemoteSessionsNotEnabledError
 from .types.compaction_tool_changes_mismatch_error import CompactionToolChangesMismatchError
 from .types.shared.sandbox_egress_restricted_error import SandboxEgressRestrictedError
 from .types.skill_read_blocked_undecryptable_error import SkillReadBlockedUndecryptableError
@@ -121,20 +124,24 @@ from .types.beta.organization.beta_plugin_name_taken_error import BetaPluginName
 from .types.shared.request_body_encoding_unsupported_error import RequestBodyEncodingUnsupportedError
 from .types.beta.beta_authorization_check_unavailable_error import BetaAuthorizationCheckUnavailableError
 from .types.beta.organization.beta_block_not_recorded_error import BetaBlockNotRecordedError
+from .types.beta.organization.beta_repository_renamed_error import BetaRepositoryRenamedError
 from .types.beta.organization.beta_unsupported_region_error import BetaUnsupportedRegionError
 from .types.organization.workspace_created_incomplete_error import WorkspaceCreatedIncompleteError
 from .types.shared.claude_code_key_creator_not_member_error import ClaudeCodeKeyCreatorNotMemberError
 from .types.beta.organization.beta_invalid_storage_arn_error import BetaInvalidStorageARNError
 from .types.beta.organization.beta_too_many_connectors_error import BetaTooManyConnectorsError
 from .types.beta.organization.beta_cannot_sign_out_self_error import BetaCannotSignOutSelfError
+from .types.beta.organization.beta_plugin_not_available_error import BetaPluginNotAvailableError
 from .types.beta.organization.beta_provider_not_allowed_error import BetaProviderNotAllowedError
 from .types.beta.organization.beta_rbac_group_not_found_error import BetaRBACGroupNotFoundError
 from .types.beta.organization.beta_registration_pending_error import BetaRegistrationPendingError
+from .types.beta.organization.beta_repository_read_only_error import BetaRepositoryReadOnlyError
 from .types.organization.external_key_validation_failed_error import ExternalKeyValidationFailedError
 from .types.organization.rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError
 from .types.beta.organization.beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError
 from .types.beta.organization.beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError
 from .types.beta.organization.beta_connector_unavailable_error import BetaConnectorUnavailableError
+from .types.beta.organization.beta_plugin_limit_exceeded_error import BetaPluginLimitExceededError
 from .types.organization.storage_attached_during_archive_error import StorageAttachedDuringArchiveError
 from .types.organization.workspace_member_limit_exceeded_error import WorkspaceMemberLimitExceededError
 from .types.shared.request_body_too_large_after_decoding_error import RequestBodyTooLargeAfterDecodingError
@@ -147,7 +154,9 @@ from .types.shared.linked_organization_billing_unavailable_error import LinkedOr
 from .types.shared.linked_organization_spend_limit_reached_error import LinkedOrganizationSpendLimitReachedError
 from .types.beta.organization.beta_connector_request_denied_error import BetaConnectorRequestDeniedError
 from .types.beta.organization.beta_connector_requires_setup_error import BetaConnectorRequiresSetupError
+from .types.beta.organization.beta_repository_not_available_error import BetaRepositoryNotAvailableError
 from .types.beta.organization.beta_storage_capacity_reached_error import BetaStorageCapacityReachedError
+from .types.beta.organization.beta_repository_limit_exceeded_error import BetaRepositoryLimitExceededError
 from .types.organization.rbac_group_owner_access_unconfirmed_error import RBACGroupOwnerAccessUnconfirmedError
 from .types.beta.organization.beta_connector_request_approved_error import BetaConnectorRequestApprovedError
 from .types.beta.organization.beta_storage_already_registered_error import BetaStorageAlreadyRegisteredError
@@ -247,6 +256,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "cmek_key_disabled"): CMEKKeyDisabledError,
     (400, "cmek_key_network_blocked"): CMEKKeyNetworkBlockedError,
     (400, "cmek_not_approved"): BetaCMEKNotApprovedError,
+    (400, "cmek_not_ruled_out"): BetaCMEKNotRuledOutError,
+    (400, "cmek_operation_unsupported"): BetaCMEKOperationUnsupportedError,
     (400, "compaction_block_ambiguous"): CompactionBlockAmbiguousError,
     (400, "compaction_block_misplaced"): CompactionBlockMisplacedError,
     (400, "compaction_content_mismatch"): CompactionContentMismatchError,
@@ -294,12 +305,18 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "organization_type_not_supported"): OrganizationTypeNotSupportedError,
     (400, "organization_url_fetch_disabled"): OrganizationURLFetchDisabledError,
     (400, "parent_organization_required"): ParentOrganizationRequiredError,
+    (400, "plugin_limit_exceeded"): BetaPluginLimitExceededError,
+    (400, "plugin_not_available"): BetaPluginNotAvailableError,
     (400, "provider_not_allowed"): BetaProviderNotAllowedError,
     (400, "rbac_group_grants_owner_access"): RBACGroupGrantsOwnerAccessError,
     (400, "rbac_group_order_limit_exceeded"): BetaRBACGroupOrderLimitExceededError,
     (400, "rbac_group_owner_access_unconfirmed"): RBACGroupOwnerAccessUnconfirmedError,
     (400, "region_not_supported"): BetaRegionNotSupportedError,
     (400, "report_page_too_large"): BetaReportPageTooLargeError,
+    (400, "repository_limit_exceeded"): BetaRepositoryLimitExceededError,
+    (400, "repository_not_available"): BetaRepositoryNotAvailableError,
+    (400, "repository_read_only"): BetaRepositoryReadOnlyError,
+    (400, "repository_renamed"): BetaRepositoryRenamedError,
     (400, "request_body_encoding_invalid"): RequestBodyEncodingInvalidError,
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,
@@ -347,6 +364,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "environment_create_disabled"): BetaEnvironmentCreateDisabledError,
     (403, "environment_update_disabled"): BetaEnvironmentUpdateDisabledError,
     (403, "organization_level_scoped_api_key_required"): BetaOrganizationLevelScopedAPIKeyRequiredError,
+    (403, "remote_sessions_not_enabled"): BetaRemoteSessionsNotEnabledError,
     (403, "sandbox_egress_restricted"): SandboxEgressRestrictedError,
     (403, "spend_limits_admin_api_writes_not_enabled"): BetaSpendLimitsAdminAPIWritesNotEnabledError,
     (403, "user_profile_billing_not_authorized"): UserProfileBillingNotAuthorizedError,

@@ -1326,6 +1326,8 @@ from anthropic.types import (
     BetaAuthenticationErrorObject,
     BetaBillingErrorObject,
     BetaCMEKNotApprovedErrorDetails,
+    BetaCMEKNotRuledOutErrorDetails,
+    BetaCMEKOperationUnsupportedErrorDetails,
     BetaCurrency,
     BetaErrorObject,
     BetaErrorResponse,
@@ -1343,6 +1345,7 @@ from anthropic.types import (
     BetaPermissionErrorObject,
     BetaRateLimitErrorObject,
     BetaRegionNotSupportedErrorDetails,
+    BetaRemoteSessionsNotEnabledErrorDetails,
     BetaRequestBodyTimeoutErrorDetails,
     BetaStorageInUseErrorDetails,
     BetaStorageNotApprovedErrorDetails,
@@ -1358,6 +1361,8 @@ from anthropic.types import (
     BetaPermissionError,
     BetaRateLimitError,
     BetaCMEKNotApprovedError,
+    BetaCMEKNotRuledOutError,
+    BetaCMEKOperationUnsupportedError,
     BetaExternalKeyNotFoundError,
     BetaExternalKeyProviderMismatchError,
     BetaGCPProjectNotVerifiedError,
@@ -1366,6 +1371,7 @@ from anthropic.types import (
     BetaRequestBodyTimeoutError,
     BetaStorageNotApprovedError,
     BetaUnsupportedCharsetError,
+    BetaRemoteSessionsNotEnabledError,
     BetaGCPProjectControlledByAnotherOrganizationError,
     BetaStorageInUseError,
 )
@@ -4394,11 +4400,23 @@ from anthropic.types.beta.organization import (
     BetaClaudeTagWritesNotEnabledErrorDetails,
     BetaComplianceConfigurationRestrictedErrorDetails,
     BetaOrganizationLevelScopedAPIKeyRequiredErrorDetails,
+    BetaPluginLimitExceededErrorDetails,
+    BetaPluginNotAvailableErrorDetails,
+    BetaRepositoryLimitExceededErrorDetails,
+    BetaRepositoryNotAvailableErrorDetails,
+    BetaRepositoryReadOnlyErrorDetails,
+    BetaRepositoryRenamedErrorDetails,
     BetaSlackChannelSetUpEnvironmentNotFoundErrorDetails,
     BetaSlackChannelSetUpSettingsConflictErrorDetails,
     BetaSlackChannelSetUpSettingsRefusedErrorDetails,
     BetaBundleAttachmentNotSupportedError,
     BetaBundleOnCallError,
+    BetaPluginLimitExceededError,
+    BetaPluginNotAvailableError,
+    BetaRepositoryLimitExceededError,
+    BetaRepositoryNotAvailableError,
+    BetaRepositoryReadOnlyError,
+    BetaRepositoryRenamedError,
     BetaSlackChannelSetUpSettingsRefusedError,
     BetaAPIKeyScopeMissingError,
     BetaClaudeTagWritesNotEnabledError,
@@ -4455,6 +4473,32 @@ Methods:
 - <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">BetaClaudeTagBundle</a></code>
 - <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundle_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">BetaClaudeTagBundle</a></code>
 - <code title="get /v1/organizations/claude_tag/bundles">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundle_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">SyncPageCursor[BetaClaudeTagBundle]</a></code>
+
+##### Plugins
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import BetaClaudeTagBundlePlugins
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/plugins">client.beta.organization.claude_tag.bundles.plugins.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/plugins.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_plugins.py">BetaClaudeTagBundlePlugins</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/plugins">client.beta.organization.claude_tag.bundles.plugins.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/plugins.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/plugin_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_plugins.py">BetaClaudeTagBundlePlugins</a></code>
+
+##### Repositories
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import BetaClaudeTagBundleRepositories
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/repository_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
 
 ##### Targets
 

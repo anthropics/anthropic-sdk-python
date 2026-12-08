@@ -123,6 +123,7 @@ from .beta_block_not_recorded_error import BetaBlockNotRecordedError as BetaBloc
 from .beta_connector_request_status import BetaConnectorRequestStatus as BetaConnectorRequestStatus
 from .beta_deleted_external_storage import BetaDeletedExternalStorage as BetaDeletedExternalStorage
 from .beta_plugin_target_rbac_group import BetaPluginTargetRBACGroup as BetaPluginTargetRBACGroup
+from .beta_repository_renamed_error import BetaRepositoryRenamedError as BetaRepositoryRenamedError
 from .beta_unsupported_region_error import BetaUnsupportedRegionError as BetaUnsupportedRegionError
 from .connector_request_deny_params import ConnectorRequestDenyParams as ConnectorRequestDenyParams
 from .connector_request_list_params import ConnectorRequestListParams as ConnectorRequestListParams
@@ -153,10 +154,12 @@ from .beta_analytics_usage_users_item import BetaAnalyticsUsageUsersItem as Beta
 from .beta_api_key_organization_scope import BetaAPIKeyOrganizationScope as BetaAPIKeyOrganizationScope
 from .beta_cannot_sign_out_self_error import BetaCannotSignOutSelfError as BetaCannotSignOutSelfError
 from .beta_claude_tag_setting_sources import BetaClaudeTagSettingSources as BetaClaudeTagSettingSources
+from .beta_plugin_not_available_error import BetaPluginNotAvailableError as BetaPluginNotAvailableError
 from .beta_plugin_target_organization import BetaPluginTargetOrganization as BetaPluginTargetOrganization
 from .beta_provider_not_allowed_error import BetaProviderNotAllowedError as BetaProviderNotAllowedError
 from .beta_rbac_group_not_found_error import BetaRBACGroupNotFoundError as BetaRBACGroupNotFoundError
 from .beta_registration_pending_error import BetaRegistrationPendingError as BetaRegistrationPendingError
+from .beta_repository_read_only_error import BetaRepositoryReadOnlyError as BetaRepositoryReadOnlyError
 from .beta_scan_pending_error_details import BetaScanPendingErrorDetails as BetaScanPendingErrorDetails
 from .beta_analytics_artifact_activity import BetaAnalyticsArtifactActivity as BetaAnalyticsArtifactActivity
 from .beta_analytics_artifact_group_by import BetaAnalyticsArtifactGroupBy as BetaAnalyticsArtifactGroupBy
@@ -170,6 +173,7 @@ from .beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError as Bet
 from .beta_claude_tag_reply_mode_param import BetaClaudeTagReplyModeParam as BetaClaudeTagReplyModeParam
 from .beta_connector_unavailable_error import BetaConnectorUnavailableError as BetaConnectorUnavailableError
 from .beta_gcp_external_storage_config import BetaGCPExternalStorageConfig as BetaGCPExternalStorageConfig
+from .beta_plugin_limit_exceeded_error import BetaPluginLimitExceededError as BetaPluginLimitExceededError
 from .beta_spend_limit_seat_tier_scope import BetaSpendLimitSeatTierScope as BetaSpendLimitSeatTierScope
 from .beta_spend_limit_workspace_scope import BetaSpendLimitWorkspaceScope as BetaSpendLimitWorkspaceScope
 from .beta_telemetry_destination_state import BetaTelemetryDestinationState as BetaTelemetryDestinationState
@@ -213,6 +217,7 @@ from .beta_analytics_skill_cowork_metrics import BetaAnalyticsSkillCoworkMetrics
 from .beta_analytics_skill_office_metrics import BetaAnalyticsSkillOfficeMetrics as BetaAnalyticsSkillOfficeMetrics
 from .beta_connector_request_denied_error import BetaConnectorRequestDeniedError as BetaConnectorRequestDeniedError
 from .beta_connector_requires_setup_error import BetaConnectorRequiresSetupError as BetaConnectorRequiresSetupError
+from .beta_repository_not_available_error import BetaRepositoryNotAvailableError as BetaRepositoryNotAvailableError
 from .beta_skill_name_taken_error_details import BetaSkillNameTakenErrorDetails as BetaSkillNameTakenErrorDetails
 from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope as BetaSpendLimitOrganizationScope
 from .beta_storage_capacity_reached_error import BetaStorageCapacityReachedError as BetaStorageCapacityReachedError
@@ -230,6 +235,7 @@ from .beta_claude_tag_reply_mode_automatic import BetaClaudeTagReplyModeAutomati
 from .beta_compliance_settings_state_param import BetaComplianceSettingsStateParam as BetaComplianceSettingsStateParam
 from .beta_deleted_connector_request_block import BetaDeletedConnectorRequestBlock as BetaDeletedConnectorRequestBlock
 from .beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails as BetaPluginNameTakenErrorDetails
+from .beta_repository_limit_exceeded_error import BetaRepositoryLimitExceededError as BetaRepositoryLimitExceededError
 from .beta_analytics_connector_chat_metrics import (
     BetaAnalyticsConnectorChatMetrics as BetaAnalyticsConnectorChatMetrics,
 )
@@ -251,6 +257,9 @@ from .beta_draining_external_storage_status import (
 )
 from .beta_external_key_attached_attachment import (
     BetaExternalKeyAttachedAttachment as BetaExternalKeyAttachedAttachment,
+)
+from .beta_repository_renamed_error_details import (
+    BetaRepositoryRenamedErrorDetails as BetaRepositoryRenamedErrorDetails,
 )
 from .beta_service_account_workspace_member import (
     BetaServiceAccountWorkspaceMember as BetaServiceAccountWorkspaceMember,
@@ -355,6 +364,9 @@ from .beta_data_residency_update_config_param import (
 from .beta_external_key_unattached_attachment import (
     BetaExternalKeyUnattachedAttachment as BetaExternalKeyUnattachedAttachment,
 )
+from .beta_plugin_not_available_error_details import (
+    BetaPluginNotAvailableErrorDetails as BetaPluginNotAvailableErrorDetails,
+)
 from .beta_provider_not_allowed_error_details import (
     BetaProviderNotAllowedErrorDetails as BetaProviderNotAllowedErrorDetails,
 )
@@ -363,6 +375,9 @@ from .beta_rbac_group_not_found_error_details import (
 )
 from .beta_registration_pending_error_details import (
     BetaRegistrationPendingErrorDetails as BetaRegistrationPendingErrorDetails,
+)
+from .beta_repository_read_only_error_details import (
+    BetaRepositoryReadOnlyErrorDetails as BetaRepositoryReadOnlyErrorDetails,
 )
 from .beta_storage_attach_limit_reached_error import (
     BetaStorageAttachLimitReachedError as BetaStorageAttachLimitReachedError,
@@ -429,6 +444,9 @@ from .beta_organization_rate_limit_model_group import (
 )
 from .beta_organization_webhook_endpoint_state import (
     BetaOrganizationWebhookEndpointState as BetaOrganizationWebhookEndpointState,
+)
+from .beta_plugin_limit_exceeded_error_details import (
+    BetaPluginLimitExceededErrorDetails as BetaPluginLimitExceededErrorDetails,
 )
 from .beta_telemetry_destination_state_enabled import (
     BetaTelemetryDestinationStateEnabled as BetaTelemetryDestinationStateEnabled,
@@ -532,6 +550,9 @@ from .beta_connector_request_denied_error_details import (
 from .beta_connector_requires_setup_error_details import (
     BetaConnectorRequiresSetupErrorDetails as BetaConnectorRequiresSetupErrorDetails,
 )
+from .beta_repository_not_available_error_details import (
+    BetaRepositoryNotAvailableErrorDetails as BetaRepositoryNotAvailableErrorDetails,
+)
 from .beta_spend_limit_organization_service_scope import (
     BetaSpendLimitOrganizationServiceScope as BetaSpendLimitOrganizationServiceScope,
 )
@@ -555,6 +576,9 @@ from .beta_claude_tag_slack_default_setting_source import (
 )
 from .beta_compliance_settings_state_enabled_param import (
     BetaComplianceSettingsStateEnabledParam as BetaComplianceSettingsStateEnabledParam,
+)
+from .beta_repository_limit_exceeded_error_details import (
+    BetaRepositoryLimitExceededErrorDetails as BetaRepositoryLimitExceededErrorDetails,
 )
 from .beta_telemetry_destination_workspaces_params import (
     BetaTelemetryDestinationWorkspacesParams as BetaTelemetryDestinationWorkspacesParams,

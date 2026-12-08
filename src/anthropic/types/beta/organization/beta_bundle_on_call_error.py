@@ -7,9 +7,7 @@ __all__ = ["BetaBundleOnCallError"]
 
 
 class BetaBundleOnCallError(BadRequestError):
-    """
-    This Bundle's instructions are managed in claude.ai and can't be changed through the API.
-    """
+    """This Bundle is managed in claude.ai and can't be changed through the API."""
 
     error_code: Literal["bundle_on_call"]  # pyright: ignore[reportIncompatibleVariableOverride]
     details: BetaBundleOnCallErrorDetails  # pyright: ignore[reportIncompatibleVariableOverride]
