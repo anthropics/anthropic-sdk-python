@@ -20,7 +20,7 @@ class TestUsageReport:
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
         usage_report = client.beta.organization.analytics.usage_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncReportPageCursor[BetaAnalyticsUsageReportTimeBucket], usage_report, path=["response"])
@@ -28,7 +28,7 @@ class TestUsageReport:
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         usage_report = client.beta.organization.analytics.usage_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             bucket_width="1d",
             claude_tag_categories=["engaged"],
             claude_tag_user_ids=["U0123ABCDEF"],
@@ -51,7 +51,7 @@ class TestUsageReport:
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
         response = client.beta.organization.analytics.usage_report.with_raw_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
 
@@ -63,7 +63,7 @@ class TestUsageReport:
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
         with client.beta.organization.analytics.usage_report.with_streaming_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -85,7 +85,7 @@ class TestAsyncUsageReport:
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
         usage_report = await async_client.beta.organization.analytics.usage_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncReportPageCursor[BetaAnalyticsUsageReportTimeBucket], usage_report, path=["response"])
@@ -93,7 +93,7 @@ class TestAsyncUsageReport:
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         usage_report = await async_client.beta.organization.analytics.usage_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             bucket_width="1d",
             claude_tag_categories=["engaged"],
             claude_tag_user_ids=["U0123ABCDEF"],
@@ -116,7 +116,7 @@ class TestAsyncUsageReport:
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.analytics.usage_report.with_raw_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
 
@@ -128,7 +128,7 @@ class TestAsyncUsageReport:
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.analytics.usage_report.with_streaming_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
