@@ -17,6 +17,9 @@ from .beta_compliance_review_notice_kind import BetaComplianceReviewNoticeKind a
 from .beta_compliance_review_case_order_by import BetaComplianceReviewCaseOrderBy as BetaComplianceReviewCaseOrderBy
 from .beta_compliance_review_determination import BetaComplianceReviewDetermination as BetaComplianceReviewDetermination
 from .beta_compliance_review_verdict_param import BetaComplianceReviewVerdictParam as BetaComplianceReviewVerdictParam
+from .beta_compliance_review_refusal_action import (
+    BetaComplianceReviewRefusalAction as BetaComplianceReviewRefusalAction,
+)
 from .beta_compliance_review_message_details import (
     BetaComplianceReviewMessageDetails as BetaComplianceReviewMessageDetails,
 )
@@ -31,9 +34,6 @@ from .beta_compliance_review_safeguards_reason import (
 )
 from .beta_compliance_review_case_status_filter import (
     BetaComplianceReviewCaseStatusFilter as BetaComplianceReviewCaseStatusFilter,
-)
-from .beta_compliance_review_enforcement_action import (
-    BetaComplianceReviewEnforcementAction as BetaComplianceReviewEnforcementAction,
 )
 from .beta_compliance_review_content_not_captured import (
     BetaComplianceReviewContentNotCaptured as BetaComplianceReviewContentNotCaptured,
