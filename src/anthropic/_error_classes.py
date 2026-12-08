@@ -33,12 +33,14 @@ from .types.tool_name_conflict_error import ToolNameConflictError
 from .types.beta_storage_in_use_error import BetaStorageInUseError
 from .types.rbac_role_not_found_error import RBACRoleNotFoundError
 from .types.file_not_downloadable_error import FileNotDownloadableError
+from .types.media_download_failed_error import MediaDownloadFailedError
 from .types.user_profile_required_error import UserProfileRequiredError
 from .types.beta_cmek_not_approved_error import BetaCMEKNotApprovedError
 from .types.change_outcome_unknown_error import ChangeOutcomeUnknownError
 from .types.compaction_unavailable_error import CompactionUnavailableError
 from .types.storage_quota_exceeded_error import StorageQuotaExceededError
 from .types.user_profile_not_found_error import UserProfileNotFoundError
+from .types.media_processing_failed_error import MediaProcessingFailedError
 from .types.beta_unsupported_charset_error import BetaUnsupportedCharsetError
 from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
 from .types.shared.storage_not_ready_error import StorageNotReadyError
@@ -264,6 +266,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "invalid_storage_arn"): BetaInvalidStorageARNError,
     (400, "invite_already_exists"): InviteAlreadyExistsError,
     (400, "key_profile_mismatch"): KeyProfileMismatchError,
+    (400, "media_download_failed"): MediaDownloadFailedError,
+    (400, "media_processing_failed"): MediaProcessingFailedError,
     (400, "org_api_key_limit_exceeded"): OrgAPIKeyLimitExceededError,
     (400, "org_member_limit_exceeded"): OrgMemberLimitExceededError,
     (400, "organization_not_eligible"): BetaOrganizationNotEligibleError,

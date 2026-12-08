@@ -420,6 +420,10 @@ class Messages(SyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -797,6 +801,10 @@ class Messages(SyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1173,6 +1181,10 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
 
           OrganizationOnHoldError:
 
@@ -1814,6 +1826,8 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2249,6 +2263,10 @@ class AsyncMessages(AsyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2626,6 +2644,10 @@ class AsyncMessages(AsyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3002,6 +3024,10 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
 
           OrganizationOnHoldError:
 
@@ -3641,6 +3667,8 @@ class AsyncMessages(AsyncAPIResource):
           CompactionSignatureInvalidError:
 
           CompactionToolChangesMismatchError:
+
+          MediaProcessingFailedError:
 
           OrganizationOnHoldError:
 

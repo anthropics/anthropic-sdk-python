@@ -13,6 +13,7 @@ from ..rbac_role_not_found_error_details import RBACRoleNotFoundErrorDetails
 from .cmek_key_unreachable_error_details import CMEKKeyUnreachableErrorDetails
 from .organization_on_hold_error_details import OrganizationOnHoldErrorDetails
 from ..file_not_downloadable_error_details import FileNotDownloadableErrorDetails
+from ..media_download_failed_error_details import MediaDownloadFailedErrorDetails
 from ..user_profile_required_error_details import UserProfileRequiredErrorDetails
 from .inference_geo_required_error_details import InferenceGeoRequiredErrorDetails
 from ..beta_cmek_not_approved_error_details import BetaCMEKNotApprovedErrorDetails
@@ -20,6 +21,7 @@ from ..change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDeta
 from ..compaction_unavailable_error_details import CompactionUnavailableErrorDetails
 from ..storage_quota_exceeded_error_details import StorageQuotaExceededErrorDetails
 from ..user_profile_not_found_error_details import UserProfileNotFoundErrorDetails
+from ..media_processing_failed_error_details import MediaProcessingFailedErrorDetails
 from .cmek_context_unavailable_error_details import CMEKContextUnavailableErrorDetails
 from .cmek_key_network_blocked_error_details import CMEKKeyNetworkBlockedErrorDetails
 from ..beta_unsupported_charset_error_details import BetaUnsupportedCharsetErrorDetails
@@ -224,6 +226,8 @@ ErrorDetails: TypeAlias = Annotated[
         CompactionToolChangesMismatchErrorDetails,
         ImageDimensionsTooLargeErrorDetails,
         InferenceGeoRequiredErrorDetails,
+        MediaDownloadFailedErrorDetails,
+        MediaProcessingFailedErrorDetails,
         OrganizationOnHoldErrorDetails,
         OrganizationURLFetchDisabledErrorDetails,
         RequestBodyEncodingInvalidErrorDetails,
