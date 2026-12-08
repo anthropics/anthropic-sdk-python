@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .beta_plugin import BetaPlugin as BetaPlugin
 from .beta_api_key import BetaAPIKey as BetaAPIKey
+from .beta_connector import BetaConnector as BetaConnector
 from .beta_rbac_role import BetaRBACRole as BetaRBACRole
 from .beta_workspace import BetaWorkspace as BetaWorkspace
 from .beta_rbac_group import BetaRBACGroup as BetaRBACGroup
@@ -34,10 +35,12 @@ from .beta_plugin_api_actor import BetaPluginAPIActor as BetaPluginAPIActor
 from .beta_plugin_component import BetaPluginComponent as BetaPluginComponent
 from .beta_rbac_role_source import BetaRBACRoleSource as BetaRBACRoleSource
 from .beta_workspace_member import BetaWorkspaceMember as BetaWorkspaceMember
+from .connector_list_params import ConnectorListParams as ConnectorListParams
 from .rbac_role_list_params import RBACRoleListParams as RBACRoleListParams
 from .webhook_create_params import WebhookCreateParams as WebhookCreateParams
 from .webhook_update_params import WebhookUpdateParams as WebhookUpdateParams
 from .workspace_list_params import WorkspaceListParams as WorkspaceListParams
+from .beta_connector_request import BetaConnectorRequest as BetaConnectorRequest
 from .beta_organization_user import BetaOrganizationUser as BetaOrganizationUser
 from .beta_plugin_owner_user import BetaPluginOwnerUser as BetaPluginOwnerUser
 from .beta_plugin_user_actor import BetaPluginUserActor as BetaPluginUserActor
@@ -61,6 +64,8 @@ from .beta_analytics_api_actor import BetaAnalyticsAPIActor as BetaAnalyticsAPIA
 from .beta_analytics_cost_type import BetaAnalyticsCostType as BetaAnalyticsCostType
 from .beta_claude_tag_settings import BetaClaudeTagSettings as BetaClaudeTagSettings
 from .beta_compliance_settings import BetaComplianceSettings as BetaComplianceSettings
+from .beta_connector_api_actor import BetaConnectorAPIActor as BetaConnectorAPIActor
+from .beta_directory_connector import BetaDirectoryConnector as BetaDirectoryConnector
 from .beta_organization_invite import BetaOrganizationInvite as BetaOrganizationInvite
 from .beta_plugin_content_scan import BetaPluginContentScan as BetaPluginContentScan
 from .external_key_list_params import ExternalKeyListParams as ExternalKeyListParams
@@ -70,10 +75,13 @@ from .beta_analytics_actor_type import BetaAnalyticsActorType as BetaAnalyticsAc
 from .beta_analytics_token_type import BetaAnalyticsTokenType as BetaAnalyticsTokenType
 from .beta_analytics_user_actor import BetaAnalyticsUserActor as BetaAnalyticsUserActor
 from .beta_bundle_on_call_error import BetaBundleOnCallError as BetaBundleOnCallError
+from .beta_connector_user_actor import BetaConnectorUserActor as BetaConnectorUserActor
 from .beta_grant_required_error import BetaGrantRequiredError as BetaGrantRequiredError
 from .beta_storage_member_param import BetaStorageMemberParam as BetaStorageMemberParam
+from .connector_retrieve_params import ConnectorRetrieveParams as ConnectorRetrieveParams
 from .beta_allowed_inference_geo import BetaAllowedInferenceGeo as BetaAllowedInferenceGeo
 from .beta_claude_tag_reply_mode import BetaClaudeTagReplyMode as BetaClaudeTagReplyMode
+from .beta_connector_tool_policy import BetaConnectorToolPolicy as BetaConnectorToolPolicy
 from .beta_telemetry_destination import BetaTelemetryDestination as BetaTelemetryDestination
 from .external_key_create_params import ExternalKeyCreateParams as ExternalKeyCreateParams
 from .external_key_update_params import ExternalKeyUpdateParams as ExternalKeyUpdateParams
@@ -81,6 +89,7 @@ from .beta_analytics_chat_metrics import BetaAnalyticsChatMetrics as BetaAnalyti
 from .beta_analytics_service_tier import BetaAnalyticsServiceTier as BetaAnalyticsServiceTier
 from .beta_analytics_tool_actions import BetaAnalyticsToolActions as BetaAnalyticsToolActions
 from .beta_anthropic_human_review import BetaAnthropicHumanReview as BetaAnthropicHumanReview
+from .beta_connector_system_actor import BetaConnectorSystemActor as BetaConnectorSystemActor
 from .beta_inference_data_privacy import BetaInferenceDataPrivacy as BetaInferenceDataPrivacy
 from .beta_internal_storage_param import BetaInternalStorageParam as BetaInternalStorageParam
 from .beta_skill_name_taken_error import BetaSkillNameTakenError as BetaSkillNameTakenError
@@ -93,7 +102,9 @@ from .beta_analytics_user_activity import BetaAnalyticsUserActivity as BetaAnaly
 from .beta_analytics_user_group_by import BetaAnalyticsUserGroupBy as BetaAnalyticsUserGroupBy
 from .beta_api_key_workspace_scope import BetaAPIKeyWorkspaceScope as BetaAPIKeyWorkspaceScope
 from .beta_aws_external_key_config import BetaAWSExternalKeyConfig as BetaAWSExternalKeyConfig
+from .beta_block_not_removed_error import BetaBlockNotRemovedError as BetaBlockNotRemovedError
 from .beta_claude_tag_guest_policy import BetaClaudeTagGuestPolicy as BetaClaudeTagGuestPolicy
+from .beta_connector_request_block import BetaConnectorRequestBlock as BetaConnectorRequestBlock
 from .beta_external_storage_member import BetaExternalStorageMember as BetaExternalStorageMember
 from .beta_gcp_external_key_config import BetaGCPExternalKeyConfig as BetaGCPExternalKeyConfig
 from .beta_organization_rate_limit import BetaOrganizationRateLimit as BetaOrganizationRateLimit
@@ -108,9 +119,13 @@ from .beta_analytics_office_metrics import BetaAnalyticsOfficeMetrics as BetaAna
 from .beta_analytics_product_filter import BetaAnalyticsProductFilter as BetaAnalyticsProductFilter
 from .beta_analytics_skill_activity import BetaAnalyticsSkillActivity as BetaAnalyticsSkillActivity
 from .beta_analytics_skill_group_by import BetaAnalyticsSkillGroupBy as BetaAnalyticsSkillGroupBy
+from .beta_block_not_recorded_error import BetaBlockNotRecordedError as BetaBlockNotRecordedError
+from .beta_connector_request_status import BetaConnectorRequestStatus as BetaConnectorRequestStatus
 from .beta_deleted_external_storage import BetaDeletedExternalStorage as BetaDeletedExternalStorage
 from .beta_plugin_target_rbac_group import BetaPluginTargetRBACGroup as BetaPluginTargetRBACGroup
 from .beta_unsupported_region_error import BetaUnsupportedRegionError as BetaUnsupportedRegionError
+from .connector_request_deny_params import ConnectorRequestDenyParams as ConnectorRequestDenyParams
+from .connector_request_list_params import ConnectorRequestListParams as ConnectorRequestListParams
 from .service_account_create_params import ServiceAccountCreateParams as ServiceAccountCreateParams
 from .service_account_update_params import ServiceAccountUpdateParams as ServiceAccountUpdateParams
 from .beta_analytics_cost_users_item import BetaAnalyticsCostUsersItem as BetaAnalyticsCostUsersItem
@@ -127,6 +142,7 @@ from .beta_no_billing_workspace_role import BetaNoBillingWorkspaceRole as BetaNo
 from .beta_plugin_owner_organization import BetaPluginOwnerOrganization as BetaPluginOwnerOrganization
 from .beta_rbac_role_source_built_in import BetaRBACRoleSourceBuiltIn as BetaRBACRoleSourceBuiltIn
 from .beta_scan_failed_error_details import BetaScanFailedErrorDetails as BetaScanFailedErrorDetails
+from .beta_too_many_connectors_error import BetaTooManyConnectorsError as BetaTooManyConnectorsError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
 from .external_storage_create_params import ExternalStorageCreateParams as ExternalStorageCreateParams
 from .external_storage_update_params import ExternalStorageUpdateParams as ExternalStorageUpdateParams
@@ -152,6 +168,7 @@ from .beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError as Bet
 from .beta_aws_external_storage_config import BetaAWSExternalStorageConfig as BetaAWSExternalStorageConfig
 from .beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError as BetaCannotSignOutOwnerError
 from .beta_claude_tag_reply_mode_param import BetaClaudeTagReplyModeParam as BetaClaudeTagReplyModeParam
+from .beta_connector_unavailable_error import BetaConnectorUnavailableError as BetaConnectorUnavailableError
 from .beta_gcp_external_storage_config import BetaGCPExternalStorageConfig as BetaGCPExternalStorageConfig
 from .beta_spend_limit_seat_tier_scope import BetaSpendLimitSeatTierScope as BetaSpendLimitSeatTierScope
 from .beta_spend_limit_workspace_scope import BetaSpendLimitWorkspaceScope as BetaSpendLimitWorkspaceScope
@@ -172,6 +189,7 @@ from .beta_spend_limit_usage_tier_scope import BetaSpendLimitUsageTierScope as B
 from .beta_spend_limit_user_scope_param import BetaSpendLimitUserScopeParam as BetaSpendLimitUserScopeParam
 from .beta_storage_not_attachable_error import BetaStorageNotAttachableError as BetaStorageNotAttachableError
 from .beta_telemetry_destination_traces import BetaTelemetryDestinationTraces as BetaTelemetryDestinationTraces
+from .connector_request_retrieve_params import ConnectorRequestRetrieveParams as ConnectorRequestRetrieveParams
 from .telemetry_destination_list_params import TelemetryDestinationListParams as TelemetryDestinationListParams
 from .beta_analytics_claude_code_metrics import BetaAnalyticsClaudeCodeMetrics as BetaAnalyticsClaudeCodeMetrics
 from .beta_analytics_claude_tag_category import BetaAnalyticsClaudeTagCategory as BetaAnalyticsClaudeTagCategory
@@ -179,6 +197,7 @@ from .beta_api_key_service_account_actor import BetaAPIKeyServiceAccountActor as
 from .beta_aws_external_key_config_param import BetaAWSExternalKeyConfigParam as BetaAWSExternalKeyConfigParam
 from .beta_claude_tag_guest_policy_allow import BetaClaudeTagGuestPolicyAllow as BetaClaudeTagGuestPolicyAllow
 from .beta_claude_tag_guest_policy_param import BetaClaudeTagGuestPolicyParam as BetaClaudeTagGuestPolicyParam
+from .beta_connector_request_resolved_by import BetaConnectorRequestResolvedBy as BetaConnectorRequestResolvedBy
 from .beta_deleted_telemetry_destination import BetaDeletedTelemetryDestination as BetaDeletedTelemetryDestination
 from .beta_external_storage_failed_check import BetaExternalStorageFailedCheck as BetaExternalStorageFailedCheck
 from .beta_external_storage_in_use_error import BetaExternalStorageInUseError as BetaExternalStorageInUseError
@@ -192,9 +211,12 @@ from .beta_analytics_cost_bucketed_result import BetaAnalyticsCostBucketedResult
 from .beta_analytics_inference_geo_filter import BetaAnalyticsInferenceGeoFilter as BetaAnalyticsInferenceGeoFilter
 from .beta_analytics_skill_cowork_metrics import BetaAnalyticsSkillCoworkMetrics as BetaAnalyticsSkillCoworkMetrics
 from .beta_analytics_skill_office_metrics import BetaAnalyticsSkillOfficeMetrics as BetaAnalyticsSkillOfficeMetrics
+from .beta_connector_request_denied_error import BetaConnectorRequestDeniedError as BetaConnectorRequestDeniedError
+from .beta_connector_requires_setup_error import BetaConnectorRequiresSetupError as BetaConnectorRequiresSetupError
 from .beta_skill_name_taken_error_details import BetaSkillNameTakenErrorDetails as BetaSkillNameTakenErrorDetails
 from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope as BetaSpendLimitOrganizationScope
 from .beta_storage_capacity_reached_error import BetaStorageCapacityReachedError as BetaStorageCapacityReachedError
+from .connector_request_block_list_params import ConnectorRequestBlockListParams as ConnectorRequestBlockListParams
 from .telemetry_destination_create_params import TelemetryDestinationCreateParams as TelemetryDestinationCreateParams
 from .telemetry_destination_update_params import TelemetryDestinationUpdateParams as TelemetryDestinationUpdateParams
 from .beta_analytics_plugin_cowork_metrics import BetaAnalyticsPluginCoworkMetrics as BetaAnalyticsPluginCoworkMetrics
@@ -203,8 +225,10 @@ from .beta_analytics_service_account_actor import BetaAnalyticsServiceAccountAct
 from .beta_analytics_usage_bucketed_result import BetaAnalyticsUsageBucketedResult as BetaAnalyticsUsageBucketedResult
 from .beta_analytics_usage_cost_sort_order import BetaAnalyticsUsageCostSortOrder as BetaAnalyticsUsageCostSortOrder
 from .beta_azure_external_key_config_param import BetaAzureExternalKeyConfigParam as BetaAzureExternalKeyConfigParam
+from .beta_block_not_removed_error_details import BetaBlockNotRemovedErrorDetails as BetaBlockNotRemovedErrorDetails
 from .beta_claude_tag_reply_mode_automatic import BetaClaudeTagReplyModeAutomatic as BetaClaudeTagReplyModeAutomatic
 from .beta_compliance_settings_state_param import BetaComplianceSettingsStateParam as BetaComplianceSettingsStateParam
+from .beta_deleted_connector_request_block import BetaDeletedConnectorRequestBlock as BetaDeletedConnectorRequestBlock
 from .beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails as BetaPluginNameTakenErrorDetails
 from .beta_analytics_connector_chat_metrics import (
     BetaAnalyticsConnectorChatMetrics as BetaAnalyticsConnectorChatMetrics,
@@ -215,9 +239,13 @@ from .beta_analytics_office_product_metrics import (
 from .beta_analytics_session_project_status import (
     BetaAnalyticsSessionProjectStatus as BetaAnalyticsSessionProjectStatus,
 )
+from .beta_block_not_recorded_error_details import BetaBlockNotRecordedErrorDetails as BetaBlockNotRecordedErrorDetails
 from .beta_claude_tag_guest_policy_restrict import BetaClaudeTagGuestPolicyRestrict as BetaClaudeTagGuestPolicyRestrict
 from .beta_claude_tag_settings_create_param import BetaClaudeTagSettingsCreateParam as BetaClaudeTagSettingsCreateParam
 from .beta_claude_tag_settings_update_param import BetaClaudeTagSettingsUpdateParam as BetaClaudeTagSettingsUpdateParam
+from .beta_connector_request_approved_error import (
+    BetaConnectorRequestApprovedError as BetaConnectorRequestApprovedError,
+)
 from .beta_draining_external_storage_status import (
     BetaDrainingExternalStorageStatus as BetaDrainingExternalStorageStatus,
 )
@@ -273,6 +301,12 @@ from .beta_storage_verification_failed_error import (
 from .beta_telemetry_destination_test_result import (
     BetaTelemetryDestinationTestResult as BetaTelemetryDestinationTestResult,
 )
+from .beta_too_many_connector_requests_error import (
+    BetaTooManyConnectorRequestsError as BetaTooManyConnectorRequestsError,
+)
+from .beta_too_many_connectors_error_details import (
+    BetaTooManyConnectorsErrorDetails as BetaTooManyConnectorsErrorDetails,
+)
 from .beta_analytics_connector_cowork_metrics import (
     BetaAnalyticsConnectorCoworkMetrics as BetaAnalyticsConnectorCoworkMetrics,
 )
@@ -308,6 +342,9 @@ from .beta_claude_tag_reply_mode_thread_param import (
 )
 from .beta_compliance_settings_state_disabled import (
     BetaComplianceSettingsStateDisabled as BetaComplianceSettingsStateDisabled,
+)
+from .beta_connector_previously_removed_error import (
+    BetaConnectorPreviouslyRemovedError as BetaConnectorPreviouslyRemovedError,
 )
 from .beta_data_residency_create_config_param import (
     BetaDataResidencyCreateConfigParam as BetaDataResidencyCreateConfigParam,
@@ -348,6 +385,9 @@ from .beta_telemetry_destination_test_success import (
 from .beta_transcripts_storage_required_error import (
     BetaTranscriptsStorageRequiredError as BetaTranscriptsStorageRequiredError,
 )
+from .connector_request_block_retrieve_params import (
+    ConnectorRequestBlockRetrieveParams as ConnectorRequestBlockRetrieveParams,
+)
 from .beta_analytics_skill_claude_code_metrics import (
     BetaAnalyticsSkillClaudeCodeMetrics as BetaAnalyticsSkillClaudeCodeMetrics,
 )
@@ -368,6 +408,9 @@ from .beta_claude_tag_guest_policy_allow_param import (
 )
 from .beta_claude_tag_writes_not_enabled_error import (
     BetaClaudeTagWritesNotEnabledError as BetaClaudeTagWritesNotEnabledError,
+)
+from .beta_connector_unavailable_error_details import (
+    BetaConnectorUnavailableErrorDetails as BetaConnectorUnavailableErrorDetails,
 )
 from .beta_inference_data_privacy_create_param import (
     BetaInferenceDataPrivacyCreateParam as BetaInferenceDataPrivacyCreateParam,
@@ -483,6 +526,12 @@ from .beta_claude_tag_guest_policy_restrict_param import (
 from .beta_claude_tag_slack_workspace_identifiers import (
     BetaClaudeTagSlackWorkspaceIdentifiers as BetaClaudeTagSlackWorkspaceIdentifiers,
 )
+from .beta_connector_request_denied_error_details import (
+    BetaConnectorRequestDeniedErrorDetails as BetaConnectorRequestDeniedErrorDetails,
+)
+from .beta_connector_requires_setup_error_details import (
+    BetaConnectorRequiresSetupErrorDetails as BetaConnectorRequiresSetupErrorDetails,
+)
 from .beta_spend_limit_organization_service_scope import (
     BetaSpendLimitOrganizationServiceScope as BetaSpendLimitOrganizationServiceScope,
 )
@@ -522,6 +571,9 @@ from .beta_claude_tag_reply_mode_mention_only_param import (
 from .beta_compliance_settings_state_disabled_param import (
     BetaComplianceSettingsStateDisabledParam as BetaComplianceSettingsStateDisabledParam,
 )
+from .beta_connector_request_approved_error_details import (
+    BetaConnectorRequestApprovedErrorDetails as BetaConnectorRequestApprovedErrorDetails,
+)
 from .beta_organization_rate_limit_web_search_group import (
     BetaOrganizationRateLimitWebSearchGroup as BetaOrganizationRateLimitWebSearchGroup,
 )
@@ -549,6 +601,9 @@ from .beta_organization_rate_limit_token_count_group import (
 from .beta_storage_verification_failed_error_details import (
     BetaStorageVerificationFailedErrorDetails as BetaStorageVerificationFailedErrorDetails,
 )
+from .beta_too_many_connector_requests_error_details import (
+    BetaTooManyConnectorRequestsErrorDetails as BetaTooManyConnectorRequestsErrorDetails,
+)
 from .beta_analytics_chat_cowork_unified_chat_metrics import (
     BetaAnalyticsChatCoworkUnifiedChatMetrics as BetaAnalyticsChatCoworkUnifiedChatMetrics,
 )
@@ -560,6 +615,9 @@ from .beta_claude_tag_guest_policy_channel_only_param import (
 )
 from .beta_claude_tag_slack_channel_identifiers_param import (
     BetaClaudeTagSlackChannelIdentifiersParam as BetaClaudeTagSlackChannelIdentifiersParam,
+)
+from .beta_connector_previously_removed_error_details import (
+    BetaConnectorPreviouslyRemovedErrorDetails as BetaConnectorPreviouslyRemovedErrorDetails,
 )
 from .beta_external_storage_in_workspace_policy_error import (
     BetaExternalStorageInWorkspacePolicyError as BetaExternalStorageInWorkspacePolicyError,

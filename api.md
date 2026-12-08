@@ -3181,6 +3181,7 @@ from anthropic.types.beta import (
     BetaApprovalRequiredErrorDetails,
     BetaAuthorizationCheckUnavailableErrorDetails,
     BetaHumanReviewNotAvailableErrorDetails,
+    BetaLegalAttestationRequiredErrorDetails,
     BetaOrganization,
     BetaOrganizationNotEligibleErrorDetails,
     BetaOrganizationRole,
@@ -3188,6 +3189,7 @@ from anthropic.types.beta import (
     BetaTooManyReportGroupsErrorDetails,
     BetaApprovalRequiredError,
     BetaHumanReviewNotAvailableError,
+    BetaLegalAttestationRequiredError,
     BetaOrganizationNotEligibleError,
     BetaReportPageTooLargeError,
     BetaTooManyReportGroupsError,
@@ -4081,6 +4083,105 @@ Methods:
 - <code title="get /v1/organizations/plugin_marketplaces">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace.py">SyncPageCursor[BetaPluginMarketplace]</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_archive">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_archive</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_archive_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_repository">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_repository</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_repository_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
+
+### Connectors
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaConnector,
+    BetaConnectorAPIActor,
+    BetaConnectorPreviouslyRemovedErrorDetails,
+    BetaConnectorRequiresSetupErrorDetails,
+    BetaConnectorSystemActor,
+    BetaConnectorToolPolicy,
+    BetaConnectorUnavailableErrorDetails,
+    BetaConnectorUserActor,
+    BetaDirectoryConnector,
+    BetaTooManyConnectorsErrorDetails,
+    BetaConnectorPreviouslyRemovedError,
+    BetaConnectorRequiresSetupError,
+    BetaConnectorUnavailableError,
+    BetaTooManyConnectorsError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connectors/{connector_id}">client.beta.organization.connectors.<a href="./src/anthropic/resources/beta/organization/connectors/connectors.py">retrieve</a>(connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector.py">BetaConnector</a></code>
+- <code title="get /v1/organizations/connectors">client.beta.organization.connectors.<a href="./src/anthropic/resources/beta/organization/connectors/connectors.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector.py">SyncPageCursor[BetaConnector]</a></code>
+
+#### RBACRoles
+
+Types:
+
+```python
+from anthropic.types.beta.organization.connectors import BetaConnectorRBACRole
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connectors/{connector_id}/rbac_roles">client.beta.organization.connectors.rbac_roles.<a href="./src/anthropic/resources/beta/organization/connectors/rbac_roles.py">list</a>(connector_id, \*\*<a href="src/anthropic/types/beta/organization/connectors/rbac_role_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/connectors/beta_connector_rbac_role.py">SyncPageCursor[BetaConnectorRBACRole]</a></code>
+
+### ConnectorRequests
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaConnectorRequest,
+    BetaConnectorRequestApprovedErrorDetails,
+    BetaConnectorRequestDeniedErrorDetails,
+    BetaConnectorRequestResolvedBy,
+    BetaConnectorRequestStatus,
+    BetaTooManyConnectorRequestsErrorDetails,
+    BetaConnectorRequestApprovedError,
+    BetaConnectorRequestDeniedError,
+    BetaTooManyConnectorRequestsError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_requests/{directory_connector_id}">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">retrieve</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+- <code title="get /v1/organizations/connector_requests">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_request_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">SyncPageCursor[BetaConnectorRequest]</a></code>
+- <code title="post /v1/organizations/connector_requests/{directory_connector_id}/approve">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">approve</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+- <code title="post /v1/organizations/connector_requests/{directory_connector_id}/deny">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">deny</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_deny_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+
+#### Requesters
+
+Types:
+
+```python
+from anthropic.types.beta.organization.connector_requests import BetaConnectorRequestRequester
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_requests/{directory_connector_id}/requesters">client.beta.organization.connector_requests.requesters.<a href="./src/anthropic/resources/beta/organization/connector_requests/requesters.py">list</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_requests/requester_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/connector_requests/beta_connector_request_requester.py">SyncPageCursor[BetaConnectorRequestRequester]</a></code>
+
+### ConnectorRequestBlocks
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaBlockNotRecordedErrorDetails,
+    BetaBlockNotRemovedErrorDetails,
+    BetaConnectorRequestBlock,
+    BetaDeletedConnectorRequestBlock,
+    BetaBlockNotRecordedError,
+    BetaBlockNotRemovedError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">retrieve</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_block_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">BetaConnectorRequestBlock</a></code>
+- <code title="get /v1/organizations/connector_request_blocks">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_request_block_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">SyncPageCursor[BetaConnectorRequestBlock]</a></code>
+- <code title="delete /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">delete</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_connector_request_block.py">BetaDeletedConnectorRequestBlock</a></code>
+- <code title="post /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">set</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">BetaConnectorRequestBlock</a></code>
 
 ### TelemetryDestinations
 

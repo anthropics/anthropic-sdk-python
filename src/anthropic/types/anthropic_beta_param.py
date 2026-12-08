@@ -65,6 +65,7 @@ AnthropicBetaParam: TypeAlias = Union[
         "cache-diagnosis-2026-04-07",
         "ce-user-management-2026-07-13",
         "ce-claude-code-managed-settings-2026-10-06",
+        "ce-connectors-2026-09-16",
         "efs-2026-10-01",
         "google-managed-data-controls-2026-09-01",
         "platform-efs-attestation-2026-11-05",

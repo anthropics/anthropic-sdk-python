@@ -62,6 +62,14 @@ from .claude_tag import (
     ClaudeTagWithStreamingResponse,
     AsyncClaudeTagWithStreamingResponse,
 )
+from .connectors import (
+    Connectors,
+    AsyncConnectors,
+    ConnectorsWithRawResponse,
+    AsyncConnectorsWithRawResponse,
+    ConnectorsWithStreamingResponse,
+    AsyncConnectorsWithStreamingResponse,
+)
 from .federation import (
     Federation,
     AsyncFederation,
@@ -150,6 +158,14 @@ from .service_accounts import (
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
 )
+from .connector_requests import (
+    ConnectorRequests,
+    AsyncConnectorRequests,
+    ConnectorRequestsWithRawResponse,
+    AsyncConnectorRequestsWithRawResponse,
+    ConnectorRequestsWithStreamingResponse,
+    AsyncConnectorRequestsWithStreamingResponse,
+)
 from .compliance_settings import (
     ComplianceSettings,
     AsyncComplianceSettings,
@@ -173,6 +189,14 @@ from .telemetry_destinations import (
     AsyncTelemetryDestinationsWithRawResponse,
     TelemetryDestinationsWithStreamingResponse,
     AsyncTelemetryDestinationsWithStreamingResponse,
+)
+from .connector_request_blocks import (
+    ConnectorRequestBlocks,
+    AsyncConnectorRequestBlocks,
+    ConnectorRequestBlocksWithRawResponse,
+    AsyncConnectorRequestBlocksWithRawResponse,
+    ConnectorRequestBlocksWithStreamingResponse,
+    AsyncConnectorRequestBlocksWithStreamingResponse,
 )
 
 __all__ = [
@@ -278,6 +302,24 @@ __all__ = [
     "AsyncPluginMarketplacesWithRawResponse",
     "PluginMarketplacesWithStreamingResponse",
     "AsyncPluginMarketplacesWithStreamingResponse",
+    "Connectors",
+    "AsyncConnectors",
+    "ConnectorsWithRawResponse",
+    "AsyncConnectorsWithRawResponse",
+    "ConnectorsWithStreamingResponse",
+    "AsyncConnectorsWithStreamingResponse",
+    "ConnectorRequests",
+    "AsyncConnectorRequests",
+    "ConnectorRequestsWithRawResponse",
+    "AsyncConnectorRequestsWithRawResponse",
+    "ConnectorRequestsWithStreamingResponse",
+    "AsyncConnectorRequestsWithStreamingResponse",
+    "ConnectorRequestBlocks",
+    "AsyncConnectorRequestBlocks",
+    "ConnectorRequestBlocksWithRawResponse",
+    "AsyncConnectorRequestBlocksWithRawResponse",
+    "ConnectorRequestBlocksWithStreamingResponse",
+    "AsyncConnectorRequestBlocksWithStreamingResponse",
     "TelemetryDestinations",
     "AsyncTelemetryDestinations",
     "TelemetryDestinationsWithRawResponse",

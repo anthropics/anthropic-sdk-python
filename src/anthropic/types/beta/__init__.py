@@ -581,6 +581,9 @@ from .beta_fallback_message_iteration_usage import (
 )
 from .beta_human_review_not_available_error import BetaHumanReviewNotAvailableError as BetaHumanReviewNotAvailableError
 from .beta_invalid_config_type_change_error import BetaInvalidConfigTypeChangeError as BetaInvalidConfigTypeChangeError
+from .beta_legal_attestation_required_error import (
+    BetaLegalAttestationRequiredError as BetaLegalAttestationRequiredError,
+)
 from .beta_managed_agents_agent_tool_config import BetaManagedAgentsAgentToolConfig as BetaManagedAgentsAgentToolConfig
 from .beta_managed_agents_always_ask_policy import BetaManagedAgentsAlwaysAskPolicy as BetaManagedAgentsAlwaysAskPolicy
 from .beta_managed_agents_auto_policy_param import BetaManagedAgentsAutoPolicyParam as BetaManagedAgentsAutoPolicyParam
@@ -1246,6 +1249,9 @@ from .beta_human_review_not_available_error_details import (
 )
 from .beta_invalid_config_type_change_error_details import (
     BetaInvalidConfigTypeChangeErrorDetails as BetaInvalidConfigTypeChangeErrorDetails,
+)
+from .beta_legal_attestation_required_error_details import (
+    BetaLegalAttestationRequiredErrorDetails as BetaLegalAttestationRequiredErrorDetails,
 )
 from .beta_managed_agents_always_allow_policy_param import (
     BetaManagedAgentsAlwaysAllowPolicyParam as BetaManagedAgentsAlwaysAllowPolicyParam,
