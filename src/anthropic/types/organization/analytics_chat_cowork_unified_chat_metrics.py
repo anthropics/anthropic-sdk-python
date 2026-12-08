@@ -44,11 +44,12 @@ class AnalyticsChatCoworkUnifiedChatMetrics(BaseModel):
 
     distinct_files_uploaded_count: Optional[int] = None
     """
-    Same measure as `chat_metrics.distinct_files_uploaded_count`, for activity
-    recorded while members had Chat and Cowork unified turned on. It counts uploaded
-    files as well as files Claude created and images returned by Claude's tools,
-    such as screenshots. Approximate (HLL, typical error <2%) in date-range mode.
-    Null on aggregated rows where a distinct count cannot be computed.
+    Number of distinct files linked to the user while they had Chat and Cowork
+    unified turned on, such as files they upload and images Claude's tools return
+    while it works. Unlike `chat_metrics.distinct_files_uploaded_count`, it often
+    includes files Claude delivers to them in Chat. Long text pasted into Chat
+    usually counts as one file. Approximate (HLL, typical error <2%) in date-range
+    mode. Null on aggregated rows where a distinct count cannot be computed.
     """
 
     distinct_projects_created_count: int

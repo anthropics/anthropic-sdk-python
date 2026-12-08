@@ -36,10 +36,14 @@ class BetaAnalyticsChatMetrics(BaseModel):
     """
 
     distinct_files_uploaded_count: Optional[int] = None
-    """Number of distinct files uploaded.
+    """Number of distinct files linked to the user.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
-    where a distinct count cannot be computed.
+    This includes files they upload and images Claude's tools return while it works,
+    but usually not files Claude delivers to them in Chat. An image or PDF uploaded
+    to a chat while code execution and file creation is on often counts as two
+    files. Long text pasted into Chat usually counts as one file. Approximate (HLL,
+    typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    count cannot be computed.
     """
 
     distinct_projects_created_count: int
