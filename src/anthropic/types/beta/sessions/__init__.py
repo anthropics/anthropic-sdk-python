@@ -240,8 +240,14 @@ from .beta_managed_agents_agent_custom_tool_use_event import (
 from .beta_managed_agents_agent_mcp_tool_result_event import (
     BetaManagedAgentsAgentMCPToolResultEvent as BetaManagedAgentsAgentMCPToolResultEvent,
 )
+from .beta_managed_agents_file_not_found_error_object import (
+    BetaManagedAgentsFileNotFoundErrorObject as BetaManagedAgentsFileNotFoundErrorObject,
+)
 from .beta_managed_agents_mcp_connection_failed_error import (
     BetaManagedAgentsMCPConnectionFailedError as BetaManagedAgentsMCPConnectionFailedError,
+)
+from .beta_managed_agents_media_rejected_error_object import (
+    BetaManagedAgentsMediaRejectedErrorObject as BetaManagedAgentsMediaRejectedErrorObject,
 )
 from .beta_managed_agents_search_result_content_param import (
     BetaManagedAgentsSearchResultContentParam as BetaManagedAgentsSearchResultContentParam,
@@ -390,6 +396,9 @@ from .beta_managed_agents_agent_tool_evaluation_always_allow import (
 from .beta_managed_agents_mcp_connection_failed_error_object import (
     BetaManagedAgentsMCPConnectionFailedErrorObject as BetaManagedAgentsMCPConnectionFailedErrorObject,
 )
+from .beta_managed_agents_media_download_failed_error_object import (
+    BetaManagedAgentsMediaDownloadFailedErrorObject as BetaManagedAgentsMediaDownloadFailedErrorObject,
+)
 from .beta_managed_agents_agent_auto_evaluated_permission_ask import (
     BetaManagedAgentsAgentAutoEvaluatedPermissionAsk as BetaManagedAgentsAgentAutoEvaluatedPermissionAsk,
 )
@@ -417,6 +426,9 @@ from .beta_managed_agents_agent_thread_context_compacted_event import (
 from .beta_managed_agents_max_workflow_runs_workflow_run_error import (
     BetaManagedAgentsMaxWorkflowRunsWorkflowRunError as BetaManagedAgentsMaxWorkflowRunsWorkflowRunError,
 )
+from .beta_managed_agents_media_processing_failed_error_object import (
+    BetaManagedAgentsMediaProcessingFailedErrorObject as BetaManagedAgentsMediaProcessingFailedErrorObject,
+)
 from .beta_managed_agents_user_custom_tool_result_event_params import (
     BetaManagedAgentsUserCustomToolResultEventParams as BetaManagedAgentsUserCustomToolResultEventParams,
 )
@@ -440,6 +452,9 @@ from .beta_managed_agents_session_thread_status_terminated_event import (
 )
 from .beta_managed_agents_thread_limit_workflow_run_error_object import (
     BetaManagedAgentsThreadLimitWorkflowRunErrorObject as BetaManagedAgentsThreadLimitWorkflowRunErrorObject,
+)
+from .beta_managed_agents_image_dimensions_too_large_error_object import (
+    BetaManagedAgentsImageDimensionsTooLargeErrorObject as BetaManagedAgentsImageDimensionsTooLargeErrorObject,
 )
 from .beta_managed_agents_session_thread_status_rescheduled_event import (
     BetaManagedAgentsSessionThreadStatusRescheduledEvent as BetaManagedAgentsSessionThreadStatusRescheduledEvent,
