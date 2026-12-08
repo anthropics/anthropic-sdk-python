@@ -104,6 +104,7 @@ from .spend_limit_organization_scope import SpendLimitOrganizationScope as Spend
 from .storage_profile_mismatch_error import StorageProfileMismatchError as StorageProfileMismatchError
 from .analytics_plugin_cowork_metrics import AnalyticsPluginCoworkMetrics as AnalyticsPluginCoworkMetrics
 from .azure_external_key_config_param import AzureExternalKeyConfigParam as AzureExternalKeyConfigParam
+from .baa_confirmation_required_error import BAAConfirmationRequiredError as BAAConfirmationRequiredError
 from .cannot_remove_last_member_error import CannotRemoveLastMemberError as CannotRemoveLastMemberError
 from .compliance_settings_state_param import ComplianceSettingsStateParam as ComplianceSettingsStateParam
 from .analytics_connector_chat_metrics import AnalyticsConnectorChatMetrics as AnalyticsConnectorChatMetrics
@@ -168,6 +169,9 @@ from .workspace_api_key_limit_exceeded_error import (
 )
 from .analytics_connector_claude_code_metrics import (
     AnalyticsConnectorClaudeCodeMetrics as AnalyticsConnectorClaudeCodeMetrics,
+)
+from .baa_confirmation_required_error_details import (
+    BAAConfirmationRequiredErrorDetails as BAAConfirmationRequiredErrorDetails,
 )
 from .cannot_remove_last_member_error_details import (
     CannotRemoveLastMemberErrorDetails as CannotRemoveLastMemberErrorDetails,

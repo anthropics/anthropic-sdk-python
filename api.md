@@ -958,6 +958,7 @@ Types:
 ```python
 from anthropic.types.organization import (
     AllowedInferenceGeo,
+    BAAConfirmationRequiredErrorDetails,
     DataResidency,
     DataResidencyCreateConfigParam,
     DataResidencyUpdateConfigParam,
@@ -973,6 +974,7 @@ from anthropic.types.organization import (
     WorkspacePolicyField,
     WorkspacePolicyViolationErrorDetails,
     WorkspaceRole,
+    BAAConfirmationRequiredError,
     KeyProfileMismatchError,
     StorageProfileMismatchError,
     UserProfileClearedError,

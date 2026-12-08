@@ -107,6 +107,7 @@ from .types.beta.organization.beta_grant_required_error import BetaGrantRequired
 from .types.organization.email_domain_not_allowed_error import EmailDomainNotAllowedError
 from .types.organization.storage_profile_mismatch_error import StorageProfileMismatchError
 from .types.beta_organization_not_enrolled_in_beta_error import BetaOrganizationNotEnrolledInBetaError
+from .types.organization.baa_confirmation_required_error import BAAConfirmationRequiredError
 from .types.organization.cannot_remove_last_member_error import CannotRemoveLastMemberError
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
 from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
@@ -223,6 +224,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "already_member"): AlreadyMemberError,
     (400, "approval_required"): BetaApprovalRequiredError,
     (400, "available_tools_limit_exceeded"): AvailableToolsLimitExceededError,
+    (400, "baa_confirmation_required"): BAAConfirmationRequiredError,
     (400, "bundle_attachment_not_supported"): BetaBundleAttachmentNotSupportedError,
     (400, "bundle_on_call"): BetaBundleOnCallError,
     (400, "cannot_invite_emails_with_unverified_domains"): CannotInviteEmailsWithUnverifiedDomainsError,

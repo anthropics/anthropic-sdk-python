@@ -88,6 +88,7 @@ from ..beta.organization.beta_grant_required_error_details import BetaGrantRequi
 from ..organization.email_domain_not_allowed_error_details import EmailDomainNotAllowedErrorDetails
 from ..organization.storage_profile_mismatch_error_details import StorageProfileMismatchErrorDetails
 from ..beta_organization_not_enrolled_in_beta_error_details import BetaOrganizationNotEnrolledInBetaErrorDetails
+from ..organization.baa_confirmation_required_error_details import BAAConfirmationRequiredErrorDetails
 from ..organization.cannot_remove_last_member_error_details import CannotRemoveLastMemberErrorDetails
 from .linked_organization_billing_unavailable_error_details import LinkedOrganizationBillingUnavailableErrorDetails
 from .linked_organization_spend_limit_reached_error_details import LinkedOrganizationSpendLimitReachedErrorDetails
@@ -278,6 +279,7 @@ ErrorDetails: TypeAlias = Annotated[
         WorkspacePolicyViolationErrorDetails,
         ExternalKeyChangedErrorDetails,
         WorkspaceCreatedIncompleteErrorDetails,
+        BAAConfirmationRequiredErrorDetails,
         StorageProfileMismatchErrorDetails,
         UserProfileClearedErrorDetails,
         ChangeOutcomeUnknownErrorDetails,
