@@ -58,6 +58,11 @@ def _parse_timezone(value: Optional[str]) -> Union[None, int, timezone]:
         return timezone.utc
     elif value is not None:
         offset_mins = int(value[-2:]) if len(value) > 3 else 0
+        # The regex accepts two digits here but a UTC offset minute must be
+        # 00-59. Without this check +05:75 silently becomes +06:15 and a
+        # malformed timestamp is turned into a valid-looking one.
+        if offset_mins > 59:
+            raise ValueError("invalid timezone offset minutes")
         offset = 60 * int(value[1:3]) + offset_mins
         if value[0] == "-":
             offset = -offset
