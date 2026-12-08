@@ -373,6 +373,20 @@ def _split_lines_keeping_cr(content: str) -> List[str]:
     return lines
 
 
+def _occurrence_lines(content: str, old_str: str) -> List[int]:
+    """The 1-based line of every match of `old_str`, overlapping ones included, in one pass over `content`."""
+    lines: List[int] = []
+    line = 1
+    counted_to = 0
+    pos = content.find(old_str)
+    while pos != -1:
+        line += content.count("\n", counted_to, pos)
+        counted_to = pos
+        lines.append(line)
+        pos = content.find(old_str, pos + 1)
+    return lines
+
+
 def _format_file_size(bytes_size: int) -> str:
     if bytes_size == 0:
         return "0B"
@@ -521,14 +535,7 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
         elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+            matching_lines = _occurrence_lines(content, command.old_str)
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
@@ -820,14 +827,7 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
         elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+            matching_lines = _occurrence_lines(content, command.old_str)
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )

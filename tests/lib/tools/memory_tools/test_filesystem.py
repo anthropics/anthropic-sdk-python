@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import time
 import tempfile
 from typing import Iterator
 from pathlib import Path
@@ -301,6 +302,24 @@ class TestBetaLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    def test_str_replace_lists_many_occurrences_in_linear_time(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
+    ) -> None:
+        sync_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text="a\n" * 200_000, path="/memories/big.txt")
+        )
+
+        started = time.monotonic()
+        with pytest.raises(ToolError) as exc_info:
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/big.txt", old_str="a", new_str="b"
+                )
+            )
+        assert time.monotonic() - started < 2
+        assert "in lines: 1, 2, 3, " in str(exc_info.value)
+        assert ", 199999, 200000. Please ensure it is unique" in str(exc_info.value)
 
     def test_str_replace_error_for_non_existent_file(
         self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
@@ -927,6 +946,24 @@ class TestBetaAsyncLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    async def test_str_replace_lists_many_occurrences_in_linear_time(
+        self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
+    ) -> None:
+        await async_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text="a\n" * 200_000, path="/memories/big.txt")
+        )
+
+        started = time.monotonic()
+        with pytest.raises(ToolError) as exc_info:
+            await async_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/big.txt", old_str="a", new_str="b"
+                )
+            )
+        assert time.monotonic() - started < 2
+        assert "in lines: 1, 2, 3, " in str(exc_info.value)
+        assert ", 199999, 200000. Please ensure it is unique" in str(exc_info.value)
 
     async def test_str_replace_error_for_non_existent_file(
         self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
