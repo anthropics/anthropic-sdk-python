@@ -20,4 +20,4 @@ class BetaAWSExternalKeyConfigParam(TypedDict, total=False):
     """AWS region. Derived from `kms_arn` if omitted."""
 
     role_arn: Optional[str]
-    """IAM role ARN. Deprecated; this field is ignored."""
+    """IAM role ARN. This field is ignored."""

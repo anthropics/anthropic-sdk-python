@@ -20,4 +20,4 @@ class BetaAWSExternalKeyConfig(BaseModel):
     """AWS region. Derived from `kms_arn` if omitted."""
 
     role_arn: Optional[str] = None
-    """IAM role ARN. Deprecated; this field is ignored."""
+    """IAM role ARN. This field is ignored."""
