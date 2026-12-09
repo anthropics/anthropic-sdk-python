@@ -266,14 +266,20 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
             self.set_messages(turn.replacement_history)
         self.append(turn.deferred_messages)
 
-    def recovers_from(self, error: APIStatusError) -> bool:
-        """Whether the turn should be sent again because `error` is a thread rejection this state has now adjusted for.
-        With `"continue_unthreaded"` a replay that finds the new thread lost as well stops threading, because the server
-        may be unable to store the conversation."""
+    def recovers_from(self, error: APIStatusError, overrides: TurnOverrides) -> bool:
+        """Whether the turn, which was sent with `overrides`, should be sent again because `error` is a thread rejection
+        this state has now adjusted for. With `"continue_unthreaded"` a replay that finds the new thread lost as well
+        stops threading, because the server may be unable to store the conversation. A turn whose request fields differ
+        from the replay's is replayed instead, because the change may be why the server did not find the thread."""
         continue_unthreaded = self.unsupported_request_behavior == "continue_unthreaded"
         replay_reason = _replay_reason(error)
         if replay_reason is not None and isinstance(self._thread, Continue):
-            if replay_reason == "thread_not_found" and self._thread.replaces_lost_thread and continue_unthreaded:
+            lost_again = replay_reason == "thread_not_found" and self._thread.replay_fields is not None
+            if (
+                lost_again
+                and continue_unthreaded
+                and self._thread.replay_fields == as_sent(self._turn_params(overrides))
+            ):
                 log.info(
                     "The server lost the thread again right after a replay; continuing without a thread: "
                     "previous_message_id=%s",
@@ -323,7 +329,7 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
             self._thread = Continue(
                 previous_message_id=message.id,
                 created_with=self._thread.created_with,
-                replaces_lost_thread=isinstance(self._thread, Created) and self._thread.replaces_lost_thread,
+                replay_fields=self._thread.replay_fields if isinstance(self._thread, Created) else None,
             )
             if any(iteration.type == "fallback_message" for iteration in message.usage.iterations or ()):
                 self._start_new_thread("fallback_message")
@@ -437,7 +443,7 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
             # A copy, so that an edit of them in place differs from it on the next turn.
             created_with=cast(TurnOverrides, as_sent(created_with)),
             given_for_the_turn=cast(TurnOverrides, {f: v for f, v in created_with.items() if f in overrides}),
-            replaces_lost_thread=self._thread.replaces_lost_thread,
+            replay_fields=cast(ThreadFields, as_sent(params)) if self._thread.replaces_lost_thread else None,
         )
         return {"type": "create"}
 
@@ -480,29 +486,36 @@ class New:
 
 class Created:
     """A `create` went out with the create-only fields `created_with`, of which `given_for_the_turn` are not the
-    thread's own. The next turn is a `create` as well, unless the reply arrives first."""
+    thread's own. The next turn is a `create` as well, unless the reply arrives first. `replay_fields` are all the
+    request fields it went out with if the server did not find the thread before it, and `None` otherwise."""
 
-    __slots__ = ("created_with", "given_for_the_turn", "replaces_lost_thread")
+    __slots__ = ("created_with", "given_for_the_turn", "replay_fields")
 
     def __init__(
-        self, *, created_with: TurnOverrides, given_for_the_turn: TurnOverrides, replaces_lost_thread: bool
+        self, *, created_with: TurnOverrides, given_for_the_turn: TurnOverrides, replay_fields: ThreadFields | None
     ) -> None:
         self.created_with = created_with
         self.given_for_the_turn = given_for_the_turn
-        self.replaces_lost_thread = replaces_lost_thread
+        self.replay_fields = replay_fields
+
+    @property
+    def replaces_lost_thread(self) -> bool:
+        return self.replay_fields is not None
 
 
 class Continue:
     """The server holds the thread up to the reply `previous_message_id`, so the next turn is a `continue` with only
-    what is staged. `replaces_lost_thread` says whether that is the first `continue` of a thread that replaced one the
-    server did not find."""
+    what is staged. If that is the first `continue` of a thread that replaced one the server did not find,
+    `replay_fields` are the request fields the thread was created with, and `None` otherwise."""
 
-    __slots__ = ("previous_message_id", "created_with", "replaces_lost_thread")
+    __slots__ = ("previous_message_id", "created_with", "replay_fields")
 
-    def __init__(self, *, previous_message_id: str, created_with: TurnOverrides, replaces_lost_thread: bool) -> None:
+    def __init__(
+        self, *, previous_message_id: str, created_with: TurnOverrides, replay_fields: ThreadFields | None
+    ) -> None:
         self.previous_message_id = previous_message_id
         self.created_with = created_with
-        self.replaces_lost_thread = replaces_lost_thread
+        self.replay_fields = replay_fields
 
     def check_create_only_fields(self, params: ThreadFields) -> None:
         changed = [

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from .target_list_params import TargetListParams as TargetListParams
+from .plugin_update_params import PluginUpdateParams as PluginUpdateParams
 from .target_create_params import TargetCreateParams as TargetCreateParams
+from .repository_update_params import RepositoryUpdateParams as RepositoryUpdateParams
 from .beta_claude_tag_bundle_target import BetaClaudeTagBundleTarget as BetaClaudeTagBundleTarget
+from .beta_claude_tag_bundle_plugins import BetaClaudeTagBundlePlugins as BetaClaudeTagBundlePlugins
+from .beta_claude_tag_bundle_repositories import BetaClaudeTagBundleRepositories as BetaClaudeTagBundleRepositories
 from .beta_claude_tag_deleted_bundle_target import BetaClaudeTagDeletedBundleTarget as BetaClaudeTagDeletedBundleTarget
 from .beta_claude_tag_bundle_target_create_param import (
     BetaClaudeTagBundleTargetCreateParam as BetaClaudeTagBundleTargetCreateParam,

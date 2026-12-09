@@ -7,9 +7,8 @@ __all__ = ["BetaSkillNameTakenError"]
 
 
 class BetaSkillNameTakenError(ConflictError):
-    """One of the Plugin's skills has the name of an organization skill.
-
-    `skill_name` is that name.
+    """
+    One of the Plugin's skills has the name of an organization skill that this API does not list. `skill_name` is that name.
     """
 
     error_code: Literal["skill_name_taken"]  # pyright: ignore[reportIncompatibleVariableOverride]

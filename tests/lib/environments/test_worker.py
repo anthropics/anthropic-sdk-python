@@ -37,7 +37,7 @@ from ._fake_work_api import (
     secret_of,
     agent_with_skills,
 )
-from ..tools._fake_sessions_api import CHILD, Call, Step, Tool, SyncTool, requiring_action
+from ..tools._fake_sessions_api import CHILD, Call, Step, Tool, SyncTool, once_started, requiring_action
 from ..tools.test_open_telemetry import Spans, span_id, parent_id, attributes
 from ..tools.test_session_runner import STOPPED, ENDED_TURN, ON_A_REAL_CLOCK, about
 
@@ -399,7 +399,7 @@ def test_no_result_is_sent_once_the_lease_is_lost(steps: list[Step], lost_at: fl
 @ON_A_REAL_CLOCK
 def test_result_of_a_sync_tool_that_returns_after_the_lease_was_lost_is_not_sent(backend: str) -> None:
     tool = SyncTool("bash", lambda _: str(threading.Event().wait(1.2)))
-    steps = [DISPATCHED, *requiring_action(A), *requeued_and_claimed(0.3)]
+    steps = [DISPATCHED, *requiring_action(A), once_started(tool), *requeued_and_claimed(0.3)]
 
     trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=5)
 
@@ -410,7 +410,7 @@ def test_result_of_a_sync_tool_that_returns_after_the_lease_was_lost_is_not_sent
 @ON_A_REAL_CLOCK
 def test_lease_is_lost_when_it_expires_while_a_cancelled_worker_waits_for_a_sync_tool(backend: str) -> None:
     tool = SyncTool("bash", lambda _: str(threading.Event().wait(1.5)))
-    steps = [DISPATCHED, *requiring_action(A), (0.3, "cancel", "a")]
+    steps = [DISPATCHED, *requiring_action(A), once_started(tool), (0.3, "cancel", "a")]
 
     trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=5)
 
@@ -452,7 +452,7 @@ def test_blocked_sync_tool_is_abandoned_after_the_lease_ends(
     release = threading.Event()
     request.addfinalizer(release.set)
     tool = SyncTool("bash", lambda _: str(release.wait(5)))
-    steps = [DISPATCHED, *requiring_action(A), (0.3, "stop_from_outside")]
+    steps = [DISPATCHED, *requiring_action(A), once_started(tool), (0.3, "stop_from_outside")]
 
     trace = run(steps, backend=backend, handle_item=IDS, tools=[tool], variant=Variant(ttl=1), until=10)
 

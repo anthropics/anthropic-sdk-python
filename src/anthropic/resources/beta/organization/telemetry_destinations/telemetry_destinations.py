@@ -306,8 +306,7 @@ class TelemetryDestinations(SyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
           betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
               in this header.
@@ -830,8 +829,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
           betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
               in this header.

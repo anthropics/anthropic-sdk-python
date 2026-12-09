@@ -110,6 +110,7 @@ from ._constants import (
     RAW_RESPONSE_HEADER,
     OVERRIDE_CAST_TO_HEADER,
     DEFAULT_CONNECTION_LIMITS,
+    DEFAULT_STREAM_IDLE_TIMEOUT,
 )
 from ._streaming import Stream, SSEDecoder, AsyncStream, ResponseBody, SSEBytesDecoder, AsyncResponseBody
 from ._exceptions import (
@@ -781,6 +782,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         if params and b"+" in request.url.query:
             # httpx writes a space as `+` and a plus as `%2B`
             request.url = request.url.copy_with(query=request.url.query.replace(b"+", b"%20"))
+        request.extensions["retries_taken"] = retries_taken
 
         return request
 
@@ -1561,6 +1563,9 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         response: httpx2.Response | None = None
         try:
             response = self._client.send(request, stream=True, **kwargs)
+            if stream and not is_given(options.timeout) and not self._timeout_overridden:
+                # the transport looks this up again when it reads the body
+                request.extensions.get("timeout", {})["read"] = DEFAULT_STREAM_IDLE_TIMEOUT
             streamed = stream or self._should_stream_response_body(request=request)
             # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
             if (streamed or not response.is_success) and hasattr(response, "stream"):
@@ -2372,6 +2377,14 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         response: httpx2.Response | None = None
         try:
             response = await self._client.send(request, stream=True, **kwargs)
+            if (
+                stream
+                and not is_given(options.timeout)
+                and not self._timeout_overridden
+                and not isinstance(self._client, _DefaultAioHttpClient)
+            ):
+                # the transport looks this up again when it reads the body
+                request.extensions.get("timeout", {})["read"] = DEFAULT_STREAM_IDLE_TIMEOUT
             streamed = stream or self._should_stream_response_body(request=request)
             # A stand-in for the response, such as a mock with a `spec`, may have no `stream`.
             if (streamed or not response.is_success) and hasattr(response, "stream"):

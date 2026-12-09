@@ -29,8 +29,10 @@ from .shared import (
     OrganizationOnHoldError as OrganizationOnHoldError,
     AuthenticationErrorObject as AuthenticationErrorObject,
     GatewayTimeoutErrorObject as GatewayTimeoutErrorObject,
+    InferenceGeoRequiredError as InferenceGeoRequiredError,
     InvalidRequestErrorObject as InvalidRequestErrorObject,
     CMEKKeyNetworkBlockedError as CMEKKeyNetworkBlockedError,
+    LinkedBillingRequiredError as LinkedBillingRequiredError,
     CMEKContextUnavailableError as CMEKContextUnavailableError,
     CMEKKeyDisabledErrorDetails as CMEKKeyDisabledErrorDetails,
     StorageNotReadyErrorDetails as StorageNotReadyErrorDetails,
@@ -43,7 +45,9 @@ from .shared import (
     OrganizationOnHoldErrorDetails as OrganizationOnHoldErrorDetails,
     ParentOrganizationRequiredError as ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError as RequestBodyEncodingInvalidError,
+    InferenceGeoRequiredErrorDetails as InferenceGeoRequiredErrorDetails,
     CMEKKeyNetworkBlockedErrorDetails as CMEKKeyNetworkBlockedErrorDetails,
+    LinkedBillingRequiredErrorDetails as LinkedBillingRequiredErrorDetails,
     OrganizationTypeNotSupportedError as OrganizationTypeNotSupportedError,
     OrganizationURLFetchDisabledError as OrganizationURLFetchDisabledError,
     WorkspaceHumanReviewDisabledError as WorkspaceHumanReviewDisabledError,
@@ -51,6 +55,7 @@ from .shared import (
     CMEKContextUnavailableErrorDetails as CMEKContextUnavailableErrorDetails,
     ClaudeCodeVersionTooOldErrorDetails as ClaudeCodeVersionTooOldErrorDetails,
     RequestBodyEncodingUnsupportedError as RequestBodyEncodingUnsupportedError,
+    RequestJSONValuesLimitExceededError as RequestJSONValuesLimitExceededError,
     SandboxEgressRestrictedErrorDetails as SandboxEgressRestrictedErrorDetails,
     ContractSpendLimitReachedErrorDetails as ContractSpendLimitReachedErrorDetails,
     EnforcedSpendLimitReachedErrorDetails as EnforcedSpendLimitReachedErrorDetails,
@@ -64,6 +69,7 @@ from .shared import (
     ClaudeCodeKeyCreatorNotMemberErrorDetails as ClaudeCodeKeyCreatorNotMemberErrorDetails,
     LinkedOrganizationBillingUnavailableError as LinkedOrganizationBillingUnavailableError,
     RequestBodyEncodingUnsupportedErrorDetails as RequestBodyEncodingUnsupportedErrorDetails,
+    RequestJSONValuesLimitExceededErrorDetails as RequestJSONValuesLimitExceededErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails as RequestBodyTooLargeAfterDecodingErrorDetails,
     LinkedOrganizationSpendLimitReachedErrorDetails as LinkedOrganizationSpendLimitReachedErrorDetails,
     LinkedOrganizationBillingUnavailableErrorDetails as LinkedOrganizationBillingUnavailableErrorDetails,
@@ -251,6 +257,7 @@ from .user_profile_access_type import UserProfileAccessType as UserProfileAccess
 from .user_profile_efs_feature import UserProfileEfsFeature as UserProfileEfsFeature
 from .user_profile_efs_program import UserProfileEfsProgram as UserProfileEfsProgram
 from .user_profile_list_params import UserProfileListParams as UserProfileListParams
+from .wait_tool_20261101_param import WaitTool20261101Param as WaitTool20261101Param
 from .base64_image_source_param import Base64ImageSourceParam as Base64ImageSourceParam
 from .beta_authentication_error import BetaAuthenticationError as BetaAuthenticationError
 from .beta_billing_error_object import BetaBillingErrorObject as BetaBillingErrorObject
@@ -314,6 +321,7 @@ from .computer_middle_click_input import ComputerMiddleClickInput as ComputerMid
 from .computer_triple_click_input import ComputerTripleClickInput as ComputerTripleClickInput
 from .file_not_downloadable_error import FileNotDownloadableError as FileNotDownloadableError
 from .image_transformations_param import ImageTransformationsParam as ImageTransformationsParam
+from .media_download_failed_error import MediaDownloadFailedError as MediaDownloadFailedError
 from .message_count_tokens_params import MessageCountTokensParams as MessageCountTokensParams
 from .server_tool_caller_20260120 import ServerToolCaller20260120 as ServerToolCaller20260120
 from .server_tool_use_block_param import ServerToolUseBlockParam as ServerToolUseBlockParam
@@ -342,6 +350,7 @@ from .storage_quota_exceeded_error import StorageQuotaExceededError as StorageQu
 from .user_profile_not_found_error import UserProfileNotFoundError as UserProfileNotFoundError
 from .web_search_tool_result_block import WebSearchToolResultBlock as WebSearchToolResultBlock
 from .web_search_tool_result_error import WebSearchToolResultError as WebSearchToolResultError
+from .beta_cmek_not_ruled_out_error import BetaCMEKNotRuledOutError as BetaCMEKNotRuledOutError
 from .browser_hold_key_config_param import BrowserHoldKeyConfigParam as BrowserHoldKeyConfigParam
 from .browser_javascript_exec_input import BrowserJavascriptExecInput as BrowserJavascriptExecInput
 from .browser_left_click_drag_input import BrowserLeftClickDragInput as BrowserLeftClickDragInput
@@ -352,6 +361,7 @@ from .browser_state_tab_entry_param import BrowserStateTabEntryParam as BrowserS
 from .browser_toolset_configs_param import BrowserToolsetConfigsParam as BrowserToolsetConfigsParam
 from .cache_control_ephemeral_param import CacheControlEphemeralParam as CacheControlEphemeralParam
 from .context_management_capability import ContextManagementCapability as ContextManagementCapability
+from .media_processing_failed_error import MediaProcessingFailedError as MediaProcessingFailedError
 from .raw_content_block_delta_event import RawContentBlockDeltaEvent as RawContentBlockDeltaEvent
 from .raw_content_block_start_event import RawContentBlockStartEvent as RawContentBlockStartEvent
 from .redacted_thinking_block_param import RedactedThinkingBlockParam as RedactedThinkingBlockParam
@@ -461,6 +471,7 @@ from .web_fetch_tool_result_block_param import WebFetchToolResultBlockParam as W
 from .web_fetch_tool_result_error_block import WebFetchToolResultErrorBlock as WebFetchToolResultErrorBlock
 from .web_fetch_url_source_except_param import WebFetchURLSourceExceptParam as WebFetchURLSourceExceptParam
 from .web_search_tool_result_error_code import WebSearchToolResultErrorCode as WebSearchToolResultErrorCode
+from .beta_ip_not_in_allowed_range_error import BetaIPNotInAllowedRangeError as BetaIPNotInAllowedRangeError
 from .browser_file_upload_tool_use_block import BrowserFileUploadToolUseBlock as BrowserFileUploadToolUseBlock
 from .browser_get_page_text_config_param import BrowserGetPageTextConfigParam as BrowserGetPageTextConfigParam
 from .browser_left_mouse_up_config_param import BrowserLeftMouseUpConfigParam as BrowserLeftMouseUpConfigParam
@@ -478,6 +489,7 @@ from .computer_screenshot_tool_use_block import ComputerScreenshotToolUseBlock a
 from .computer_triple_click_config_param import ComputerTripleClickConfigParam as ComputerTripleClickConfigParam
 from .concurrent_membership_change_error import ConcurrentMembershipChangeError as ConcurrentMembershipChangeError
 from .content_block_source_content_param import ContentBlockSourceContentParam as ContentBlockSourceContentParam
+from .document_text_limit_exceeded_error import DocumentTextLimitExceededError as DocumentTextLimitExceededError
 from .tool_search_tool_result_error_code import ToolSearchToolResultErrorCode as ToolSearchToolResultErrorCode
 from .user_profile_external_user_details import UserProfileExternalUserDetails as UserProfileExternalUserDetails
 from .web_search_tool_result_block_param import WebSearchToolResultBlockParam as WebSearchToolResultBlockParam
@@ -491,6 +503,7 @@ from .browser_triple_click_tool_use_block import BrowserTripleClickToolUseBlock 
 from .computer_left_mouse_up_config_param import ComputerLeftMouseUpConfigParam as ComputerLeftMouseUpConfigParam
 from .computer_right_click_tool_use_block import ComputerRightClickToolUseBlock as ComputerRightClickToolUseBlock
 from .file_not_downloadable_error_details import FileNotDownloadableErrorDetails as FileNotDownloadableErrorDetails
+from .media_download_failed_error_details import MediaDownloadFailedErrorDetails as MediaDownloadFailedErrorDetails
 from .response_browser_key_tool_use_block import ResponseBrowserKeyToolUseBlock as ResponseBrowserKeyToolUseBlock
 from .thinking_config_between_tools_param import ThinkingConfigBetweenToolsParam as ThinkingConfigBetweenToolsParam
 from .tool_search_tool_result_block_param import ToolSearchToolResultBlockParam as ToolSearchToolResultBlockParam
@@ -525,6 +538,10 @@ from .user_profile_not_found_error_details import UserProfileNotFoundErrorDetail
 from .web_search_tool_result_block_content import WebSearchToolResultBlockContent as WebSearchToolResultBlockContent
 from .bash_code_execution_tool_result_block import BashCodeExecutionToolResultBlock as BashCodeExecutionToolResultBlock
 from .bash_code_execution_tool_result_error import BashCodeExecutionToolResultError as BashCodeExecutionToolResultError
+from .beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDetails as BetaCMEKNotRuledOutErrorDetails
+from .beta_cmek_operation_unsupported_error import (
+    BetaCMEKOperationUnsupportedError as BetaCMEKOperationUnsupportedError,
+)
 from .browser_state_change_tab_opened_param import BrowserStateChangeTabOpenedParam as BrowserStateChangeTabOpenedParam
 from .cache_miss_previous_message_not_found import CacheMissPreviousMessageNotFound as CacheMissPreviousMessageNotFound
 from .citation_content_block_location_param import (
@@ -546,6 +563,9 @@ from .computer_left_mouse_up_tool_use_block import ComputerLeftMouseUpToolUseBlo
 from .encrypted_code_execution_result_block import (
     EncryptedCodeExecutionResultBlock as EncryptedCodeExecutionResultBlock,
 )
+from .media_processing_failed_error_details import (
+    MediaProcessingFailedErrorDetails as MediaProcessingFailedErrorDetails,
+)
 from .message_create_params_container_param import (
     MessageCreateParamsContainerParam as MessageCreateParamsContainerParam,
 )
@@ -559,6 +579,9 @@ from .bash_code_execution_output_block_param import (
 )
 from .bash_code_execution_result_block_param import (
     BashCodeExecutionResultBlockParam as BashCodeExecutionResultBlockParam,
+)
+from .beta_remote_sessions_not_enabled_error import (
+    BetaRemoteSessionsNotEnabledError as BetaRemoteSessionsNotEnabledError,
 )
 from .beta_unsupported_charset_error_details import (
     BetaUnsupportedCharsetErrorDetails as BetaUnsupportedCharsetErrorDetails,
@@ -709,6 +732,9 @@ from .web_fetch_url_source_tool_reference_param import (
 from .bash_code_execution_tool_result_error_code import (
     BashCodeExecutionToolResultErrorCode as BashCodeExecutionToolResultErrorCode,
 )
+from .beta_ip_not_in_allowed_range_error_details import (
+    BetaIPNotInAllowedRangeErrorDetails as BetaIPNotInAllowedRangeErrorDetails,
+)
 from .browser_state_change_download_failed_param import (
     BrowserStateChangeDownloadFailedParam as BrowserStateChangeDownloadFailedParam,
 )
@@ -717,6 +743,9 @@ from .compaction_signature_invalid_error_details import (
 )
 from .concurrent_membership_change_error_details import (
     ConcurrentMembershipChangeErrorDetails as ConcurrentMembershipChangeErrorDetails,
+)
+from .document_text_limit_exceeded_error_details import (
+    DocumentTextLimitExceededErrorDetails as DocumentTextLimitExceededErrorDetails,
 )
 from .response_browser_form_input_tool_use_block import (
     ResponseBrowserFormInputToolUseBlock as ResponseBrowserFormInputToolUseBlock,
@@ -811,6 +840,9 @@ from .text_editor_code_execution_tool_result_error import (
 from .text_editor_code_execution_view_result_block import (
     TextEditorCodeExecutionViewResultBlock as TextEditorCodeExecutionViewResultBlock,
 )
+from .beta_cmek_operation_unsupported_error_details import (
+    BetaCMEKOperationUnsupportedErrorDetails as BetaCMEKOperationUnsupportedErrorDetails,
+)
 from .browser_state_change_download_completed_param import (
     BrowserStateChangeDownloadCompletedParam as BrowserStateChangeDownloadCompletedParam,
 )
@@ -831,6 +863,9 @@ from .response_computer_middle_click_tool_use_block import (
 )
 from .response_computer_triple_click_tool_use_block import (
     ResponseComputerTripleClickToolUseBlock as ResponseComputerTripleClickToolUseBlock,
+)
+from .beta_remote_sessions_not_enabled_error_details import (
+    BetaRemoteSessionsNotEnabledErrorDetails as BetaRemoteSessionsNotEnabledErrorDetails,
 )
 from .compaction_tool_changes_mismatch_error_details import (
     CompactionToolChangesMismatchErrorDetails as CompactionToolChangesMismatchErrorDetails,

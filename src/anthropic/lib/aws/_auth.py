@@ -69,7 +69,7 @@ def get_auth_headers(
         if not credentials:
             raise RuntimeError("Could not resolve AWS credentials from session")
 
-        signer = SigV4Auth(credentials, service_name, session.region_name)
+        signer = SigV4Auth(credentials.get_frozen_credentials(), service_name, session.region_name)
         signer.add_auth(request)
     except BotoCoreError as err:
         # `botocore` wraps the error of a credentials endpoint without `from`, so only `__context__` leads to it.

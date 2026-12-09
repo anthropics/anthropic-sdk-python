@@ -21,6 +21,7 @@ from .helpers import (
     CREATE,
     COMPACTED,
     FALLBACKS,
+    MAX_TOKENS,
     LOOP_BODIES,
     RUNNER_MODES,
     THREADS_BETA,
@@ -32,10 +33,12 @@ from .helpers import (
     INLINE_TOOLS_BETA,
     FALLBACK_ITERATIONS,
     ASYNC_RESPONSE_KINDS,
+    TURNS_AFTER_A_REPLAY,
     ANSWERED_TURN_METHODS,
     OWN_CREATE_ONLY_FIELDS,
     CHANGES_DURING_THE_TURN,
     FAILURES_BEFORE_A_REPLY,
+    RUNNER_CHANGES_OF_NO_FIELD,
     ONE_TURN_CREATE_ONLY_FIELDS,
     NEW_SYSTEM_WITH_ANOTHER_HISTORY,
     CHANGES_OF_ANOTHER_FIELD_DURING_THE_TURN,
@@ -325,6 +328,128 @@ class TestAsyncMessageThread:
         ]
         assert unthreaded["messages"] == history
         assert later["messages"] == [*history, assistant(), user("Four")]
+
+    async def test_continue_unthreaded_compares_the_request_fields_with_the_replay_that_was_answered(
+        self, respx_mock: MockRouter
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            server_error(),
+            message_response("msg_d"),
+            THREAD_NOT_FOUND,
+            message_response("msg_f"),
+        )
+        thread = make_async_thread(unsupported_request_behavior="continue_unthreaded")
+        await thread.send(user("One"))
+        with pytest.raises(InternalServerError):
+            await thread.send(user("Two"), max_tokens=2048)
+
+        await thread.send(user("Two"))
+        await thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [CREATE, continue_from("msg_d"), None]
+
+    @TURNS_AFTER_A_REPLAY
+    async def test_continue_unthreaded_replays_a_thread_lost_again_only_if_the_request_fields_changed(
+        self,
+        respx_mock: MockRouter,
+        replay_overrides: dict[str, Any],
+        change: Callable[[Any], object],
+        overrides: dict[str, Any],
+        resent_with: object,
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        thread = make_async_thread(unsupported_request_behavior="continue_unthreaded")
+        await thread.send(user("One"))
+        await thread.send(user("Two"), **replay_overrides)
+
+        change(thread)
+        await thread.send(user("Three"), **overrides)
+
+        assert request_threads(respx_mock)[2:] == [CREATE, continue_from("msg_c"), resent_with]
+
+    @ANSWERED_TURN_METHODS
+    async def test_continue_unthreaded_stops_threading_once_the_request_fields_stay_the_same(
+        self, respx_mock: MockRouter, method: str
+    ) -> None:
+        respond = async_stream_response if method == "stream" else message_response
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e"),
+            THREAD_NOT_FOUND,
+            message_response("msg_g"),
+            THREAD_NOT_FOUND,
+            message_response("msg_i"),
+        )
+        thread = make_async_thread(unsupported_request_behavior="continue_unthreaded")
+        await thread.send(user("One"))
+        await thread.send(user("Two"))
+
+        await run_turn(thread, method, user("Three"), max_tokens=2048)
+        await thread.send(user("Four"))
+        await thread.send(user("Five"))
+
+        assert request_threads(respx_mock)[3:] == [
+            continue_from("msg_c"),
+            CREATE,
+            continue_from("msg_e"),
+            CREATE,
+            continue_from("msg_g"),
+            None,
+        ]
+
+    async def test_continue_unthreaded_sees_an_update_made_while_the_replay_streams(
+        self, respx_mock: MockRouter
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            async_stream_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        thread = make_async_thread(unsupported_request_behavior="continue_unthreaded")
+        await thread.send(user("One"))
+
+        async with thread.stream(user("Two")) as stream:
+            thread.update(max_tokens=2048)
+            await stream.until_done()
+        await thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [continue_from("msg_c"), CREATE]
+
+    async def test_continue_unthreaded_sees_a_request_field_edited_in_place(self, respx_mock: MockRouter) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        metadata = {"user_id": "user_a"}
+        thread = make_async_thread(metadata=metadata, unsupported_request_behavior="continue_unthreaded")
+        await thread.send(user("One"))
+        await thread.send(user("Two"))
+
+        metadata["user_id"] = "user_b"
+        await thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [continue_from("msg_c"), CREATE]
 
     async def test_a_thread_lost_again_right_after_a_replay_is_replayed_again_by_default(
         self, respx_mock: MockRouter
@@ -1196,6 +1321,60 @@ class TestAsyncMessageThread:
             history,
             [*history, tool_use("toolu_e"), tool_result("toolu_e")],
         ]
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    @ASYNC_RESPONSE_KINDS
+    async def test_runner_keeps_threading_when_the_thread_is_lost_again_after_a_request_field_changed(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            respond("msg_a", tool_use_id="toolu_a"),
+            THREAD_NOT_FOUND,
+            respond("msg_c", tool_use_id="toolu_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e", tool_use_id="toolu_e"),
+            respond("msg_f", "Sunny."),
+        )
+        runner = make_async_runner(stream=stream)
+
+        await anext(runner)
+        runner.set_messages_params(lambda params: {**params, "max_tokens": 2048})
+        await anext(runner)
+        runner.set_messages_params(lambda params: {**params, "max_tokens": 4096})
+        await runner.until_done()
+
+        assert [(body.get("thread"), body["max_tokens"]) for body in request_bodies(respx_mock)] == [
+            (CREATE, MAX_TOKENS),
+            (continue_from("msg_a"), 2048),
+            (CREATE, 2048),
+            (continue_from("msg_c"), 4096),
+            (CREATE, 4096),
+            (continue_from("msg_e"), 4096),
+        ]
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    @ASYNC_RESPONSE_KINDS
+    @RUNNER_CHANGES_OF_NO_FIELD
+    async def test_runner_continues_without_a_thread_when_the_thread_is_lost_again_and_no_request_field_changed(
+        self, respx_mock: MockRouter, change: Callable[[Any], object], respond: Any, stream: bool
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            respond("msg_a", tool_use_id="toolu_a"),
+            THREAD_NOT_FOUND,
+            respond("msg_c", tool_use_id="toolu_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e", "Sunny."),
+        )
+        runner = make_async_runner(stream=stream, betas=[INLINE_TOOLS_BETA])
+
+        await anext(runner)
+        await anext(runner)
+        change(runner)
+        await runner.until_done()
+
+        assert request_threads(respx_mock)[2:] == [CREATE, continue_from("msg_c"), None]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     @ASYNC_RESPONSE_KINDS

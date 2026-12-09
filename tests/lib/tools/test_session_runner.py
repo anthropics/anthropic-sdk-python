@@ -24,6 +24,7 @@ from anthropic import NotGiven, NotFoundError, AnthropicError, AsyncAnthropic, n
 from anthropic.lib import environments
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
+from anthropic.types.beta import BetaManagedAgentsAgentToolConfig
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
 from anthropic.types.beta.sessions import (
     BetaManagedAgentsSessionEvent,
@@ -54,6 +55,7 @@ from ._fake_sessions_api import (
     running,
     returning,
     wait_until,
+    once_started,
     once_cancelled,
     requiring_action,
 )
@@ -66,6 +68,7 @@ ASK_A, ASK_B = Call("a", permission="ask"), Call("b", permission="ask")
 CUSTOM_A, CUSTOM_B = Call("a", "lookup", custom=True), Call("b", "lookup", custom=True)
 CHILD_A, CHILD_B = Call("a", thread=CHILD), Call("b", thread=CHILD)
 CHILD_A_FOR_10S = Call("a", thread=CHILD, seconds=10)
+CHILD_CUSTOM_A = replace(CUSTOM_A, thread=CHILD)
 UNOWNED_A, UNOWNED_B = Call("a", "other_clients_tool"), Call("b", "other_clients_tool")
 UNOWNED_CHILD_A = Call("a", "other_clients_tool", CHILD)
 CHILD_ASK_A = Call("a", thread=CHILD, permission="ask")
@@ -96,6 +99,10 @@ def text(value: object) -> dict[str, object]:
 
 def content(call: DispatchedToolCall) -> Any:
     return cast(Any, call.result)["content"]
+
+
+def for_10s(call: Call) -> Call:
+    return replace(call, seconds=10)
 
 
 def emitting(*calls: Call) -> list[Step]:
@@ -174,14 +181,15 @@ def test_calls_run_one_at_a_time_oldest_first() -> None:
     child_calls = Call("c", thread=CHILD, seconds=5), Call("d", thread=CHILD)
     steps = [
         *running(CHILD),
-        (0, "emit_calls", CUSTOM_A, CUSTOM_B),
+        (0, "emit_calls", replace(ASK_A, seconds=1), B),
         (1, "emit_calls", *child_calls),
-        (2, "require_action"),
+        (2, "confirm", "a", "allow"),
+        (2, "process_input"),
     ]
 
     trace = run(steps)
 
-    assert trace.started_at == [(1, "c"), (6, "a"), (6, "b"), (6, "d")]
+    assert trace.started_at == [(1, "c"), (6, "a"), (7, "b"), (7, "d")]
 
 
 def test_slow_consumer_does_not_delay_tools() -> None:
@@ -418,6 +426,31 @@ def test_shell_of_a_terminated_thread_stays_open_until_the_result_of_its_call_is
 
 
 @WITH_BASH
+def test_shell_of_a_terminated_thread_stays_open_until_all_its_calls_have_finished(
+    shell: list[Any], tmp_path: Path
+) -> None:
+    shell_was_running: list[bool] = []
+
+    def returning_after(seconds: float) -> Callable[[Any], Awaitable[Any]]:
+        async def fn(_input: object) -> str:
+            with anyio.CancelScope(shield=True):
+                await anyio.sleep(seconds)
+            shell_was_running.append(is_running((tmp_path / "pid").read_text().strip()))
+            return "done"
+
+        return once_cancelled(fn)
+
+    tools = [*shell, Tool("read", returning_after(0.1)), Tool("write", returning_after(0.5))]
+    calls = bash("c", "echo $$ > pid", CHILD), Call("d", "read", CHILD), Call("e", "write", CHILD)
+    then = [posted("c"), ("terminate_thread",), wait_until(lambda trace: len(trace.yields) == 3), ("cancel_consumer",)]
+    steps = [*requiring_action(*calls), *timed(0.1, then)]
+
+    run(steps, backend="asyncio", tools=tools, until=30, async_tools="enabled", max_concurrent_calls=None)
+
+    assert shell_was_running == [True, True]
+
+
+@WITH_BASH
 @pytest.mark.parametrize(
     "consumer", [param(SessionToolRunner.until_done, id="first"), param(until_done_twice, id="second")]
 )
@@ -458,12 +491,13 @@ def test_shell_that_fails_to_close_neither_raises_nor_keeps_a_tool_open(
 
 @cases(
     "call, custom_permissions",
-    allowed=(A, False),
-    hypothetical_allowed_custom=(CUSTOM_A, True),
-    no_permission_in_a_subagent=(Call("a", "lookup", custom=True, thread=CHILD), False),
-    grader=(Call("a", thread=GRADER), False),
+    allowed=(A, True),
+    allowed_custom=(CUSTOM_A, True),
+    subagents_custom=(CHILD_CUSTOM_A, True),
+    subagents_custom_with_no_permission=(CHILD_CUSTOM_A, False),
+    grader=(Call("a", thread=GRADER), True),
 )
-def test_call_with_a_permission_or_a_thread_runs_before_any_idle_lists_it(call: Call, custom_permissions: bool) -> None:
+def test_call_runs_before_any_idle_lists_it(call: Call, custom_permissions: bool) -> None:
     trace = run(emitting(call), custom_permissions=custom_permissions)
 
     assert trace.started_at == [(1, "a")]
@@ -480,9 +514,30 @@ def test_primary_thread_call_with_no_permission_runs_when_an_idle_lists_it(
 ) -> None:
     steps = [*running(CHILD), (1, "emit_calls", CUSTOM_A), *before, idle, (3, "end_turn", CHILD)]
 
-    trace = run(steps)
+    trace = run(steps, custom_permissions=False)
 
     assert trace.started_at == [(start, "a")]
+
+
+@pytest.mark.parametrize("async_tools", ["enabled", None])
+@cases("extra", absent=None, null={"evaluated_permission": None})
+def test_custom_call_with_no_permission_runs_only_once_an_idle_lists_it(
+    extra: dict[str, Any] | None, async_tools: str | None
+) -> None:
+    options: dict[str, Any] = {"async_tools": async_tools, "custom_permissions": False}
+    steps = emitting(replace(CUSTOM_A, extra=extra))
+
+    unlisted = run(steps, **options)
+    listed = run([*steps, (5, "require_action")], **options)
+
+    assert unlisted.yielded == []
+    assert listed.started_at == [(5, "a")]
+
+
+def test_custom_call_that_no_idle_listed_runs_after_the_retries_were_exhausted() -> None:
+    trace = run([*running(PRIMARY), (0, "emit_calls", CUSTOM_A), (0, "exhaust_retries")])
+
+    assert [(call.tool_use_id, call.posted) for call in trace.calls] == [("a", True)]
 
 
 @cases(
@@ -521,7 +576,7 @@ def test_listed_call_still_runs_after_another_thread_lists_its_own_calls() -> No
     mcp=Call("x", "lookup", by_server=True, extra=MCP),
 )
 def test_call_that_needs_no_result_from_a_client_is_neither_run_nor_yielded(call: Call, at: float) -> None:
-    trace = run(requiring_action(call, A, at=at))
+    trace = run(requiring_action(call, A, at=at), custom_permissions=False)
 
     assert trace.yielded == ["a"]
 
@@ -571,6 +626,11 @@ def test_call_that_the_session_no_longer_waits_on_is_neither_run_nor_yielded(
         (3, "close_stream"),
     ],
     interrupt_read_with_it=[*in_one_chunk(A), (1, "interrupt")],
+    interrupt_read_with_a_custom_call=[*in_one_chunk(CUSTOM_A), (1, "interrupt")],
+    end_turn_in_the_history_with_no_idle_that_lists_it=[
+        *running(PRIMARY),
+        *timed(0, [("emit_calls", CUSTOM_A), ("continue_without_results",), ("end_turn",)]),
+    ],
     termination_read_with_it=[*in_one_chunk(A), (1, "terminate")],
 )
 def test_call_resolved_before_it_starts_is_neither_run_nor_yielded(steps: list[Step]) -> None:
@@ -620,6 +680,14 @@ def test_running_tool_finishes_while_the_session_accepts_its_result(steps: list[
     trace = run(steps)
 
     assert trace.tool_ends["a"] == (about(10), "finished")
+
+
+@pytest.mark.parametrize("async_tools", ["enabled", None])
+def test_running_custom_call_is_cancelled_by_an_interrupt_that_comes_before_any_idle(async_tools: str | None) -> None:
+    trace = run([*emitting(for_10s(CUSTOM_A)), (2, "interrupt")], async_tools=async_tools)
+
+    assert trace.tool_ends["a"] == (about(2), "cancelled")
+    assert [(call.is_error, call.posted) for call in trace.calls] == [(True, True)]
 
 
 def test_call_runs_when_a_late_idle_that_omits_it_is_read_with_the_idle_that_lists_it() -> None:
@@ -705,15 +773,15 @@ def test_subagents_call_does_not_run_when_an_outdated_session_idle_lists_it_afte
 
 @cases("idle", listed=[(1, "require_action")], not_listed=[])
 @cases(
-    "call, custom_permissions",
-    builtin=(ASK_A, False),
-    hypothetical_custom=(Call("a", "lookup", custom=True, permission="ask"), True),
-    unknown_permission=(Call("a", permission="a_future_permission"), False),
+    "call",
+    builtin=ASK_A,
+    custom=replace(CUSTOM_A, permission="ask"),
+    unknown_permission=Call("a", permission="a_future_permission"),
 )
-def test_unconfirmed_call_runs_once_it_is_allowed(call: Call, custom_permissions: bool, idle: list[Step]) -> None:
+def test_unconfirmed_call_runs_once_it_is_allowed(call: Call, idle: list[Step]) -> None:
     steps = [*emitting(call), *idle, (5, "confirm", "a", "allow"), (5, "process_input")]
 
-    trace = run(steps, custom_permissions=custom_permissions)
+    trace = run(steps)
 
     assert trace.started_at == [(5, "a")]
     assert trace.calls[0].confirmation == "allow"
@@ -827,13 +895,13 @@ def test_calls_with_nothing_to_run_are_yielded_at_once_while_a_tool_runs() -> No
     denied = Call("denied", "lookup", custom=True, permission="deny")
     steps = [*requiring_action(CHILD_A_FOR_10S), (1, "emit_calls", unowned_ask, unowned, denied), (1, "require_action")]
 
-    trace = run([*steps, (2, "confirm", "unowned_ask", "allow"), (2, "process_input")], custom_permissions=True)
+    trace = run([*steps, (2, "confirm", "unowned_ask", "allow"), (2, "process_input")])
 
     assert trace.yielded_at == [(1, "unowned"), (1, "denied"), (2, "unowned_ask"), (10, "a")]
 
 
 def test_another_clients_call_with_no_permission_is_yielded_when_an_idle_lists_it() -> None:
-    trace = run([*emitting(APPS_A), (5, "require_action")])
+    trace = run([*emitting(APPS_A), (5, "require_action")], custom_permissions=False)
 
     assert trace.yielded_at == [(5, "a")]
 
@@ -882,7 +950,6 @@ def test_call_does_not_wait_for_a_listed_call_that_the_runner_does_not_run(
     web_search=((replace(SERVERS_A, name="web_search"), B), [], ["b"]),
     mcp=((A, Call("b", "lookup", by_server=True, extra=MCP), Call("c")), [], ["a", "c"]),
     confirmed_mcp=((MCP_ASK_A, B), [("confirm", "a", "allow")], ["b"]),
-    unknown_tool=((replace(APPS_A, permission="deny"), B), [], ["b"]),
     confirmed_call_of_the_runner=((ASK_A, B), [("confirm", "a", "allow")], ["a", "b"]),
 )
 def test_turn_ends_when_the_server_writes_its_results_after_those_of_the_runner(
@@ -903,8 +970,15 @@ def test_turn_ends_when_the_server_writes_its_results_after_those_of_the_runner(
 
 @cases(
     "steps, started_at",
-    result=([*emitting(REFUSED_A, B), (5, "write_server_result")], 5),
-    reconnect=([*emitting(REFUSED_A, B), (5, "lose"), (5, "write_server_result"), (7, "close_stream")], 7.5),
+    result=([*emitting(ASK_A, B), *timed(5, [("confirm", "a", "deny"), ("lose",), ("process_input",)])], 5),
+    reconnect=(
+        [
+            *emitting(ASK_A, B),
+            *timed(5, [("confirm", "a", "deny"), ("lose", 2), ("process_input",)]),
+            (7, "close_stream"),
+        ],
+        7.5,
+    ),
     idle_of_a_subagent=(
         [
             *requiring_action(CHILD_ASK_A, CHILD_B),
@@ -927,7 +1001,6 @@ def test_call_waits_for_a_sign_that_the_server_answered_an_earlier_call(steps: l
     of_a_thread_with_no_status_events=emitting(replace(ASK_A, thread=GRADER), replace(B, thread=GRADER)),
     run_by_the_server=emitting(SERVERS_A, B),
     run_by_the_server_and_dropped=[*emitting(SERVERS_A), (1, "continue_without_results"), (1, "emit_calls", B)],
-    of_an_unknown_tool=emitting(replace(APPS_A, permission="deny"), B),
     unlisted_call_of_another_client=emitting(APPS_A, B),
     with_a_result=[*running(CHILD), (0, "emit_calls", ASK_A), (0, "interrupt", PRIMARY), *new_turn_with(B)],
     of_a_turn_that_ended=[
@@ -948,28 +1021,29 @@ def test_call_does_not_wait_for_a_call_that_is_not_an_earlier_unanswered_one_of_
     assert trace.started_at == [(1, "b")]
 
 
+@cases("order", read_after_the_call=[], read_before_the_call=[(1, "reorder")])
+def test_call_runs_once_an_idle_leaves_out_an_earlier_unconfirmed_call(order: list[Step]) -> None:
+    dropped = [*requiring_action(ASK_A), (1, "continue_without_results")]
+
+    trace = run([*dropped, *order, (1, "emit_calls", B), (5, "require_action")])
+
+    assert trace.started_at == [(5, "b")]
+
+
 @cases(
     "before, idle",
     refused=([(1, "emit_calls", REFUSED_A, B)], "require_action"),
     arrives_first=([(1, "reorder"), (1, "emit_calls", REFUSED_A, B)], "require_action"),
     retries_exhausted=([(1, "emit_calls", REFUSED_A, B)], "exhaust_retries"),
-    dropped_before_it_was_listed=(
-        [(1, "emit_calls", CUSTOM_A), (1, "continue_without_results"), (1, "emit_calls", B)],
-        "require_action",
-    ),
-    dropped=(
-        [(1, "emit_calls", ASK_A), (1, "require_action"), (1, "continue_without_results"), (1, "emit_calls", B)],
-        "require_action",
-    ),
 )
-def test_call_runs_once_an_idle_leaves_out_the_earlier_call(before: list[Step], idle: str) -> None:
-    trace = run([(0, "start_turn"), *before, (5, idle)])
+def test_call_runs_once_an_idle_leaves_out_an_earlier_refused_call(before: list[Step], idle: str) -> None:
+    trace = run([(0, "start_turn"), *before, (5, idle)], custom_permissions=False)
 
     assert trace.started_at == [(5, "b")]
 
 
 def test_call_waits_for_an_earlier_call_that_waits_for_an_idle_to_list_it() -> None:
-    trace = run([*emitting(CUSTOM_A, B), (5, "require_action")])
+    trace = run([*emitting(CUSTOM_A, B), (5, "require_action")], custom_permissions=False)
 
     assert trace.started_at == [(5, "a"), (5, "b")]
 
@@ -985,6 +1059,174 @@ def test_call_behind_an_unanswered_call_does_not_keep_the_runner_from_stopping()
 
     assert trace.started == []
     assert trace.ended == about(60.5)
+
+
+ASYNC_WITH_NO_LIMIT: dict[str, Any] = {"async_tools": "enabled", "max_concurrent_calls": None}
+
+
+def allowing_a(thread: str) -> list[Step]:
+    answer = [("confirm", "a", "allow"), ("process_input", thread), ("process_input", thread)]
+    calls = replace(ASK_A, thread=thread), Call("b", "read", thread)
+    return [*emitting(*calls), (2, "require_action", thread), *timed(5, answer)]
+
+
+@cases(
+    "steps, enabled, otherwise",
+    custom_call=(emitting(CUSTOM_A), [(1, "a")], [(1, "a")]),
+    call_after_a_custom_call=(emitting(for_10s(CUSTOM_A), B), [(1, "a"), (1, "b")], [(1, "a"), (11, "b")]),
+    bash_of_two_threads=(
+        [*running(CHILD), (0, "emit_calls", A_FOR_10S), (0, "emit_calls", CHILD_B)],
+        [(0, "a"), (0, "b")],
+        [(0, "a"), (0, "b")],
+    ),
+    call_after_an_unconfirmed_call=(allowing_a(PRIMARY), [(1, "b"), (5, "a")], [(5, "a"), (5, "b")]),
+    subagents_call_after_an_unconfirmed_call=(allowing_a(CHILD), [(1, "b"), (5, "a")], [(5, "a"), (5, "b")]),
+    two_custom_calls=(requiring_action(for_10s(CUSTOM_A), CUSTOM_B), [(0, "a"), (0, "b")], [(0, "a"), (10, "b")]),
+    bash_and_a_custom_call=(requiring_action(A_FOR_10S, CUSTOM_B), [(0, "a"), (0, "b")], [(0, "a"), (10, "b")]),
+    bash_and_read=(requiring_action(A_FOR_10S, Call("b", "read")), [(0, "a"), (0, "b")], [(0, "a"), (10, "b")]),
+    subagents_bash_and_write=(
+        requiring_action(CHILD_A_FOR_10S, Call("b", "write", CHILD)),
+        [(0, "a"), (0, "b")],
+        [(0, "a"), (10, "b")],
+    ),
+    running_subagents_call_before_an_end_turn=(
+        [
+            *running(CHILD),
+            *timed(0, [("emit_calls", CHILD_A), ("end_turn",), ("emit_early_end_turn",)]),
+            (5, "require_action", CHILD),
+        ],
+        [(5, "a")],
+        [(5, "a")],
+    ),
+)
+@pytest.mark.parametrize("async_tools", ["enabled", "disabled", "a_future_type", None])
+def test_calls_overlap_and_pass_an_unconfirmed_call_only_with_async_tools(
+    steps: list[Step], enabled: list[tuple[float, str]], otherwise: list[tuple[float, str]], async_tools: str | None
+) -> None:
+    trace = run(steps, async_tools=async_tools, max_concurrent_calls=None, skip_disabled=True)
+
+    assert trace.started_at == (enabled if async_tools == "enabled" else otherwise)
+
+
+@pytest.mark.parametrize("async_tools", ["enabled", "disabled"])
+def test_async_tools_add_no_request(async_tools: str) -> None:
+    trace = run(requiring_action(CUSTOM_A), async_tools=async_tools, until=10)
+
+    assert trace.kinds == ["stream", "get", "list", "send"]
+
+
+@cases(
+    "a, b",
+    bash_and_bash=(A, B),
+    write_and_edit=(Call("a", "write"), Call("b", "edit")),
+    subagents_bash_and_bash=(CHILD_A, CHILD_B),
+    graders_write_and_bash=(Call("a", "write", GRADER), Call("b", "bash", GRADER)),
+)
+def test_calls_of_one_tool_or_of_a_grader_run_one_at_a_time_with_async_tools(a: Call, b: Call) -> None:
+    trace = run(requiring_action(for_10s(a), b), **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.started_at == [(0, "a"), (10, "b")]
+
+
+@cases(
+    "limit, started_at",
+    default=({}, [(0, "a"), (10, "b"), (20, "c")]),
+    two=({"max_concurrent_calls": 2}, [(0, "a"), (0, "b"), (10, "c")]),
+)
+def test_calls_start_oldest_first_within_the_limit_with_async_tools(
+    limit: dict[str, Any], started_at: list[tuple[float, str]]
+) -> None:
+    calls = [replace(CUSTOM_A, id=id, seconds=10) for id in "abc"]
+
+    trace = run(requiring_action(*calls), async_tools="enabled", **limit)
+
+    assert trace.started_at == started_at
+
+
+def test_call_does_not_wait_for_an_earlier_call_of_a_busy_tool_with_async_tools() -> None:
+    trace = run(emitting(A_FOR_10S, B, Call("c", "read")), **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.started_at == [(1, "a"), (1, "c"), (11, "b")]
+
+
+@pytest.mark.parametrize("permission, started_at", [("allow", [(1, "a")]), ("ask", []), ("deny", [])])
+def test_custom_call_follows_its_permission_before_any_idle_with_async_tools(
+    permission: str, started_at: list[tuple[float, str]]
+) -> None:
+    trace = run(emitting(replace(CUSTOM_A, permission=permission)), **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.started_at == started_at
+
+
+@cases(
+    "a, result",
+    user_custom_tool_result=(CUSTOM_A, "user.custom_tool_result"),
+    agent_tool_result_for_a_custom_call=(CUSTOM_A, "agent.tool_result"),
+    agent_tool_result=(A, "agent.tool_result"),
+)
+def test_only_the_call_that_the_server_closes_is_cancelled(a: Call, result: str) -> None:
+    steps = [*requiring_action(for_10s(a), for_10s(CUSTOM_B)), (2, "resume"), (2, "close_call", "a", result)]
+
+    trace = run(steps, **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.tool_ends == {"a": (about(2), "cancelled"), "b": (about(10), "finished")}
+
+
+CLOSED_SUBAGENT_CALL = cases(
+    "closed, result",
+    custom=(CHILD_CUSTOM_A, "user.custom_tool_result"),
+    builtin=(CHILD_A, "agent.tool_result"),
+)
+
+
+@CLOSED_SUBAGENT_CALL
+def test_running_subagent_call_that_the_server_closes_is_cancelled_and_posted_as_stopped(
+    closed: Call, result: str
+) -> None:
+    calls = for_10s(closed), Call("b", "read", CHILD, seconds=10)
+
+    trace = run([*emitting(*calls), (2, "close_call", "a", result)], **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.tool_ends == {"a": (about(2), "cancelled"), "b": (about(11), "finished")}
+    assert trace.texts_sent("a") == [STOPPED.replace("bash", closed.name)]
+    assert (trace.calls[0].tool_use_id, trace.calls[0].posted) == ("a", True)
+
+
+@CLOSED_SUBAGENT_CALL
+@cases("before, after", on_the_stream=([], []), after_a_reconnect=([(2, "lose")], [(3, "close_stream")]))
+def test_queued_subagent_call_that_the_server_closes_is_neither_run_nor_yielded(
+    closed: Call, result: str, before: list[Step], after: list[Step]
+) -> None:
+    steps = [*emitting(for_10s(CHILD_B), closed), *before, (2, "close_call", "a", result), *after]
+
+    trace = run(steps, async_tools="enabled")
+
+    assert trace.started == ["b"]
+    assert trace.yielded == ["b"]
+
+
+def test_interrupt_cancels_every_running_call_with_async_tools() -> None:
+    calls = A_FOR_10S, for_10s(CUSTOM_B), replace(CUSTOM_A, id="c", seconds=10)
+
+    trace = run([*requiring_action(*calls), (2, "interrupt")], **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.tool_ends == {id: (about(2), "cancelled") for id in "abc"}
+
+
+@cases(
+    "calls, then",
+    closed_by_the_server=((A_FOR_10S, B), [("close_call", "b", "agent.tool_result")]),
+    subagent_idles_without_it=(
+        (CHILD_A_FOR_10S, CHILD_B),
+        [("lose",), ("close_call", "b", "agent.tool_result"), ("require_action", CHILD)],
+    ),
+    subagent_terminated=((CHILD_A_FOR_10S, CHILD_B), [("terminate_thread",)]),
+    grader_interrupted=((Call("a", thread=GRADER, seconds=10), Call("b", thread=GRADER)), [("interrupt",)]),
+)
+def test_queued_call_that_was_resolved_does_not_run_with_async_tools(calls: tuple[Call, ...], then: list[Step]) -> None:
+    trace = run([*emitting(*calls), *timed(2, then)], **ASYNC_WITH_NO_LIMIT)
+
+    assert trace.started == ["a"]
 
 
 NOT_CONTENT = "tool 'bash' returned neither a string nor content blocks"
@@ -1154,7 +1396,10 @@ def test_cancelled_sync_tool_is_awaited_until_it_returns(ending: str, backend: s
         time.sleep(0.5)
         return "finished"
 
-    trace = run([*requiring_action(A), (0.2, ending)], backend=backend, tools=[SyncTool("bash", blocking)], until=1)
+    tool = SyncTool("bash", blocking)
+    steps = [*requiring_action(A), once_started(tool), (0.2, ending)]
+
+    trace = run(steps, backend=backend, tools=[tool], until=1)
 
     assert trace.texts_sent("a")[0] == "finished"
 
@@ -1863,7 +2108,6 @@ def test_countdown_starts_over_when_the_session_or_a_thread_has_been_active(step
         63,
     ),
     another_clients_call=([*requiring_action(UNOWNED_A), (1, "exhaust_retries")], 61.5),
-    unlisted_call=([(0, "start_turn"), (0, "emit_calls", CUSTOM_A), (1, "exhaust_retries")], 61.5),
     subagent_call=(
         [*IDLE_WHILE_A_SUBAGENT_RUNS, (30, "emit_calls", UNOWNED_CHILD_A), (31, "terminate_thread", False)],
         60.5,
@@ -2235,6 +2479,15 @@ def test_history_event_types_track_generated_api_types() -> None:
     assert events == set(HISTORY_EVENT_TYPES), (
         "If `SessionView.apply` acts on the new event, add it to `HISTORY_EVENT_TYPES` in `_beta_session_runner.py` "
         "and in this file. Otherwise exclude it here."
+    )
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
+def test_agent_toolset_tools_track_generated_api_types() -> None:
+    tools = {"bash", "edit", "read", "write", "glob", "grep", "web_fetch", "web_search"}
+
+    assert type_names(BetaManagedAgentsAgentToolConfig) == tools, (
+        "Decide in `SessionView.concurrency_group_of` whether the new tool changes files, then list it here."
     )
 
 

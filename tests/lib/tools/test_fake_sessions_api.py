@@ -33,9 +33,16 @@ RUNNING = ["session.status_running", "session.thread_status_running"]
 EMIT_X, EMIT_Y = (0, "emit_other_event", "x"), (0, "emit_other_event", "y")
 
 
-def session_after(steps: list[Step], *, custom_permissions: bool = False, self_hosted: bool = False) -> FakeSession:
+def session_after(
+    steps: list[Step], *, custom_permissions: bool = True, self_hosted: bool = False, async_tools: str | None = None
+) -> FakeSession:
     session = FakeSession(
-        latency=0, page_size=1000, custom_permissions=custom_permissions, lists_pending=True, self_hosted=self_hosted
+        latency=0,
+        page_size=1000,
+        custom_permissions=custom_permissions,
+        lists_pending=True,
+        self_hosted=self_hosted,
+        async_tools=async_tools,
     )
     return apply(session, steps)
 
@@ -140,16 +147,41 @@ async def test_interrupt_of_a_subagent_that_requires_action_lists_its_resolved_c
 
 
 @pytest.mark.parametrize(
-    "custom, custom_permissions, shown", [(False, False, "ask"), (True, False, None), (True, True, "ask")]
+    "custom, custom_permissions, shown", [(False, False, "allow"), (True, False, None), (True, True, "allow")]
 )
-async def test_custom_call_shows_its_permission_only_in_the_hypothetical_api(
+async def test_custom_call_shows_its_permission_only_with_custom_permissions(
     custom: bool, custom_permissions: bool, shown: str | None
 ) -> None:
     session = session_after(running(PRIMARY), custom_permissions=custom_permissions)
 
-    session.emit_calls(Call("a", custom=custom, permission="ask"))
+    session.emit_calls(Call("a", custom=custom))
 
     assert session.log[-1].get("evaluated_permission") == shown
+
+
+@pytest.mark.parametrize(
+    "async_tools, by_server, results",
+    [("enabled", False, [("a", CHILD)]), ("enabled", True, []), (None, False, [])],
+)
+async def test_result_that_closes_a_subagents_call_is_shown_only_with_async_tools(
+    async_tools: str | None, by_server: bool, results: list[tuple[str, str]]
+) -> None:
+    steps = [*running(CHILD), (0, "emit_calls", Call("a", thread=CHILD, by_server=by_server))]
+    session = session_after(steps, async_tools=async_tools)
+
+    session.interrupt(CHILD)
+
+    shown = [event for event in session.log if event["type"] == "agent.tool_result"]
+    assert [(event["tool_use_id"], event["session_thread_id"]) for event in shown] == results
+
+
+async def test_result_of_a_subagents_allowed_call_that_the_server_ran_is_not_shown() -> None:
+    call = Call("a", thread=CHILD, by_server=True, permission="ask")
+    then = [(0, "confirm", "a", "allow"), (0, "process_input", CHILD), (0, "write_server_result", CHILD)]
+
+    session = session_after([*requiring_action(call), *then], async_tools="enabled")
+
+    assert "agent.tool_result" not in types(session.log)
 
 
 @cases(
@@ -168,6 +200,40 @@ async def test_custom_call_shows_its_permission_only_in_the_hypothetical_api(
 )
 async def test_action_that_the_api_cannot_take_is_disabled(before: list[Step], step: Step) -> None:
     session = session_after(before)
+
+    with pytest.raises(Disabled):
+        apply(session, [step])
+
+
+@cases(
+    "steps",
+    call_while_another_is_open=[*running(PRIMARY), (0, "emit_calls", A), (0, "emit_calls", Call("b"))],
+    resume_with_only_calls_of_clients=[*requiring_action(A), (0, "resume")],
+    close_a_call=[*running(PRIMARY), (0, "emit_calls", A), (0, "close_call", "a", "user.custom_tool_result")],
+    process_the_result_of_a_call_after_an_unconfirmed_call=[
+        *requiring_action(ASK_A, Call("b")),
+        (0, "send_result", "b"),
+        (0, "process_input"),
+    ],
+)
+async def test_action_is_disabled_only_without_async_tools(steps: list[Step]) -> None:
+    *before, step = steps
+    session = session_after(before)
+    session_after(steps, async_tools="enabled")
+
+    with pytest.raises(Disabled):
+        apply(session, [step])
+
+
+@cases(
+    "steps",
+    require_action_while_the_server_runs_a_call=requiring_action(A, Call("b", by_server=True)),
+    leave_a_call_without_a_result=[*requiring_action(A), (0, "continue_without_results")],
+)
+async def test_action_is_disabled_only_with_async_tools(steps: list[Step]) -> None:
+    *before, step = steps
+    session = session_after(before, async_tools="enabled")
+    session_after(steps)
 
     with pytest.raises(Disabled):
         apply(session, [step])

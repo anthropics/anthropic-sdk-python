@@ -51,6 +51,14 @@ from ...._response import (
     async_to_raw_response_wrapper,
     async_to_streamed_response_wrapper,
 )
+from .ip_allowlist import (
+    IPAllowlist,
+    AsyncIPAllowlist,
+    IPAllowlistWithRawResponse,
+    AsyncIPAllowlistWithRawResponse,
+    IPAllowlistWithStreamingResponse,
+    AsyncIPAllowlistWithStreamingResponse,
+)
 from .external_keys import (
     ExternalKeys,
     AsyncExternalKeys,
@@ -116,6 +124,14 @@ from .claude_tag.claude_tag import (
     ClaudeTagWithStreamingResponse,
     AsyncClaudeTagWithStreamingResponse,
 )
+from .connectors.connectors import (
+    Connectors,
+    AsyncConnectors,
+    ConnectorsWithRawResponse,
+    AsyncConnectorsWithRawResponse,
+    ConnectorsWithStreamingResponse,
+    AsyncConnectorsWithStreamingResponse,
+)
 from .federation.federation import (
     Federation,
     AsyncFederation,
@@ -156,6 +172,14 @@ from .rbac_groups.rbac_groups import (
     RBACGroupsWithStreamingResponse,
     AsyncRBACGroupsWithStreamingResponse,
 )
+from .connector_request_blocks import (
+    ConnectorRequestBlocks,
+    AsyncConnectorRequestBlocks,
+    ConnectorRequestBlocksWithRawResponse,
+    AsyncConnectorRequestBlocksWithRawResponse,
+    ConnectorRequestBlocksWithStreamingResponse,
+    AsyncConnectorRequestBlocksWithStreamingResponse,
+)
 from .spend_limits.spend_limits import (
     SpendLimits,
     AsyncSpendLimits,
@@ -172,6 +196,14 @@ from .service_accounts.service_accounts import (
     AsyncServiceAccountsWithRawResponse,
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
+)
+from .connector_requests.connector_requests import (
+    ConnectorRequests,
+    AsyncConnectorRequests,
+    ConnectorRequestsWithRawResponse,
+    AsyncConnectorRequestsWithRawResponse,
+    ConnectorRequestsWithStreamingResponse,
+    AsyncConnectorRequestsWithStreamingResponse,
 )
 from .telemetry_destinations.telemetry_destinations import (
     TelemetryDestinations,
@@ -231,6 +263,10 @@ class Organization(SyncAPIResource):
         return ComplianceSettings(self._client)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlist:
+        return IPAllowlist(self._client)
+
+    @cached_property
     def analytics(self) -> Analytics:
         return Analytics(self._client)
 
@@ -253,6 +289,18 @@ class Organization(SyncAPIResource):
     @cached_property
     def plugin_marketplaces(self) -> PluginMarketplaces:
         return PluginMarketplaces(self._client)
+
+    @cached_property
+    def connectors(self) -> Connectors:
+        return Connectors(self._client)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequests:
+        return ConnectorRequests(self._client)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocks:
+        return ConnectorRequestBlocks(self._client)
 
     @cached_property
     def telemetry_destinations(self) -> TelemetryDestinations:
@@ -364,6 +412,10 @@ class AsyncOrganization(AsyncAPIResource):
         return AsyncComplianceSettings(self._client)
 
     @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlist:
+        return AsyncIPAllowlist(self._client)
+
+    @cached_property
     def analytics(self) -> AsyncAnalytics:
         return AsyncAnalytics(self._client)
 
@@ -386,6 +438,18 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplaces:
         return AsyncPluginMarketplaces(self._client)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectors:
+        return AsyncConnectors(self._client)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequests:
+        return AsyncConnectorRequests(self._client)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocks:
+        return AsyncConnectorRequestBlocks(self._client)
 
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinations:
@@ -504,6 +568,10 @@ class OrganizationWithRawResponse:
         return ComplianceSettingsWithRawResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithRawResponse:
+        return IPAllowlistWithRawResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AnalyticsWithRawResponse:
         return AnalyticsWithRawResponse(self._organization.analytics)
 
@@ -526,6 +594,18 @@ class OrganizationWithRawResponse:
     @cached_property
     def plugin_marketplaces(self) -> PluginMarketplacesWithRawResponse:
         return PluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def connectors(self) -> ConnectorsWithRawResponse:
+        return ConnectorsWithRawResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequestsWithRawResponse:
+        return ConnectorRequestsWithRawResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocksWithRawResponse:
+        return ConnectorRequestBlocksWithRawResponse(self._organization.connector_request_blocks)
 
     @cached_property
     def telemetry_destinations(self) -> TelemetryDestinationsWithRawResponse:
@@ -597,6 +677,10 @@ class AsyncOrganizationWithRawResponse:
         return AsyncComplianceSettingsWithRawResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithRawResponse:
+        return AsyncIPAllowlistWithRawResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AsyncAnalyticsWithRawResponse:
         return AsyncAnalyticsWithRawResponse(self._organization.analytics)
 
@@ -619,6 +703,18 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithRawResponse:
         return AsyncPluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectorsWithRawResponse:
+        return AsyncConnectorsWithRawResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequestsWithRawResponse:
+        return AsyncConnectorRequestsWithRawResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocksWithRawResponse:
+        return AsyncConnectorRequestBlocksWithRawResponse(self._organization.connector_request_blocks)
 
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithRawResponse:
@@ -690,6 +786,10 @@ class OrganizationWithStreamingResponse:
         return ComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithStreamingResponse:
+        return IPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AnalyticsWithStreamingResponse:
         return AnalyticsWithStreamingResponse(self._organization.analytics)
 
@@ -712,6 +812,18 @@ class OrganizationWithStreamingResponse:
     @cached_property
     def plugin_marketplaces(self) -> PluginMarketplacesWithStreamingResponse:
         return PluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def connectors(self) -> ConnectorsWithStreamingResponse:
+        return ConnectorsWithStreamingResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequestsWithStreamingResponse:
+        return ConnectorRequestsWithStreamingResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocksWithStreamingResponse:
+        return ConnectorRequestBlocksWithStreamingResponse(self._organization.connector_request_blocks)
 
     @cached_property
     def telemetry_destinations(self) -> TelemetryDestinationsWithStreamingResponse:
@@ -783,6 +895,10 @@ class AsyncOrganizationWithStreamingResponse:
         return AsyncComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithStreamingResponse:
+        return AsyncIPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AsyncAnalyticsWithStreamingResponse:
         return AsyncAnalyticsWithStreamingResponse(self._organization.analytics)
 
@@ -805,6 +921,18 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithStreamingResponse:
         return AsyncPluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectorsWithStreamingResponse:
+        return AsyncConnectorsWithStreamingResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequestsWithStreamingResponse:
+        return AsyncConnectorRequestsWithStreamingResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocksWithStreamingResponse:
+        return AsyncConnectorRequestBlocksWithStreamingResponse(self._organization.connector_request_blocks)
 
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithStreamingResponse:

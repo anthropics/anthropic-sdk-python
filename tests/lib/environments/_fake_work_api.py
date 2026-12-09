@@ -214,7 +214,7 @@ class FakeApi:
     def __init__(self, *, variant: Variant, latency: float, items: Sequence[str]) -> None:
         self.variant, self.latency = variant, latency
         self.session = SharedSession(
-            latency=latency, page_size=1000, custom_permissions=False, lists_pending=True, self_hosted=False
+            latency=latency, page_size=1000, custom_permissions=True, lists_pending=True, self_hosted=False
         )
         self.now = self.session.now
         self.trace = Trace(self)

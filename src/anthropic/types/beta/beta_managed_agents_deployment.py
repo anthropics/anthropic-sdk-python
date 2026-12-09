@@ -7,6 +7,7 @@ from .beta_managed_agents_schedule import BetaManagedAgentsSchedule
 from .beta_managed_agents_budget_limit import BetaManagedAgentsBudgetLimit
 from .beta_managed_agents_agent_reference import BetaManagedAgentsAgentReference
 from .beta_managed_agents_deployment_status import BetaManagedAgentsDeploymentStatus
+from .beta_managed_agents_session_async_tools import BetaManagedAgentsSessionAsyncTools
 from .beta_managed_agents_session_resource_config import BetaManagedAgentsSessionResourceConfig
 from .beta_managed_agents_deployment_initial_event import BetaManagedAgentsDeploymentInitialEvent
 from .beta_managed_agents_deployment_paused_reason import BetaManagedAgentsDeploymentPausedReason
@@ -27,6 +28,12 @@ class BetaManagedAgentsDeployment(BaseModel):
 
     archived_at: Optional[datetime] = None
     """Time the deployment was archived. Null if not archived."""
+
+    async_tools: BetaManagedAgentsSessionAsyncTools
+    """
+    Whether the agent can keep working and respond to messages while its tool calls
+    run. Applies to each session created from this deployment.
+    """
 
     created_at: datetime
     """Time the deployment was created."""

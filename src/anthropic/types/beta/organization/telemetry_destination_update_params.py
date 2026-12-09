@@ -64,8 +64,7 @@ class TelemetryDestinationUpdateParams(TypedDict, total=False):
     The field can't be `null`.
 
     The API refuses an update that changes the type or sends `workspace_ids` while
-    the destination's list has more than 750 workspaces. Remove workspaces one at a
-    time until 750 or fewer remain, then send the update again.
+    the destination's list has more than 750 workspaces.
     """
 
     betas: List[AnthropicBetaParam]
