@@ -35,6 +35,14 @@ from .webhooks import (
     AsyncWebhooksWithStreamingResponse,
 )
 from ...._types import Body, Query, Headers, NotGiven, not_given
+from .apps.apps import (
+    Apps,
+    AsyncApps,
+    AppsWithRawResponse,
+    AsyncAppsWithRawResponse,
+    AppsWithStreamingResponse,
+    AsyncAppsWithStreamingResponse,
+)
 from ...._compat import cached_property
 from .rate_limits import (
     RateLimits,
@@ -311,6 +319,10 @@ class Organization(SyncAPIResource):
         return Webhooks(self._client)
 
     @cached_property
+    def apps(self) -> Apps:
+        return Apps(self._client)
+
+    @cached_property
     def claude_code(self) -> ClaudeCode:
         return ClaudeCode(self._client)
 
@@ -458,6 +470,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def webhooks(self) -> AsyncWebhooks:
         return AsyncWebhooks(self._client)
+
+    @cached_property
+    def apps(self) -> AsyncApps:
+        return AsyncApps(self._client)
 
     @cached_property
     def claude_code(self) -> AsyncClaudeCode:
@@ -616,6 +632,10 @@ class OrganizationWithRawResponse:
         return WebhooksWithRawResponse(self._organization.webhooks)
 
     @cached_property
+    def apps(self) -> AppsWithRawResponse:
+        return AppsWithRawResponse(self._organization.apps)
+
+    @cached_property
     def claude_code(self) -> ClaudeCodeWithRawResponse:
         return ClaudeCodeWithRawResponse(self._organization.claude_code)
 
@@ -723,6 +743,10 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def webhooks(self) -> AsyncWebhooksWithRawResponse:
         return AsyncWebhooksWithRawResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AsyncAppsWithRawResponse:
+        return AsyncAppsWithRawResponse(self._organization.apps)
 
     @cached_property
     def claude_code(self) -> AsyncClaudeCodeWithRawResponse:
@@ -834,6 +858,10 @@ class OrganizationWithStreamingResponse:
         return WebhooksWithStreamingResponse(self._organization.webhooks)
 
     @cached_property
+    def apps(self) -> AppsWithStreamingResponse:
+        return AppsWithStreamingResponse(self._organization.apps)
+
+    @cached_property
     def claude_code(self) -> ClaudeCodeWithStreamingResponse:
         return ClaudeCodeWithStreamingResponse(self._organization.claude_code)
 
@@ -941,6 +969,10 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def webhooks(self) -> AsyncWebhooksWithStreamingResponse:
         return AsyncWebhooksWithStreamingResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AsyncAppsWithStreamingResponse:
+        return AsyncAppsWithStreamingResponse(self._organization.apps)
 
     @cached_property
     def claude_code(self) -> AsyncClaudeCodeWithStreamingResponse:
