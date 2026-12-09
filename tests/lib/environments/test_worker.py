@@ -37,7 +37,7 @@ from ._fake_work_api import (
     secret_of,
     agent_with_skills,
 )
-from ..tools._fake_sessions_api import CHILD, Call, Step, Tool, SyncTool, once_started, requiring_action
+from ..tools._fake_sessions_api import CHILD, Call, Step, Tool, SyncTool, wait_until, once_started, requiring_action
 from ..tools.test_open_telemetry import Spans, span_id, parent_id, attributes
 from ..tools.test_session_runner import STOPPED, ENDED_TURN, ON_A_REAL_CLOCK, about
 
@@ -299,12 +299,12 @@ def test_lease_is_kept_when_a_heartbeat_succeeds_after_the_ttl() -> None:
 
 @ON_A_REAL_CLOCK
 def test_heartbeats_continue_while_a_sync_tool_blocks(backend: str) -> None:
-    release = threading.Event()
-    tool = SyncTool("bash", lambda _: str(release.wait(1.2)))
+    tool = SyncTool("bash", lambda _: str(threading.Event().wait(2)))
+    steps = [*requiring_action(A), (0.1, *wait_until(lambda trace: trace.posts)), (0.1, "cancel", "a")]
 
-    trace = run(requiring_action(A), backend=backend, tools=[tool], variant=Variant(ttl=1), until=1.3)
+    trace = run(steps, backend=backend, tools=[tool], variant=Variant(ttl=1), until=30)
 
-    assert len([at for at in trace.times("heartbeat") if at < trace.times("send")[0]]) >= 3
+    assert len([at for at in trace.times("heartbeat") if at < trace.times("send")[0]]) >= 4
 
 
 @VARIANTS
