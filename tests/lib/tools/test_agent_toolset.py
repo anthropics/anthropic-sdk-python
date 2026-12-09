@@ -5,6 +5,7 @@ import re
 import sys
 import time
 import base64
+import shutil
 import signal
 import threading
 import subprocess
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from pathlib import Path
 from functools import partial
-from collections.abc import AsyncIterator
+from collections.abc import Iterator, AsyncIterator
 from typing_extensions import Required, get_args, get_origin, get_type_hints
 
 import anyio
@@ -27,6 +28,7 @@ from anthropic.lib.tools.agent_toolset import (
     DEFAULT_MAX_IMAGE_BASE64_BYTES,
     BashSession,
     AgentToolContext,
+    _save_output,
     resolve_path,
     beta_bash_tool,
     beta_edit_tool,
@@ -1610,6 +1612,71 @@ def saved_path(output: str) -> Path:
     match = re.search(r" saved to: (/.*) — ", output)
     assert match, output[-200:]
     return Path(match[1])
+
+
+def test_bash_saved_output_file_creation_failure_removes_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = BashSession.__new__(BashSession)
+    session._saved_output_dir = None
+    session._stale_saved_output_dirs = []
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fail_to_create_file(**_kwargs: object) -> None:
+        raise OSError("too many open files")
+
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.tempfile.NamedTemporaryFile", fail_to_create_file)
+    with pytest.raises(OSError, match="too many open files"):
+        session._replace_saved_output()
+
+    assert session._saved_output_dir is None
+    assert not list(tmp_path.glob("bash-output-*"))
+
+
+def test_bash_saved_output_cleanup_retries_directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = BashSession.__new__(BashSession)
+    session._saved_output_dir = tmp_path / "bash-output-old"
+    session._stale_saved_output_dirs = []
+    session._saved_output_dir.mkdir()
+    (session._saved_output_dir / "output.txt").write_text("saved output")
+    real_rmtree = shutil.rmtree
+    fail_first_removal = True
+
+    def leave_directory_once(path: str | os.PathLike[str], *, ignore_errors: bool = False) -> None:
+        nonlocal fail_first_removal
+        if fail_first_removal:
+            fail_first_removal = False
+            return
+        real_rmtree(path, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.shutil.rmtree", leave_directory_once)
+    stale_directory = session._saved_output_dir
+    session._remove_saved_output()
+
+    assert session._saved_output_dir is None
+    assert session._stale_saved_output_dirs == [stale_directory]
+    assert stale_directory.exists()
+
+    session._remove_saved_output()
+
+    assert session._stale_saved_output_dirs == []
+    assert not stale_directory.exists()
+
+
+def test_bash_failed_output_save_removes_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = BashSession.__new__(BashSession)
+    session._saved_output_dir = None
+    session._stale_saved_output_dirs = []
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fail_after_partial_write() -> Iterator[str]:
+        yield "partial output"
+        raise OSError("file size limit exceeded")
+
+    assert _save_output(session._replace_saved_output, fail_after_partial_write(), session._remove_saved_output) == ""
+
+    assert session._saved_output_dir is None
+    assert not list(tmp_path.glob("bash-output-*"))
 
 
 SEQ = "".join(f"{n}\n" for n in range(1, 50_001))

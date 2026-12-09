@@ -531,6 +531,8 @@ class BashSession:
         self._proc = proc
         self._reader = _BashReader(proc)
         self._saved_output_dir: Path | None = None
+        self._stale_saved_output_dirs: list[Path] = []
+        """Directories whose removal failed and should be retried later."""
 
         self._group: int | None = proc.pid
         """`None` once it was killed, because the id can then be reused."""
@@ -658,7 +660,12 @@ class BashSession:
     async def _finish(self, output: _BashOutput, exit_code: int, *, stderr_end: str = "") -> BashResult:
         def finish() -> str:
             self._reader.drop_output()
-            text = output.finish(exit_code, stderr_end=stderr_end, create_file=self._replace_saved_output)
+            text = output.finish(
+                exit_code,
+                stderr_end=stderr_end,
+                create_file=self._replace_saved_output,
+                cleanup_file=self._remove_saved_output,
+            )
             if not self._keeps_saved_output:
                 self._remove_saved_output()
             return text
@@ -699,16 +706,35 @@ class BashSession:
         self._remove_saved_output()
         # Only the parent is resolved: a command can replace the new directory with a symlink to `/` at any time.
         parent = os.path.realpath(tempfile.gettempdir())
-        directory = self._saved_output_dir = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
-        return tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+        directory = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
+        try:
+            file = tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+        except BaseException:
+            with suppress(OSError):
+                directory.rmdir()
+            if directory.exists() or directory.is_symlink():
+                self._stale_saved_output_dirs.append(directory)
+            raise
+        self._saved_output_dir = directory
+        return file
 
     def _remove_saved_output(self) -> None:
-        directory, self._saved_output_dir = self._saved_output_dir, None
-        if directory is not None:
-            shutil.rmtree(directory, ignore_errors=True)
-            # A command can have replaced it with a symlink, which `rmtree` refuses.
+        directories = self._stale_saved_output_dirs
+        self._stale_saved_output_dirs = []
+        if self._saved_output_dir is not None:
+            directories.append(self._saved_output_dir)
+            self._saved_output_dir = None
+
+        for directory in directories:
             with suppress(OSError):
-                directory.unlink()
+                directory.rmdir()
+            if directory.exists() or directory.is_symlink():
+                shutil.rmtree(directory, ignore_errors=True)
+                # A command can have replaced it with a symlink, which `rmtree` refuses.
+                with suppress(OSError):
+                    directory.unlink()
+            if directory.exists() or directory.is_symlink():
+                self._stale_saved_output_dirs.append(directory)
 
 
 # Commands get the pipes from 30 and 31, numbers that scripts rarely use. They are copies of 10 and 11, where the shell
@@ -763,7 +789,14 @@ class _BashOutput:
     def exit_code(self) -> int | None:
         return None if self.stdout.status is None else self.stderr.status
 
-    def finish(self, exit_code: int, *, stderr_end: str, create_file: Callable[[], IO[bytes]]) -> str:
+    def finish(
+        self,
+        exit_code: int,
+        *,
+        stderr_end: str,
+        create_file: Callable[[], IO[bytes]],
+        cleanup_file: Callable[[], None],
+    ) -> str:
         with closing(self.stdout), closing(self.stderr):
             self.stdout.finish()
             self.stderr.finish(stderr_end)
@@ -778,7 +811,7 @@ class _BashOutput:
 
             kept = code_units[: 2 * BASH_OUTPUT_LIMIT].decode("utf-16-le", errors="ignore")
             cut_lines = 1 + first.line_breaks + len(separator) + second.line_breaks - kept.count("\n")
-            saved = _save_output(create_file, chain(first.texts(), [separator], second.texts()))
+            saved = _save_output(create_file, chain(first.texts(), [separator], second.texts()), cleanup_file)
             return f"{_ANSI.sub('', kept)}\n\n... [{cut_lines} lines truncated] {saved}..."
 
 
@@ -846,7 +879,7 @@ class _BashStream:
                 self._rest = e
 
 
-def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str]) -> str:
+def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str], cleanup_file: Callable[[], None]) -> str:
     """Returns the sentence that names the file, which is empty if it could not be written."""
     saved, bytes_left = "Full output", _BASH_SAVED_OUTPUT_BYTES
     try:
@@ -862,6 +895,7 @@ def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str]) -> 
             file.flush()
             on_error.pop_all()
     except OSError:
+        cleanup_file()
         return ""
     return f"{saved} saved to: {file.name} — use read with view_range to read specific portions. "
 
