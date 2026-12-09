@@ -120,6 +120,7 @@ class Targets(SyncAPIResource):
                     span_name="anthropic.organization.claude_tag.bundles.targets.create",
                     span_route="/v1/organizations/claude_tag/bundles/{bundle_id}/targets",
                     span_attributes={"anthropic.organization.claude_tag.bundle.id": bundle_id},
+                    span_created_id="anthropic.organization.claude_tag.bundle.target.id",
                 ),
                 cast_to=cast(
                     Any, BetaClaudeTagBundleTarget
@@ -469,6 +470,7 @@ class AsyncTargets(AsyncAPIResource):
                     span_name="anthropic.organization.claude_tag.bundles.targets.create",
                     span_route="/v1/organizations/claude_tag/bundles/{bundle_id}/targets",
                     span_attributes={"anthropic.organization.claude_tag.bundle.id": bundle_id},
+                    span_created_id="anthropic.organization.claude_tag.bundle.target.id",
                 ),
                 cast_to=cast(
                     Any, BetaClaudeTagBundleTarget
