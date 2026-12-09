@@ -121,6 +121,21 @@ class TestSyncParse:
         assert request_body["speed"] == "fast"
 
     @pytest.mark.parametrize("beta", [False, True])
+    def test_parse_returns_an_empty_list(self, client: Anthropic, respx_mock: MockRouter, beta: bool) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, json={**MESSAGE, "content": [{"type": "text", "text": "[]"}]})
+        )
+
+        message = (client.beta.messages if beta else client.messages).parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "List the order IDs."}],
+            max_tokens=1024,
+            output_format=list[int],
+        )
+
+        assert message.parsed_output == []
+
+    @pytest.mark.parametrize("beta", [False, True])
     def test_parse_and_stream_create_no_message_class(
         self, client: Anthropic, respx_mock: MockRouter, beta: bool
     ) -> None:
