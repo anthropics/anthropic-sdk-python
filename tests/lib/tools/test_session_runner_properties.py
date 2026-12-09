@@ -60,9 +60,10 @@ def without_logs() -> Iterator[None]:
     logging.disable(logging.NOTSET)
 
 
-bash = st.builds(
+toolset_calls = st.builds(
     Call,
     id=st.just(""),
+    name=st.sampled_from([*["bash"] * 3, "read", "write", "edit"]),
     permission=st.sampled_from([*["allow"] * 6, "ask", "deny", "a_future_permission"]),
     seconds=st.sampled_from([3, 0, 1, 10, 30, 200, 400]),
     output=st.sampled_from(["ok", "ok", "raise", "error_image", "huge"]),
@@ -73,8 +74,8 @@ others = st.sampled_from(
         Call("", "other_clients_tool", custom=True),
         Call("", "other_clients_tool", permission="ask"),
         # The agent has no tool of this name, so the server refuses the call.
-        Call("", "lookup", custom=True, permission="deny"),
         Call("", "no_such_tool", custom=True, permission="deny"),
+        Call("", "lookup", custom=True, permission="deny"),
         Call("", "web_fetch", by_server=True),
         Call("", "web_search", by_server=True, permission="ask"),
         Call("", "lookup", by_server=True, permission="ask", extra=MCP),
@@ -82,13 +83,14 @@ others = st.sampled_from(
 )
 
 THREADS = (PRIMARY, PRIMARY, CHILD, CHILD, GRADER)
-# A schedule fills in the calls of `emit_calls` and the call that `confirm` and `send_result` apply to.
+# A schedule fills in the calls of `emit_calls` and the call that `confirm`, `send_result` and `close_call` apply to.
 PROGRESS: list[Step] = [
     *itertools.product(["emit_calls", "require_action", "process_input"] * 3, THREADS),
     *itertools.product(["start_turn", "resume", "write_server_result", "end_turn"], THREADS),
     *[("start_turn", CHILD)] * 4,
     *itertools.product(["confirm"], ["allow", "allow", "deny", "a_future_result"]),
     ("send_result",),
+    *itertools.product(["close_call"], ["user.custom_tool_result", "agent.tool_result"]),
 ]
 UNUSUAL_ACTIONS: list[Step] = [
     *itertools.product(["interrupt"], [None, CHILD, PRIMARY]),
@@ -137,7 +139,7 @@ FIRST_STEPS: list[list[Step]] = [
 
 
 def schedule(data: st.DataObject, kinds: list[list[Step]], gaps: list[float]) -> list[Step]:
-    calls = [data.draw(kind) for kind in [*[bash] * 6, *[others] * 6]]
+    calls = [data.draw(kind) for kind in [*[toolset_calls] * 6, *[others] * 6]]
     # Without some of the actions, a schedule stays longer in states that they would end.
     actions = list(dict.fromkeys(itertools.chain(*kinds)))
     left_out = Random(data.draw(st.integers(0, 999))).sample(actions, len(actions) // 3)
@@ -149,7 +151,7 @@ def schedule(data: st.DataObject, kinds: list[list[Step]], gaps: list[float]) ->
             if name == "emit_calls":
                 batch = range(len(session.calls), len(session.calls) + random.randint(1, 4))
                 args = [replace(random.choice(calls), id=f"call_{n}", thread=args[0]) for n in batch]
-            elif name in ("confirm", "send_result"):
+            elif name in ("confirm", "send_result", "close_call"):
                 args = [random.choice(["", *list(session.calls)[-4:]]), *args]
             yield name, *args
 
@@ -262,7 +264,7 @@ class Oracle(Observer):
         ]
 
     def behind_unanswered_call(self, session: FakeSession, state: CallState) -> bool:
-        if session.view is None or not session.view.in_order:
+        if session.view is None or not session.view.in_order or session.is_async(state.call.thread):
             return False
         events = [event for event in session.log if event["id"] in session.view.delivered]
         positions = {event["id"]: n for n, event in enumerate(events)}
@@ -292,8 +294,13 @@ class Oracle(Observer):
         )
 
     def within_limits(self, session: FakeSession, running: set[str], id: str) -> bool:
-        threads = {session.calls[other].call.thread for other in running}
-        return len(running) < self.max_calls and session.calls[id].call.thread not in threads
+        def concurrency_group(of: str) -> str:
+            call = session.calls[of].call
+            if not session.is_async(call.thread):
+                return call.thread
+            return of if call.custom else f"{call.thread} {'files' if call.name in ('write', 'edit') else call.name}"
+
+        return len(running) < self.max_calls and concurrency_group(id) not in map(concurrency_group, running)
 
     def startable(self, session: FakeSession, running: set[str]) -> list[str]:
         """The calls of `running` start at the same instant, and so in any order."""
@@ -509,19 +516,20 @@ def observable(trace: Trace) -> object:
     return trace.starts, trace.posts, yields, trace.ended
 
 
-@settings(quick, max_examples=300)
+@settings(quick, max_examples=450)
 @given(
     data=st.data(),
+    server=st.sampled_from([*[{}, {"async_tools": "enabled"}] * 2, {"async_tools": "disabled"}, {"self_hosted": True}]),
     max_idle=st.sampled_from([20, 20, 3, None]),
     limit=st.sampled_from([(1, 1), (2, 2), (None, math.inf)]),
     latency=st.sampled_from([0, 0.5, 2]),
     page_size=st.sampled_from([8, 1000]),
     custom_permissions=st.booleans(),
     lists_pending=st.sampled_from([True, True, False]),
-    self_hosted=st.sampled_from([False, False, True]),
 )
 def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
     data: st.DataObject,
+    server: dict[str, Any],
     max_idle: float | None,
     limit: tuple[int | None, float],
     **options: Any,
@@ -541,6 +549,7 @@ def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
         observer=oracle,
         max_idle=max_idle,
         max_concurrent_calls=max_concurrent_calls,
+        **server,
         **options,
     )
 
@@ -548,12 +557,19 @@ def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
     assert oracle.violations == []
 
 
-@settings(quick, max_examples=100)
-@given(data=st.data())
-def test_reconnects_and_repeated_events_change_nothing_that_is_observable(data: st.DataObject) -> None:
+@settings(quick, max_examples=200)
+@given(data=st.data(), async_tools=st.sampled_from([None, "enabled"]))
+def test_reconnects_and_repeated_events_change_nothing_that_is_observable(
+    data: st.DataObject, async_tools: str | None
+) -> None:
     # A reconnect must tell the runner nothing new, so the history has no pending input and every ending is published.
     steps = schedule(data, [*[PROGRESS] * 40, *[UNUSUAL_ACTIONS] * 12, PUBLISHED_ENDINGS], [40])
-    options: dict[str, Any] = {"skip_disabled": True, "max_idle": None, "lists_pending": False}
+    options: dict[str, Any] = {
+        "skip_disabled": True,
+        "max_idle": None,
+        "lists_pending": False,
+        "async_tools": async_tools,
+    }
     until = steps[-1][0] + 500
     plain = run(steps, until=until, **options)
     # A queued call waits for the reconnect, which takes at most 10 seconds.
@@ -635,18 +651,13 @@ UNCHANGED: dict[str, Any] = {}
         ([*requiring_action(A), (0, "archive")], [CONNECT, CALL_A], "ran a while stopping"),
         (requiring_action(A, B), [CONNECT, CALL_B], "ran b before an older call"),
         (requiring_action(ASK_A, B), [CONNECT, CALL_B], "ran b, which is not waited on"),
-        (
-            [*running(PRIMARY), (0, "emit_calls", replace(A, name="lookup", custom=True), B)],
-            [CONNECT, CALL_B],
-            "ran b, which is not waited on",
-        ),
         ([*requiring_action(APPS_A, B), (1, "send_message")], [CONNECT, SLEEP_FOREVER], "has not started ['b']"),
-        (
-            [*requiring_action(replace(DENY_A, name="lookup", custom=True), B), (1, "send_message")],
-            [CONNECT, SLEEP_FOREVER],
-            "has not started ['b']",
-        ),
         ([*requiring_action(A), (1, "send_message")], [CONNECT, SLEEP_FOREVER], "has not started ['a']"),
+        (
+            [*running(PRIMARY), (0, "emit_calls", replace(A, name="lookup", custom=True)), (1, "send_message")],
+            [CONNECT, SLEEP_FOREVER],
+            "has not started ['a']",
+        ),
         (requiring_action(A), [CONNECT, (*CALL_A, 10, 5)], "cancelled a for no reason"),
         (
             [*requiring_action(CHILD_A), (0, "exhaust_retries", CHILD)],

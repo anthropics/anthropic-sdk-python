@@ -18,7 +18,7 @@ import itertools
 import contextlib
 from typing import TYPE_CHECKING, Any, Union, Literal, cast
 from dataclasses import dataclass
-from collections.abc import Set, Mapping, Callable, Iterator, Sequence, Awaitable, Container, Coroutine, AsyncIterator
+from collections.abc import Mapping, Callable, Iterator, Sequence, Awaitable, Container, Coroutine, AsyncIterator
 
 import anyio
 from anyio.abc import TaskGroup
@@ -30,6 +30,7 @@ from ..._types import Headers, OpenTelemetryOptions
 from ..._models import BaseModel
 from .._tracing import tool_use_span
 from ..._streaming import AsyncStream
+from ...types.beta import BetaManagedAgentsSession
 from ..._exceptions import APIStatusError
 from ._tool_dispatch import (
     _SYNC_RUNNABLES,
@@ -299,8 +300,8 @@ class SessionToolRunner:
     is never executed, and is yielded with `confirmation="deny"`.
 
     Calls run one at a time by default. With a higher `max_concurrent_calls`,
-    calls of different session threads run concurrently, so every tool must be
-    safe to call concurrently.
+    calls of different session threads, or of a session with async tools, run
+    concurrently, so every tool must be safe to call concurrently.
 
     A running async tool is cancelled when the session no longer accepts its
     result, when the runner stops, and after `TOOL_TIMEOUT`, so shield what it
@@ -349,8 +350,10 @@ class SessionToolRunner:
           tools: The tools that the runner executes.
           max_idle: Seconds to keep running after the session goes idle with any `stop_reason` but
             `requires_action`, with no call left to run. `None` disables it.
-          max_concurrent_calls: How many calls may run at once. Calls run one at a time by default, and the
-            calls of one session thread always do. `None` sets no limit. A value below 1 raises `ValueError`.
+          max_concurrent_calls: How many calls may run at once. Calls run one at a time by default. The calls
+            of one session thread run one at a time, unless the session has async tools. Then only its calls of
+            the same agent toolset tool do, and `write` and `edit` count as one tool. `None` sets no limit. A
+            value below 1 raises `ValueError`.
           environment_key: The Bearer credential of the runner's requests, in place of the client's own.
           extra_headers: Headers to send with each of the runner's requests.
         """
@@ -447,8 +450,13 @@ class SessionRun:
         self._exit_stacks = exit_stacks
         self._tasks = tasks
         self._tools = tool_registry(runner.tools)
-        self._view = SessionView({})
-        self._running = RunningCalls(limit=runner._max_concurrent_calls, tasks=tasks, after_each=self._act_on_view)
+        self._view = SessionView(seen_before={}, async_tools=False)
+        self._running = RunningCalls(
+            limit=runner._max_concurrent_calls,
+            tasks=tasks,
+            concurrency_group_of=lambda call: self._view.concurrency_group_of(call),
+            after_each=self._act_on_view,
+        )
         self._countdown = IdleCountdown(runner.max_idle)
         self._reconnect_delay = STREAM_BACKOFF_START
         self._stopping = anyio.Event()
@@ -496,7 +504,7 @@ class SessionRun:
             # API ISSUE: archiving a session adds no event to its history, so only the status shows it. The
             # status comes first: a thread that was running then may have made a call by the time it is idle.
             session = await sessions.retrieve(runner.session_id, extra_headers=runner.extra_headers, timeout=timeout)
-            view = self._view.without_events()
+            view = self._view.without_events(session)
             async for ev in sessions.events.list(
                 runner.session_id,
                 limit=1000,
@@ -705,7 +713,7 @@ class SessionRun:
 
 
 class SessionView:
-    def __init__(self, seen_before: Mapping[str, float]) -> None:
+    def __init__(self, *, seen_before: Mapping[str, float], async_tools: bool) -> None:
         self.primary_thread_id: str | None = None
         """Only the primary thread exists at the history's first thread status event."""
 
@@ -720,6 +728,8 @@ class SessionView:
         self._terminated: dict[str | None, bool] = {}
         """For each thread with a status, whether its newest one is a termination."""
 
+        self._async_tools = async_tools
+
         self._seen_before = seen_before
 
         self._seen_at: dict[str, float] = {}
@@ -727,8 +737,9 @@ class SessionView:
 
         self._calls: dict[str, TrackedCall] = {}
 
-    def without_events(self) -> SessionView:
-        return SessionView(self._seen_at)
+    def without_events(self, session: BetaManagedAgentsSession) -> SessionView:
+        async_tools = bool(session.async_tools) and session.async_tools.type == "enabled"
+        return SessionView(seen_before=self._seen_at, async_tools=async_tools)
 
     def is_waiting_on(self, id: str) -> bool:
         call = self._calls.get(id)
@@ -743,9 +754,19 @@ class SessionView:
         """Late input can make a terminated thread run again."""
         return self._terminated.get(thread, False)
 
+    def concurrency_group_of(self, event: DispatchedToolUseEvent) -> ConcurrencyGroup:
+        thread = event.session_thread_id
+        # A grader sends no status events, and never has async tools.
+        if not self._async_tools or not self._sends_status(thread):
+            return thread, None
+        if event.type == "agent.custom_tool_use":
+            return thread, event.id
+        # API ISSUE: calls that share a shell or change one file can be open together, and no event orders them.
+        return thread, "write" if event.name == "edit" else event.name
+
     def is_behind_unanswered_call(self, event: DispatchedToolUseEvent, tools: Container[str]) -> bool:
         # A thread that sends no status events never shows that the earlier call stopped waiting.
-        if event.session_thread_id is not None and event.session_thread_id not in self._terminated:
+        if self._async_tools or not self._sends_status(event.session_thread_id):
             return False
         call = self._calls[event.id]
         return any(
@@ -803,8 +824,8 @@ class SessionView:
         # Moved to the end, so that the calls stay in the order of their events.
         call = self._calls[ev.id] = self._calls.pop(ev.id, None) or TrackedCall()
         call.event = ev
-        # A custom call runs only once an idle lists it: the server never lists one it refused.
-        if ev.session_thread_id or evaluated_permission(ev):
+        # With no permission, a call runs only once an idle lists it: the server never lists one it refused.
+        if ev.session_thread_id or ev.evaluated_permission:
             call.session_waits = True
 
     def _apply_result(self, id: str) -> None:
@@ -823,6 +844,9 @@ class SessionView:
         for call in self._calls.values():
             call.session_waits = ev.stop_reason.type == "retries_exhausted" and call.session_waits is True
 
+    def _sends_status(self, thread: str | None) -> bool:
+        return thread is None or thread in self._terminated
+
     def _apply_thread_status(self, thread: str, *, terminated: bool) -> None:
         self.primary_thread_id = self.primary_thread_id or thread
         self._terminated[thread] = terminated
@@ -836,7 +860,7 @@ class SessionView:
         if self.idle_since is not None:
             self.idle_since = max(self.idle_since, seen_at)
 
-        # A subagent's results stay on its own thread, so its idle is the sign, even over a later session idle.
+        # A subagent's results can stay on its own thread, so its idle is the sign, even over a later session idle.
         stop_reason = ev.stop_reason.type if ev.type == "session.thread_status_idle" else ev.type
         for call in self._calls.values():
             if call.event is not None and call.event.session_thread_id == ev.session_thread_id:
@@ -877,10 +901,11 @@ class TrackedCall(BaseModel):
         return self.session_waits is True and self.thread_stop_reason is None
 
     def is_denied(self) -> bool:
-        return self.event is not None and "deny" in (evaluated_permission(self.event), self.confirmation)
+        return self.event is not None and "deny" in (self.event.evaluated_permission, self.confirmation)
 
     def is_unconfirmed(self) -> bool:
-        return self.confirmation is None and evaluated_permission(self.event) not in (None, "allow", "deny")
+        permission = self.event and self.event.evaluated_permission
+        return self.confirmation is None and permission not in (None, "allow", "deny")
 
     def is_unanswered(self, thread: str | None, tools: Container[str]) -> bool:
         """The session can hold back the result of any other call until the later calls have theirs."""
@@ -889,14 +914,12 @@ class TrackedCall(BaseModel):
         return not self.is_denied() and (self.session_waits is None or (self.is_waited_on() and self.is_unconfirmed()))
 
 
-def evaluated_permission(event: DispatchedToolUseEvent | None) -> str | None:
-    # `agent.custom_tool_use` does not declare the field. It is enforced if it ever has it.
-    return getattr(event, "evaluated_permission", None)
+ConcurrencyGroup = tuple[str | None, str | None]
 
 
 class RunningCall:
-    def __init__(self, id: str) -> None:
-        self.id = id
+    def __init__(self, event: DispatchedToolUseEvent) -> None:
+        self.event = event
         self.tool_scope = anyio.CancelScope()
         self.timeout = anyio.move_on_after(TOOL_TIMEOUT)
         self.post_scope = anyio.CancelScope()
@@ -904,50 +927,62 @@ class RunningCall:
 
 
 class RunningCalls:
-    """One call for each session thread."""
+    """At most one running call for each concurrency group."""
 
-    def __init__(self, *, limit: int | None, tasks: TaskGroup, after_each: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        *,
+        limit: int | None,
+        tasks: TaskGroup,
+        concurrency_group_of: Callable[[DispatchedToolUseEvent], ConcurrencyGroup],
+        after_each: Callable[[], None],
+    ) -> None:
         self._limit = math.inf if limit is None else limit
         self._tasks = tasks
+        self._concurrency_group_of = concurrency_group_of
         self._after_each = after_each
         self._finished = anyio.Event()
+        self._calls: list[RunningCall] = []
 
-        self._by_thread: dict[str | None, RunningCall] = {}
+    def threads(self) -> set[str | None]:
         """`None` is the primary thread."""
-
-    def threads(self) -> Set[str | None]:
-        return self._by_thread.keys()
+        return {call.event.session_thread_id for call in self._calls}
 
     def try_start(self, call: DispatchedToolUseEvent, run: Callable[[RunningCall], Awaitable[None]]) -> None:
-        thread = call.session_thread_id
-        if len(self._by_thread) < self._limit and thread not in self._by_thread:
-            self._by_thread[thread] = RunningCall(call.id)
-            self._tasks.start_soon(self._run, thread, run)
+        if len(self._calls) >= self._limit:
+            return
+        concurrency_group = self._concurrency_group_of(call)
+        if any(self._concurrency_group_of(running.event) == concurrency_group for running in self._calls):
+            return
+
+        running = RunningCall(call)
+        self._calls.append(running)
+        self._tasks.start_soon(self._run, running, run)
 
     def cancel_tools_if(self, condition: Callable[[str], bool]) -> None:
-        for call in self._by_thread.values():
-            if condition(call.id) and not call.timeout.cancel_called:
+        for call in self._calls:
+            if condition(call.event.id) and not call.timeout.cancel_called:
                 call.tool_scope.cancel()
 
     def limit_tools_to(self, seconds: float) -> None:
-        for call in self._by_thread.values():
+        for call in self._calls:
             call.timeout.deadline = min(call.timeout.deadline, anyio.current_time() + seconds)
 
     def limit_posts_to(self, seconds: float) -> None:
         """Counts from now for a post that has begun, and from its start for a later one."""
-        for call in self._by_thread.values():
+        for call in self._calls:
             call.post_timeout = seconds
             call.post_scope.deadline = anyio.current_time() + seconds
 
     async def wait_for_all(self) -> None:
         """Returns once no call is running. It never returns after a call raised."""
-        while self._by_thread:
+        while self._calls:
             self._finished = anyio.Event()
             await self._finished.wait()
 
-    async def _run(self, thread: str | None, run: Callable[[RunningCall], Awaitable[None]]) -> None:
-        await run(self._by_thread[thread])
-        del self._by_thread[thread]
+    async def _run(self, call: RunningCall, run: Callable[[RunningCall], Awaitable[None]]) -> None:
+        await run(call)
+        self._calls.remove(call)
         self._finished.set()
         self._after_each()
 

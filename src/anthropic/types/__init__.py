@@ -257,6 +257,7 @@ from .user_profile_access_type import UserProfileAccessType as UserProfileAccess
 from .user_profile_efs_feature import UserProfileEfsFeature as UserProfileEfsFeature
 from .user_profile_efs_program import UserProfileEfsProgram as UserProfileEfsProgram
 from .user_profile_list_params import UserProfileListParams as UserProfileListParams
+from .wait_tool_20261101_param import WaitTool20261101Param as WaitTool20261101Param
 from .base64_image_source_param import Base64ImageSourceParam as Base64ImageSourceParam
 from .beta_authentication_error import BetaAuthenticationError as BetaAuthenticationError
 from .beta_billing_error_object import BetaBillingErrorObject as BetaBillingErrorObject

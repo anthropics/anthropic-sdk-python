@@ -34,9 +34,10 @@ class BetaManagedAgentsUserCustomToolResultEvent(BaseModel):
     custom_tool_use_id: str
     """The id of the `agent.custom_tool_use` event this result corresponds to.
 
-    It is also listed in the last `session.status_idle`
+    A `session.status_idle`
     [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids)
-    `stop_reason.event_ids` field.
+    `stop_reason.event_ids` field can also list the id, but that event can come much
+    later, or never.
     """
 
     type: Literal["user.custom_tool_result"]

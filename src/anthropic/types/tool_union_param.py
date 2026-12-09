@@ -5,6 +5,7 @@ from typing_extensions import TypeAlias
 
 from .tool_param import ToolParam
 from .tool_bash_20250124_param import ToolBash20250124Param
+from .wait_tool_20261101_param import WaitTool20261101Param
 from .memory_tool_20250818_param import MemoryTool20250818Param
 from .web_fetch_tool_20250910_param import WebFetchTool20250910Param
 from .web_fetch_tool_20260209_param import WebFetchTool20260209Param
@@ -49,4 +50,5 @@ ToolUnionParam: TypeAlias = Union[
     WebFetchTool20260318Param,
     ToolSearchToolBm25_20251119Param,
     ToolSearchToolRegex20251119Param,
+    WaitTool20261101Param,
 ]

@@ -9,6 +9,7 @@ from .beta_managed_agents_agent_params import BetaManagedAgentsAgentParams
 from .beta_managed_agents_schedule_params import BetaManagedAgentsScheduleParams
 from .beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
 from .beta_managed_agents_file_resource_params import BetaManagedAgentsFileResourceParams
+from .beta_managed_agents_session_async_tools_params import BetaManagedAgentsSessionAsyncToolsParams
 from .beta_managed_agents_memory_store_resource_param import BetaManagedAgentsMemoryStoreResourceParam
 from .beta_managed_agents_deployment_initial_event_params import BetaManagedAgentsDeploymentInitialEventParams
 from .beta_managed_agents_github_repository_resource_params import BetaManagedAgentsGitHubRepositoryResourceParams
@@ -39,6 +40,14 @@ class DeploymentCreateParams(TypedDict, total=False):
 
     name: Required[str]
     """Human-readable name for the deployment."""
+
+    async_tools: BetaManagedAgentsSessionAsyncToolsParams
+    """
+    Whether the agent can keep working and respond to messages while its tool calls
+    run. Applies to each session created from this deployment. With `enabled`, the
+    request gets a 400 if a model that the agent can use does not support async
+    tools. Defaults to `{"type": "disabled"}`.
+    """
 
     budget: Optional[BetaManagedAgentsBudgetLimitParam]
     """
