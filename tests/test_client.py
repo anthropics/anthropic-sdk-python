@@ -5,12 +5,15 @@ import os
 import sys
 import copy
 import json
+import time
 import zlib
 import errno
+import select
 import signal
 import socket
 import asyncio
 import inspect
+import threading
 import dataclasses
 import tracemalloc
 from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
@@ -43,6 +46,7 @@ from anthropic._base_client import (
     HTTPX_DEFAULT_TIMEOUT,
     BaseClient,
     OtherPlatform,
+    RequestOptions,
     DefaultHttpxClient,
     DefaultAsyncHttpxClient,
     get_platform,
@@ -559,6 +563,55 @@ class TestAnthropic:
             )
 
         assert response.http_request.extensions["timeout"]["read"] == 30
+
+    @pytest.mark.respx(base_url=base_url)
+    @pytest.mark.parametrize(
+        ("timeout", "options", "expected"),
+        [
+            pytest.param(not_given, {}, 300, id="unset"),
+            pytest.param(30, {}, 30, id="set on the client"),
+            pytest.param(DEFAULT_TIMEOUT, {}, DEFAULT_TIMEOUT.read, id="set to the default"),
+            pytest.param(not_given, {"timeout": 30}, 30, id="set on the request"),
+        ],
+    )
+    def test_default_stream_idle_timeout(
+        self, respx_mock: MockRouter, timeout: float | Timeout | NotGiven, options: RequestOptions, expected: float
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+        client = Anthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True, timeout=timeout)
+
+        stream = client.get("/foo", cast_to=object, stream=True, stream_cls=Stream[object], options=options)
+
+        assert stream.response.request.extensions["timeout"]["read"] == expected
+
+        stream.close()
+        client.close()
+
+    def test_silent_stream_times_out(self, client: Anthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("anthropic._base_client.DEFAULT_STREAM_IDLE_TIMEOUT", 0.1)
+
+        def serve() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                time.sleep(0.3)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                select.select([connection], [], [], 5)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+
+            stream = client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).get(
+                "/foo", cast_to=object, stream=True, stream_cls=Stream[object]
+            )
+
+            with pytest.raises(APITimeoutError):
+                for _ in stream:
+                    pass
+
+            thread.join()
 
     async def test_invalid_http_client(self) -> None:
         with pytest.raises(TypeError, match="Invalid `http_client` arg"):
@@ -2517,6 +2570,66 @@ class TestAsyncAnthropic:
             )
 
         assert response.http_request.extensions["timeout"]["read"] == 30
+
+    @pytest.mark.respx(base_url=base_url)
+    @pytest.mark.parametrize(
+        ("timeout", "options", "expected"),
+        [
+            pytest.param(not_given, {}, 300, id="unset"),
+            pytest.param(30, {}, 30, id="set on the client"),
+            pytest.param(DEFAULT_TIMEOUT, {}, DEFAULT_TIMEOUT.read, id="set to the default"),
+            pytest.param(not_given, {"timeout": 30}, 30, id="set on the request"),
+        ],
+    )
+    async def test_default_stream_idle_timeout(
+        self, respx_mock: MockRouter, timeout: float | Timeout | NotGiven, options: RequestOptions, expected: float
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+        client = AsyncAnthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True, timeout=timeout)
+
+        stream = await client.get("/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object], options=options)
+
+        assert stream.response.request.extensions["timeout"]["read"] == expected
+
+        await stream.close()
+        await client.close()
+
+    async def test_silent_stream_times_out(self, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("anthropic._base_client.DEFAULT_STREAM_IDLE_TIMEOUT", 0.1)
+
+        def serve() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                time.sleep(0.3)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                select.select([connection], [], [], 5)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+
+            stream = await async_client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).get(
+                "/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]
+            )
+
+            with pytest.raises(APITimeoutError):
+                async for _ in stream:
+                    pass
+
+            thread.join()
+
+    async def test_aiohttp_stream_keeps_the_default_timeout(self, async_client: AsyncAnthropic) -> None:
+        transport = httpx2.MockTransport(mirror_request_content)
+        async with DefaultAioHttpClient(transport=transport) as http_client:
+            stream = await async_client.with_options(http_client=http_client).get(
+                "/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]
+            )
+
+            assert stream.response.request.extensions["timeout"]["read"] == DEFAULT_TIMEOUT.read
+
+            await stream.close()
 
     def test_invalid_http_client(self) -> None:
         with pytest.raises(TypeError, match="Invalid `http_client` arg"):
