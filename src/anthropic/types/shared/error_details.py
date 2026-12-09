@@ -51,6 +51,7 @@ from ..thread_fingerprint_mismatch_error_details import ThreadFingerprintMismatc
 from .contract_spend_limit_reached_error_details import ContractSpendLimitReachedErrorDetails
 from .enforced_spend_limit_reached_error_details import EnforcedSpendLimitReachedErrorDetails
 from .parent_organization_required_error_details import ParentOrganizationRequiredErrorDetails
+from ..beta_ip_not_in_allowed_range_error_details import BetaIPNotInAllowedRangeErrorDetails
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
 from ..document_text_limit_exceeded_error_details import DocumentTextLimitExceededErrorDetails
@@ -103,6 +104,7 @@ from ..beta.organization.beta_skill_name_taken_error_details import BetaSkillNam
 from ..organization.org_api_key_limit_exceeded_error_details import OrgAPIKeyLimitExceededErrorDetails
 from ..organization.workspace_policy_violation_error_details import WorkspacePolicyViolationErrorDetails
 from ..beta.organization.beta_block_not_removed_error_details import BetaBlockNotRemovedErrorDetails
+from ..beta.organization.beta_ip_allowlist_busy_error_details import BetaIPAllowlistBusyErrorDetails
 from ..beta.organization.beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails
 from ..beta.beta_authorization_check_unavailable_error_details import BetaAuthorizationCheckUnavailableErrorDetails
 from ..beta.organization.beta_block_not_recorded_error_details import BetaBlockNotRecordedErrorDetails
@@ -138,12 +140,18 @@ from ..beta.organization.beta_repository_limit_exceeded_error_details import Bet
 from ..organization.rbac_group_owner_access_unconfirmed_error_details import RBACGroupOwnerAccessUnconfirmedErrorDetails
 from ..beta.organization.beta_connector_request_approved_error_details import BetaConnectorRequestApprovedErrorDetails
 from ..beta.organization.beta_storage_already_registered_error_details import BetaStorageAlreadyRegisteredErrorDetails
+from ..beta.organization.beta_ip_allowlist_would_lock_out_error_details import BetaIPAllowlistWouldLockOutErrorDetails
 from ..beta.organization.beta_storage_verification_failed_error_details import BetaStorageVerificationFailedErrorDetails
 from ..beta.organization.beta_too_many_connector_requests_error_details import BetaTooManyConnectorRequestsErrorDetails
 from ..beta.user_profiles.beta_eligibility_list_not_found_error_details import BetaEligibilityListNotFoundErrorDetails
 from ..beta.organization.beta_connector_previously_removed_error_details import (
     BetaConnectorPreviouslyRemovedErrorDetails,
 )
+from ..beta.organization.beta_ip_allowlist_duplicate_range_error_details import (
+    BetaIPAllowlistDuplicateRangeErrorDetails,
+)
+from ..beta.organization.beta_ip_allowlist_range_too_broad_error_details import BetaIPAllowlistRangeTooBroadErrorDetails
+from ..beta.organization.beta_ip_allowlist_too_many_ranges_error_details import BetaIPAllowlistTooManyRangesErrorDetails
 from ..beta.organization.beta_storage_attach_limit_reached_error_details import (
     BetaStorageAttachLimitReachedErrorDetails,
 )
@@ -164,6 +172,15 @@ from ..beta.organization.beta_cannot_sign_out_primary_owner_error_details import
 )
 from ..beta.organization.beta_claude_tag_writes_not_enabled_error_details import (
     BetaClaudeTagWritesNotEnabledErrorDetails,
+)
+from ..beta.organization.beta_ip_allowlist_changes_disabled_error_details import (
+    BetaIPAllowlistChangesDisabledErrorDetails,
+)
+from ..beta.organization.beta_ip_allowlist_too_many_changes_error_details import (
+    BetaIPAllowlistTooManyChangesErrorDetails,
+)
+from ..beta.organization.beta_ip_allowlist_version_mismatch_error_details import (
+    BetaIPAllowlistVersionMismatchErrorDetails,
 )
 from ..beta.organization.beta_cannot_sign_out_managed_member_error_details import (
     BetaCannotSignOutManagedMemberErrorDetails,
@@ -203,6 +220,9 @@ from ..beta.organization.claude_code.beta_cmek_feature_unsupported_error_details
 )
 from ..beta.organization.beta_human_review_on_with_external_storage_error_details import (
     BetaHumanReviewOnWithExternalStorageErrorDetails,
+)
+from ..beta.organization.beta_ip_allowlist_cannot_remove_last_range_error_details import (
+    BetaIPAllowlistCannotRemoveLastRangeErrorDetails,
 )
 from ..beta.organization.beta_slack_channel_set_up_settings_refused_error_details import (
     BetaSlackChannelSetUpSettingsRefusedErrorDetails,
@@ -360,6 +380,16 @@ ErrorDetails: TypeAlias = Annotated[
         BetaStorageProfileStillRequiredErrorDetails,
         BetaStorageChangedConcurrentlyErrorDetails,
         BetaWorkspaceChangedConcurrentlyErrorDetails,
+        BetaIPNotInAllowedRangeErrorDetails,
+        BetaIPAllowlistCannotRemoveLastRangeErrorDetails,
+        BetaIPAllowlistDuplicateRangeErrorDetails,
+        BetaIPAllowlistRangeTooBroadErrorDetails,
+        BetaIPAllowlistTooManyChangesErrorDetails,
+        BetaIPAllowlistTooManyRangesErrorDetails,
+        BetaIPAllowlistWouldLockOutErrorDetails,
+        BetaIPAllowlistChangesDisabledErrorDetails,
+        BetaIPAllowlistBusyErrorDetails,
+        BetaIPAllowlistVersionMismatchErrorDetails,
         BetaReportPageTooLargeErrorDetails,
         BetaTooManyReportGroupsErrorDetails,
         BetaSpendLimitsAdminAPIWritesNotEnabledErrorDetails,

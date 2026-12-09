@@ -67,6 +67,7 @@ from .types.organization.already_member_error import AlreadyMemberError
 from .types.shared.cmek_key_unreachable_error import CMEKKeyUnreachableError
 from .types.shared.organization_on_hold_error import OrganizationOnHoldError
 from .types.thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError
+from .types.beta_ip_not_in_allowed_range_error import BetaIPNotInAllowedRangeError
 from .types.compaction_signature_invalid_error import CompactionSignatureInvalidError
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
 from .types.document_text_limit_exceeded_error import DocumentTextLimitExceededError
@@ -122,6 +123,7 @@ from .types.beta.organization.beta_skill_name_taken_error import BetaSkillNameTa
 from .types.organization.org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError
 from .types.organization.workspace_policy_violation_error import WorkspacePolicyViolationError
 from .types.beta.organization.beta_block_not_removed_error import BetaBlockNotRemovedError
+from .types.beta.organization.beta_ip_allowlist_busy_error import BetaIPAllowlistBusyError
 from .types.beta.organization.beta_plugin_name_taken_error import BetaPluginNameTakenError
 from .types.shared.request_body_encoding_unsupported_error import RequestBodyEncodingUnsupportedError
 from .types.beta.beta_authorization_check_unavailable_error import BetaAuthorizationCheckUnavailableError
@@ -163,10 +165,14 @@ from .types.beta.organization.beta_repository_limit_exceeded_error import BetaRe
 from .types.organization.rbac_group_owner_access_unconfirmed_error import RBACGroupOwnerAccessUnconfirmedError
 from .types.beta.organization.beta_connector_request_approved_error import BetaConnectorRequestApprovedError
 from .types.beta.organization.beta_storage_already_registered_error import BetaStorageAlreadyRegisteredError
+from .types.beta.organization.beta_ip_allowlist_would_lock_out_error import BetaIPAllowlistWouldLockOutError
 from .types.beta.organization.beta_storage_verification_failed_error import BetaStorageVerificationFailedError
 from .types.beta.organization.beta_too_many_connector_requests_error import BetaTooManyConnectorRequestsError
 from .types.beta.user_profiles.beta_eligibility_list_not_found_error import BetaEligibilityListNotFoundError
 from .types.beta.organization.beta_connector_previously_removed_error import BetaConnectorPreviouslyRemovedError
+from .types.beta.organization.beta_ip_allowlist_duplicate_range_error import BetaIPAllowlistDuplicateRangeError
+from .types.beta.organization.beta_ip_allowlist_range_too_broad_error import BetaIPAllowlistRangeTooBroadError
+from .types.beta.organization.beta_ip_allowlist_too_many_ranges_error import BetaIPAllowlistTooManyRangesError
 from .types.beta.organization.beta_storage_attach_limit_reached_error import BetaStorageAttachLimitReachedError
 from .types.beta.organization.beta_storage_changed_concurrently_error import BetaStorageChangedConcurrentlyError
 from .types.beta.organization.beta_transcripts_storage_required_error import BetaTranscriptsStorageRequiredError
@@ -176,6 +182,9 @@ from .types.beta_gcp_project_controlled_by_another_organization_error import (
 from .types.beta.environments.beta_heartbeat_precondition_failed_error import BetaHeartbeatPreconditionFailedError
 from .types.beta.organization.beta_cannot_sign_out_primary_owner_error import BetaCannotSignOutPrimaryOwnerError
 from .types.beta.organization.beta_claude_tag_writes_not_enabled_error import BetaClaudeTagWritesNotEnabledError
+from .types.beta.organization.beta_ip_allowlist_changes_disabled_error import BetaIPAllowlistChangesDisabledError
+from .types.beta.organization.beta_ip_allowlist_too_many_changes_error import BetaIPAllowlistTooManyChangesError
+from .types.beta.organization.beta_ip_allowlist_version_mismatch_error import BetaIPAllowlistVersionMismatchError
 from .types.beta.organization.beta_cannot_sign_out_managed_member_error import BetaCannotSignOutManagedMemberError
 from .types.beta.organization.beta_external_storage_not_available_error import BetaExternalStorageNotAvailableError
 from .types.beta.organization.beta_storage_profile_still_required_error import BetaStorageProfileStillRequiredError
@@ -196,6 +205,9 @@ from .types.beta.organization.beta_external_storage_in_workspace_policy_error im
 from .types.beta.organization.claude_code.beta_cmek_feature_unsupported_error import BetaCMEKFeatureUnsupportedError
 from .types.beta.organization.beta_human_review_on_with_external_storage_error import (
     BetaHumanReviewOnWithExternalStorageError,
+)
+from .types.beta.organization.beta_ip_allowlist_cannot_remove_last_range_error import (
+    BetaIPAllowlistCannotRemoveLastRangeError,
 )
 from .types.beta.organization.beta_slack_channel_set_up_settings_refused_error import (
     BetaSlackChannelSetUpSettingsRefusedError,
@@ -297,6 +309,12 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "invalid_metadata"): BetaInvalidMetadataError,
     (400, "invalid_storage_arn"): BetaInvalidStorageARNError,
     (400, "invite_already_exists"): InviteAlreadyExistsError,
+    (400, "ip_allowlist_cannot_remove_last_range"): BetaIPAllowlistCannotRemoveLastRangeError,
+    (400, "ip_allowlist_duplicate_range"): BetaIPAllowlistDuplicateRangeError,
+    (400, "ip_allowlist_range_too_broad"): BetaIPAllowlistRangeTooBroadError,
+    (400, "ip_allowlist_too_many_changes"): BetaIPAllowlistTooManyChangesError,
+    (400, "ip_allowlist_too_many_ranges"): BetaIPAllowlistTooManyRangesError,
+    (400, "ip_allowlist_would_lock_out"): BetaIPAllowlistWouldLockOutError,
     (400, "key_profile_mismatch"): KeyProfileMismatchError,
     (400, "legal_attestation_required"): BetaLegalAttestationRequiredError,
     (400, "media_download_failed"): MediaDownloadFailedError,
@@ -368,6 +386,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "compliance_configuration_restricted"): BetaComplianceConfigurationRestrictedError,
     (403, "environment_create_disabled"): BetaEnvironmentCreateDisabledError,
     (403, "environment_update_disabled"): BetaEnvironmentUpdateDisabledError,
+    (403, "ip_allowlist_changes_disabled"): BetaIPAllowlistChangesDisabledError,
+    (403, "ip_not_in_allowed_range"): BetaIPNotInAllowedRangeError,
     (403, "linked_billing_required"): LinkedBillingRequiredError,
     (403, "organization_level_scoped_api_key_required"): BetaOrganizationLevelScopedAPIKeyRequiredError,
     (403, "remote_sessions_not_enabled"): BetaRemoteSessionsNotEnabledError,
@@ -387,6 +407,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (409, "concurrent_membership_change"): ConcurrentMembershipChangeError,
     (409, "external_key_changed"): ExternalKeyChangedError,
     (409, "gcp_project_controlled_by_another_organization"): BetaGCPProjectControlledByAnotherOrganizationError,
+    (409, "ip_allowlist_busy"): BetaIPAllowlistBusyError,
+    (409, "ip_allowlist_version_mismatch"): BetaIPAllowlistVersionMismatchError,
     (409, "plugin_name_taken"): BetaPluginNameTakenError,
     (409, "scan_pending"): BetaScanPendingError,
     (409, "skill_name_taken"): BetaSkillNameTakenError,

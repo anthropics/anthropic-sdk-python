@@ -51,6 +51,14 @@ from ...._response import (
     async_to_raw_response_wrapper,
     async_to_streamed_response_wrapper,
 )
+from .ip_allowlist import (
+    IPAllowlist,
+    AsyncIPAllowlist,
+    IPAllowlistWithRawResponse,
+    AsyncIPAllowlistWithRawResponse,
+    IPAllowlistWithStreamingResponse,
+    AsyncIPAllowlistWithStreamingResponse,
+)
 from .external_keys import (
     ExternalKeys,
     AsyncExternalKeys,
@@ -255,6 +263,10 @@ class Organization(SyncAPIResource):
         return ComplianceSettings(self._client)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlist:
+        return IPAllowlist(self._client)
+
+    @cached_property
     def analytics(self) -> Analytics:
         return Analytics(self._client)
 
@@ -398,6 +410,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettings:
         return AsyncComplianceSettings(self._client)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlist:
+        return AsyncIPAllowlist(self._client)
 
     @cached_property
     def analytics(self) -> AsyncAnalytics:
@@ -552,6 +568,10 @@ class OrganizationWithRawResponse:
         return ComplianceSettingsWithRawResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithRawResponse:
+        return IPAllowlistWithRawResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AnalyticsWithRawResponse:
         return AnalyticsWithRawResponse(self._organization.analytics)
 
@@ -655,6 +675,10 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettingsWithRawResponse:
         return AsyncComplianceSettingsWithRawResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithRawResponse:
+        return AsyncIPAllowlistWithRawResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AsyncAnalyticsWithRawResponse:
@@ -762,6 +786,10 @@ class OrganizationWithStreamingResponse:
         return ComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
 
     @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithStreamingResponse:
+        return IPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
+
+    @cached_property
     def analytics(self) -> AnalyticsWithStreamingResponse:
         return AnalyticsWithStreamingResponse(self._organization.analytics)
 
@@ -865,6 +893,10 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettingsWithStreamingResponse:
         return AsyncComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithStreamingResponse:
+        return AsyncIPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AsyncAnalyticsWithStreamingResponse:

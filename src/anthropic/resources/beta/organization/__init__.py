@@ -118,6 +118,14 @@ from .rbac_groups import (
     RBACGroupsWithStreamingResponse,
     AsyncRBACGroupsWithStreamingResponse,
 )
+from .ip_allowlist import (
+    IPAllowlist,
+    AsyncIPAllowlist,
+    IPAllowlistWithRawResponse,
+    AsyncIPAllowlistWithRawResponse,
+    IPAllowlistWithStreamingResponse,
+    AsyncIPAllowlistWithStreamingResponse,
+)
 from .organization import (
     Organization,
     AsyncOrganization,
@@ -266,6 +274,12 @@ __all__ = [
     "AsyncComplianceSettingsWithRawResponse",
     "ComplianceSettingsWithStreamingResponse",
     "AsyncComplianceSettingsWithStreamingResponse",
+    "IPAllowlist",
+    "AsyncIPAllowlist",
+    "IPAllowlistWithRawResponse",
+    "AsyncIPAllowlistWithRawResponse",
+    "IPAllowlistWithStreamingResponse",
+    "AsyncIPAllowlistWithStreamingResponse",
     "Analytics",
     "AsyncAnalytics",
     "AnalyticsWithRawResponse",

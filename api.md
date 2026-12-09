@@ -1343,6 +1343,7 @@ from anthropic.types import (
     BetaGCPProjectControlledByAnotherOrganizationErrorDetails,
     BetaGCPProjectNotVerifiedErrorDetails,
     BetaInvalidRequestErrorObject,
+    BetaIPNotInAllowedRangeErrorDetails,
     BetaMonetaryAmount,
     BetaMonetaryAmountParam,
     BetaNotFoundErrorObject,
@@ -1377,6 +1378,7 @@ from anthropic.types import (
     BetaRequestBodyTimeoutError,
     BetaStorageNotApprovedError,
     BetaUnsupportedCharsetError,
+    BetaIPNotInAllowedRangeError,
     BetaRemoteSessionsNotEnabledError,
     BetaGCPProjectControlledByAnotherOrganizationError,
     BetaStorageInUseError,
@@ -3648,6 +3650,45 @@ Methods:
 
 - <code title="get /v1/organizations/compliance_settings">client.beta.organization.compliance_settings.<a href="./src/anthropic/resources/beta/organization/compliance_settings.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/beta_compliance_settings.py">BetaComplianceSettings</a></code>
 - <code title="post /v1/organizations/compliance_settings">client.beta.organization.compliance_settings.<a href="./src/anthropic/resources/beta/organization/compliance_settings.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/compliance_setting_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_compliance_settings.py">BetaComplianceSettings</a></code>
+
+### IPAllowlist
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaIPAllowlist,
+    BetaIPAllowlistAdminAccess,
+    BetaIPAllowlistAdminAccessAnyAddress,
+    BetaIPAllowlistAdminAccessListedAddressesOnly,
+    BetaIPAllowlistBusyErrorDetails,
+    BetaIPAllowlistCannotRemoveLastRangeErrorDetails,
+    BetaIPAllowlistChangesDisabledErrorDetails,
+    BetaIPAllowlistDuplicateRangeErrorDetails,
+    BetaIPAllowlistEnforcement,
+    BetaIPAllowlistEnforcementDisabled,
+    BetaIPAllowlistEnforcementEnabled,
+    BetaIPAllowlistRangeTooBroadErrorDetails,
+    BetaIPAllowlistTooManyChangesErrorDetails,
+    BetaIPAllowlistTooManyRangesErrorDetails,
+    BetaIPAllowlistVersionMismatchErrorDetails,
+    BetaIPAllowlistWouldLockOutErrorDetails,
+    BetaIPAllowlistCannotRemoveLastRangeError,
+    BetaIPAllowlistDuplicateRangeError,
+    BetaIPAllowlistRangeTooBroadError,
+    BetaIPAllowlistTooManyChangesError,
+    BetaIPAllowlistTooManyRangesError,
+    BetaIPAllowlistWouldLockOutError,
+    BetaIPAllowlistChangesDisabledError,
+    BetaIPAllowlistBusyError,
+    BetaIPAllowlistVersionMismatchError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/ip_allowlist">client.beta.organization.ip_allowlist.<a href="./src/anthropic/resources/beta/organization/ip_allowlist.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/beta_ip_allowlist.py">BetaIPAllowlist</a></code>
+- <code title="post /v1/organizations/ip_allowlist">client.beta.organization.ip_allowlist.<a href="./src/anthropic/resources/beta/organization/ip_allowlist.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/ip_allowlist_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_ip_allowlist.py">BetaIPAllowlist</a></code>
 
 ### Analytics
 
