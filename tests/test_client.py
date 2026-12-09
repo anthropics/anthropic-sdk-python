@@ -1595,6 +1595,7 @@ class TestAnthropic:
         )
 
         assert response.http_request.headers.get("x-stainless-retry-count") == "42"
+        assert response.http_request.extensions["retries_taken"] == failures_before_success
 
     @pytest.mark.respx(base_url=base_url)
     def test_every_attempt_has_the_qualifiers(
@@ -3571,6 +3572,7 @@ class TestAsyncAnthropic:
         )
 
         assert response.http_request.headers.get("x-stainless-retry-count") == "42"
+        assert response.http_request.extensions["retries_taken"] == failures_before_success
 
     @pytest.mark.respx(base_url=base_url)
     async def test_every_attempt_has_the_qualifiers(

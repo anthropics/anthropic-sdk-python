@@ -781,6 +781,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         if params and b"+" in request.url.query:
             # httpx writes a space as `+` and a plus as `%2B`
             request.url = request.url.copy_with(query=request.url.query.replace(b"+", b"%20"))
+        request.extensions["retries_taken"] = retries_taken
 
         return request
 
