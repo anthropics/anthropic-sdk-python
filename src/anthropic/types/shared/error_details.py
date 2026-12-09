@@ -21,6 +21,7 @@ from ..change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDeta
 from ..compaction_unavailable_error_details import CompactionUnavailableErrorDetails
 from ..storage_quota_exceeded_error_details import StorageQuotaExceededErrorDetails
 from ..user_profile_not_found_error_details import UserProfileNotFoundErrorDetails
+from .linked_billing_required_error_details import LinkedBillingRequiredErrorDetails
 from ..beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDetails
 from ..media_processing_failed_error_details import MediaProcessingFailedErrorDetails
 from .cmek_context_unavailable_error_details import CMEKContextUnavailableErrorDetails
@@ -266,6 +267,7 @@ ErrorDetails: TypeAlias = Annotated[
         UserProfileRequiredErrorDetails,
         LinkedOrganizationBillingUnavailableErrorDetails,
         LinkedOrganizationSpendLimitReachedErrorDetails,
+        LinkedBillingRequiredErrorDetails,
         UserProfileBillingNotAuthorizedErrorDetails,
         UserProfileNotBillableErrorDetails,
         ThreadNotFoundErrorDetails,

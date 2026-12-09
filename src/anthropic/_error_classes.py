@@ -75,6 +75,7 @@ from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerified
 from .types.shared.inference_geo_required_error import InferenceGeoRequiredError
 from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExceededError
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
+from .types.shared.linked_billing_required_error import LinkedBillingRequiredError
 from .types.beta.beta_environment_not_found_error import BetaEnvironmentNotFoundError
 from .types.beta.beta_report_page_too_large_error import BetaReportPageTooLargeError
 from .types.beta_cmek_operation_unsupported_error import BetaCMEKOperationUnsupportedError
@@ -367,6 +368,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "compliance_configuration_restricted"): BetaComplianceConfigurationRestrictedError,
     (403, "environment_create_disabled"): BetaEnvironmentCreateDisabledError,
     (403, "environment_update_disabled"): BetaEnvironmentUpdateDisabledError,
+    (403, "linked_billing_required"): LinkedBillingRequiredError,
     (403, "organization_level_scoped_api_key_required"): BetaOrganizationLevelScopedAPIKeyRequiredError,
     (403, "remote_sessions_not_enabled"): BetaRemoteSessionsNotEnabledError,
     (403, "sandbox_egress_restricted"): SandboxEgressRestrictedError,

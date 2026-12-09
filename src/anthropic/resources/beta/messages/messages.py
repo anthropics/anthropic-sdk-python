@@ -557,6 +557,8 @@ class Messages(SyncAPIResource):
 
           LinkedOrganizationSpendLimitReachedError:
 
+          LinkedBillingRequiredError:
+
           UserProfileBillingNotAuthorizedError:
 
           UserProfileNotBillableError:
@@ -1016,6 +1018,8 @@ class Messages(SyncAPIResource):
 
           LinkedOrganizationSpendLimitReachedError:
 
+          LinkedBillingRequiredError:
+
           UserProfileBillingNotAuthorizedError:
 
           UserProfileNotBillableError:
@@ -1474,6 +1478,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -2960,6 +2966,8 @@ class AsyncMessages(AsyncAPIResource):
 
           LinkedOrganizationSpendLimitReachedError:
 
+          LinkedBillingRequiredError:
+
           UserProfileBillingNotAuthorizedError:
 
           UserProfileNotBillableError:
@@ -3419,6 +3427,8 @@ class AsyncMessages(AsyncAPIResource):
 
           LinkedOrganizationSpendLimitReachedError:
 
+          LinkedBillingRequiredError:
+
           UserProfileBillingNotAuthorizedError:
 
           UserProfileNotBillableError:
@@ -3877,6 +3887,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
