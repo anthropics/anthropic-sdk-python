@@ -17,7 +17,7 @@ class BetaAnalyticsScienceMetrics(BaseModel):
     distinct_session_count: Optional[int] = None
     """Number of distinct Claude Science sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 

@@ -16,21 +16,21 @@ class AnalyticsOfficeProductMetrics(BaseModel):
     distinct_connectors_used_count: Optional[int] = None
     """Number of distinct MCP connectors used.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_session_count: Optional[int] = None
     """Number of distinct Office Agent sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_skills_used_count: Optional[int] = None
     """Number of distinct skills used.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
