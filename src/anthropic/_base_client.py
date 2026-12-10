@@ -663,6 +663,14 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
 
         return merge_url
 
+    def _prepare_stream_response(
+        self,
+        response: httpx2.Response,
+        options: FinalRequestOptions,  # noqa: ARG002
+    ) -> httpx2.Response:
+        """Hook for adapting a successful streaming response before middleware sees it."""
+        return response
+
     def _make_sse_decoder(
         self,
         options: FinalRequestOptions | None = None,  # noqa: ARG002
@@ -1594,6 +1602,9 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         log.debug("request_id: %s", response.headers.get("request-id"))
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
 
+        if stream and response.is_success:
+            response = self._prepare_stream_response(response, options)
+
         return response, options
 
     def _read(self, response: httpx2.Response) -> None:
@@ -2412,6 +2423,9 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         )
         log.debug("request_id: %s", response.headers.get("request-id"))
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
+
+        if stream and response.is_success:
+            response = self._prepare_stream_response(response, options)
 
         return response, options
 

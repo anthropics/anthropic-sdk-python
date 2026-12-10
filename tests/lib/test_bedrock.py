@@ -18,10 +18,15 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
 
 from anthropic import (
+    CallNext,
+    APIRequest,
+    APIResponse,
+    AsyncCallNext,
     APIStatusError,
     BadRequestError,
     OverloadedError,
     AnthropicBedrock,
+    AsyncAPIResponse,
     InternalServerError,
     AsyncAnthropicBedrock,
     PreconditionFailedError,
@@ -651,6 +656,44 @@ async def test_stream_skips_typeless_chunk_async(respx_mock: MockRouter) -> None
     assert [e.type for e in events] == ["message_start", "message_stop"]
     assert events[0].type == "message_start" and events[0].message.id == "msg_1"
     assert events[1].to_dict()["amazon-bedrock-invocationMetrics"] == _INVOCATION_METRICS
+
+
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_middleware_sees_stream_as_sse(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(_STREAM_URL).mock(
+        return_value=httpx2.Response(
+            200,
+            content=_eventstream_chunk_frame({"type": "message_stop"}),
+            headers={"content-type": "application/vnd.amazon.eventstream"},
+        )
+    )
+    seen: list[tuple[str, bytes]] = []
+
+    def record(request: APIRequest, call_next: CallNext) -> APIResponse[t.Any]:
+        response = call_next(request)
+        seen.append((response.headers["content-type"], response.read()))
+        return response
+
+    async def record_async(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[t.Any]:
+        response = await call_next(request)
+        seen.append((response.headers["content-type"], await response.read()))
+        return response
+
+    if sync:
+        stream = sync_client.with_middleware(record).messages.create(
+            max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
+        )
+        received = [event.type for event in stream]
+    else:
+        async_stream = await async_client.with_middleware(record_async).messages.create(
+            max_tokens=8, messages=[{"role": "user", "content": "hi"}], model="anthropic.claude-x", stream=True
+        )
+        received = [event.type async for event in async_stream]
+
+    assert received == ["message_stop"]
+    assert seen == [("text/event-stream", b'event: message_stop\ndata: {"type": "message_stop"}\n\n')]
 
 
 _THROTTLING_MESSAGE = "Too many requests, please wait before trying again."
