@@ -7,6 +7,13 @@ __all__ = ["BetaWebhookAgentCreatedEventData"]
 
 class BetaWebhookAgentCreatedEventData(BaseModel):
     id: str
+    """
+    Deprecated: Use the field named for the event's resource instead, such as
+    `session_id` on a session event. ID of the resource named by the prefix of
+    `type`.
+    """
+
+    agent_id: str
     """ID of the agent that triggered the event."""
 
     organization_id: str
