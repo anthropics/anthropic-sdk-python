@@ -2,11 +2,12 @@ import json
 import pickle
 import asyncio
 import contextvars
-from typing import Any, List, cast
+from typing import Any, List, Annotated, cast
 from typing_extensions import override
 
 import httpx2
 import pytest
+import pydantic
 from respx import MockRouter
 from pydantic import Field, BaseModel
 from inline_snapshot import external, snapshot
@@ -195,6 +196,31 @@ class TestSyncParse:
         }
 
     @pytest.mark.parametrize("beta", [False, True])
+    def test_parse_sends_a_list_of_types(self, client: Anthropic, respx_mock: MockRouter, beta: bool) -> None:
+        class Contact(BaseModel):
+            nickname: Annotated[str | None, pydantic.WithJsonSchema({"type": ["string", "null"]})]
+
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200, json={**MESSAGE, "content": [{"type": "text", "text": '{"nickname": null}'}]}
+            )
+        )
+
+        message = (client.beta.messages if beta else client.messages).parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Does Ada have a nickname?"}],
+            max_tokens=1024,
+            output_format=Contact,
+        )
+
+        request_body = json.loads(respx_mock.calls.last.request.content)
+        assert request_body["output_config"]["format"]["schema"]["properties"]["nickname"] == {
+            "type": ["string", "null"],
+            "title": "Nickname",
+        }
+        assert message.parsed_output == Contact(nickname=None)
+
+    @pytest.mark.parametrize("beta", [False, True])
     def test_parse_gives_each_call_a_schema_of_its_own(self, respx_mock: MockRouter, beta: bool) -> None:
         schemas: List[Any] = []
 
@@ -357,6 +383,33 @@ class TestAsyncParse:
             "$ref": "#/$defs/Address",
             "description": "Where to ship",
         }
+
+    @pytest.mark.parametrize("beta", [False, True])
+    async def test_parse_sends_a_list_of_types(
+        self, async_client: AsyncAnthropic, respx_mock: MockRouter, beta: bool
+    ) -> None:
+        class Contact(BaseModel):
+            nickname: Annotated[str | None, pydantic.WithJsonSchema({"type": ["string", "null"]})]
+
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200, json={**MESSAGE, "content": [{"type": "text", "text": '{"nickname": null}'}]}
+            )
+        )
+
+        message = await (async_client.beta.messages if beta else async_client.messages).parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Does Ada have a nickname?"}],
+            max_tokens=1024,
+            output_format=Contact,
+        )
+
+        request_body = json.loads(respx_mock.calls.last.request.content)
+        assert request_body["output_config"]["format"]["schema"]["properties"]["nickname"] == {
+            "type": ["string", "null"],
+            "title": "Nickname",
+        }
+        assert message.parsed_output == Contact(nickname=None)
 
     @pytest.mark.parametrize("beta", [False, True])
     async def test_parse_gives_each_call_a_schema_of_its_own(self, respx_mock: MockRouter, beta: bool) -> None:
