@@ -11,4 +11,4 @@ class BetaPluginMarketplaceValidationPluginWarnings(BaseModel):
     """The plugin's name, as its entry in marketplace.json declares it."""
 
     warnings: List[BetaPluginMarketplaceValidationPluginWarning]
-    """The parts of the plugin a synchronization would leave out."""
+    """The plugin's warnings."""
