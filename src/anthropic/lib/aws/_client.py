@@ -74,11 +74,17 @@ class AnthropicAWS(Anthropic):
             )
             resolved_api_key = resolve_api_key(api_key=api_key, use_sigv4=self._use_sigv4)
 
-        resolved_region = resolve_region(aws_region)
+        given_base_url = str(base_url) if base_url is not None else None
+        resolved_region = resolve_region(
+            aws_region,
+            aws_profile=aws_profile,
+            required=self._use_sigv4 or resolve_base_url(given_base_url, region=None) is None,
+        )
 
         if self._use_sigv4 and resolved_region is None:
             raise AnthropicError(
-                "No AWS region was provided. Set the `aws_region` argument or the `AWS_REGION`/`AWS_DEFAULT_REGION` environment variable."
+                "No AWS region was provided. Set the `aws_region` argument, the `AWS_REGION`/`AWS_DEFAULT_REGION` "
+                "environment variable, or configure a region for your AWS profile."
             )
 
         self.aws_access_key = aws_access_key
@@ -97,15 +103,12 @@ class AnthropicAWS(Anthropic):
                 )
             self.workspace_id = resolved_workspace_id
 
-        resolved_base_url = resolve_base_url(
-            str(base_url) if base_url is not None else None,
-            region=resolved_region,
-        )
+        resolved_base_url = resolve_base_url(given_base_url, region=resolved_region)
         if resolved_base_url is None:
             raise AnthropicError(
                 "No AWS region was provided and no base_url was given. "
                 "Set the `aws_region` argument, the `AWS_REGION`/`AWS_DEFAULT_REGION` environment variable, "
-                "or provide a `base_url` directly."
+                "configure a region for your AWS profile, or provide a `base_url` directly."
             )
         base_url = resolved_base_url
 
@@ -299,11 +302,17 @@ class AsyncAnthropicAWS(AsyncAnthropic):
             )
             resolved_api_key = resolve_api_key(api_key=api_key, use_sigv4=self._use_sigv4)
 
-        resolved_region = resolve_region(aws_region)
+        given_base_url = str(base_url) if base_url is not None else None
+        resolved_region = resolve_region(
+            aws_region,
+            aws_profile=aws_profile,
+            required=self._use_sigv4 or resolve_base_url(given_base_url, region=None) is None,
+        )
 
         if self._use_sigv4 and resolved_region is None:
             raise AnthropicError(
-                "No AWS region was provided. Set the `aws_region` argument or the `AWS_REGION`/`AWS_DEFAULT_REGION` environment variable."
+                "No AWS region was provided. Set the `aws_region` argument, the `AWS_REGION`/`AWS_DEFAULT_REGION` "
+                "environment variable, or configure a region for your AWS profile."
             )
 
         self.aws_access_key = aws_access_key
@@ -322,15 +331,12 @@ class AsyncAnthropicAWS(AsyncAnthropic):
                 )
             self.workspace_id = resolved_workspace_id
 
-        resolved_base_url = resolve_base_url(
-            str(base_url) if base_url is not None else None,
-            region=resolved_region,
-        )
+        resolved_base_url = resolve_base_url(given_base_url, region=resolved_region)
         if resolved_base_url is None:
             raise AnthropicError(
                 "No AWS region was provided and no base_url was given. "
                 "Set the `aws_region` argument, the `AWS_REGION`/`AWS_DEFAULT_REGION` environment variable, "
-                "or provide a `base_url` directly."
+                "configure a region for your AWS profile, or provide a `base_url` directly."
             )
         base_url = resolved_base_url
 
