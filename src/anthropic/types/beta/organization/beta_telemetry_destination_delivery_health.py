@@ -17,7 +17,8 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
     """
 
     last_error: Optional[str] = None
-    """
+    """Deprecated: Read `delivery_health.traces.last_error` instead.
+
     A message that describes the most recent failed delivery to the destination, or
     `null` if no delivery has failed yet.
 
@@ -38,13 +39,15 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
     """
 
     last_error_at: Optional[datetime] = None
-    """Time of the failure that `last_error` describes.
+    """Deprecated: Read `delivery_health.traces.last_error_at` instead.
 
-    Changes together with `last_error`. Null until a delivery first fails.
+    Time of the failure that `last_error` describes. Changes together with
+    `last_error`. Null until a delivery first fails.
     """
 
     last_success_at: Optional[datetime] = None
-    """
+    """Deprecated: Read `delivery_health.traces.last_success_at` instead.
+
     Time of the most recent successful delivery to the destination, or `null` if no
     delivery has succeeded yet.
     """
