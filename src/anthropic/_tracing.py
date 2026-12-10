@@ -277,7 +277,7 @@ def global_tracer_provider_loads() -> bool:
 
 
 @dataclass(frozen=True)
-class ApiCallResult:
+class APICallResult:
     """The result of an API call, as far as the call got."""
 
     options: FinalRequestOptions
@@ -306,7 +306,7 @@ class ApiCallResult:
 
 
 @dataclass
-class ApiCall:
+class APICall:
     """An API call that has a call span, while the call runs."""
 
     span: Span
@@ -347,9 +347,9 @@ class ApiCall:
         data: object = None,
         error: BaseException | None = None,
         cast_to: object = None,
-    ) -> ApiCallResult:
+    ) -> APICallResult:
         """The result of the call, as far as the call has got."""
-        return ApiCallResult(
+        return APICallResult(
             options,
             self.start_time,
             response=response,
@@ -421,7 +421,7 @@ def remove_trace_headers(span: Span, headers: httpx2.Headers) -> None:
             del headers[key]
 
 
-def end_api_call_span(span: Span, result: ApiCallResult) -> None:
+def end_api_call_span(span: Span, result: APICallResult) -> None:
     """Ends the call span with the call's `result`. A span that already ended is left alone."""
     if not span.is_recording():
         return
@@ -436,7 +436,7 @@ def end_api_call_span(span: Span, result: ApiCallResult) -> None:
 
 
 def end_api_call_span_when_body_ends(
-    span: Span, response: httpx2.Response, result: ApiCallResult, observer: StreamObserver | None = None
+    span: Span, response: httpx2.Response, result: APICallResult, observer: StreamObserver | None = None
 ) -> None:
     """Ends the call span when the application has read, closed or dropped the body of `response`.
 
@@ -456,7 +456,7 @@ def end_api_call_span_when_body_ends(
     response.stream = span_ending_stream(response.stream, FirstEnd(observer or StreamedBodyObserver(span)))
 
 
-def set_created_id_attribute(span: Span, result: ApiCallResult) -> None:
+def set_created_id_attribute(span: Span, result: APICallResult) -> None:
     """Sets the ID of the object that the call created, from the response field that `span_created_id` names."""
     created = result.options.span_created_id
     if created is None or result.error is not None:
@@ -636,18 +636,18 @@ def span_ending_stream(
     return SpanEndingStream(body, observer)
 
 
-def set_response_status_code(span: Span, result: ApiCallResult) -> None:
+def set_response_status_code(span: Span, result: APICallResult) -> None:
     response = result.final_attempt
     if response is not None:
         span.set_attribute(HTTP_RESPONSE_STATUS_CODE, response.status_code)
 
 
-def set_resend_count(span: Span, result: ApiCallResult) -> None:
+def set_resend_count(span: Span, result: APICallResult) -> None:
     if result.resend_count:
         span.set_attribute(HTTP_REQUEST_RESEND_COUNT, result.resend_count)
 
 
-def record_response(span: Span, result: ApiCallResult) -> None:
+def record_response(span: Span, result: APICallResult) -> None:
     """Sets what the call's response gives its span. Never raises.
 
     That is the `RESPONSE_HEADER_ATTRIBUTES` and, for a call that succeeded, the `response` of its `SPAN_ATTRIBUTES`.
@@ -677,7 +677,7 @@ def set_response_attributes(span: Span, span_name: str | None, data: object) -> 
             span.set_attribute(attribute, value)
 
 
-def response_data(result: ApiCallResult) -> object:
+def response_data(result: APICallResult) -> object:
     """What the call's response gave: the parsed body or the stream, or the decoded body of a raw response.
 
     A raw response whose body the application has yet to read gives `None`.

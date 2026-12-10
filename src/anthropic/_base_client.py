@@ -88,8 +88,8 @@ from ._compat import PYDANTIC_V1, model_copy, model_dump
 from ._models import GenericModel, FinalRequestOptions, validate_type, construct_type
 from ._request import APIRequest
 from ._tracing import (
-    ApiCall,
-    ApiCallResult,
+    APICall,
+    APICallResult,
     get_tracer,
     start_api_call_span,
     inject_trace_headers,
@@ -519,7 +519,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         """
         return {**self._open_telemetry, "traces": {**self._open_telemetry["traces"]}}
 
-    def _finish_api_call_span(self, span: trace.Span, result: ApiCallResult) -> None:
+    def _finish_api_call_span(self, span: trace.Span, result: APICallResult) -> None:
         """Records the call's `result` on its span, and ends the span, or has the body of the response end it."""
         finish_api_call_span(self, span, result)
 
@@ -1342,7 +1342,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         )
         if span is None:
             return self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
-        call = ApiCall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
+        call = APICall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
@@ -1357,7 +1357,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         *,
         stream: bool = False,
         stream_cls: type[_StreamT] | None = None,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> ResponseT | _StreamT:
         cast_to = self._maybe_override_cast_to(cast_to, options)
 
@@ -1452,7 +1452,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
 
     def _build_middleware_chain(
         self,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> CallNext | None:
         """Build the middleware invocation chain.
 
@@ -1529,7 +1529,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         *,
         stream: bool = False,
         retries_taken: int = 0,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> tuple[httpx2.Response, FinalRequestOptions]:
         """Prepare, build and send a single HTTP attempt.
 
@@ -2152,7 +2152,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         )
         if span is None:
             return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
-        call = ApiCall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
+        call = APICall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
@@ -2167,7 +2167,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         *,
         stream: bool = False,
         stream_cls: type[_AsyncStreamT] | None = None,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> ResponseT | _AsyncStreamT:
         cast_to = self._maybe_override_cast_to(cast_to, options)
 
@@ -2262,7 +2262,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
 
     def _build_middleware_chain(
         self,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> AsyncCallNext | None:
         """Build the middleware invocation chain.
 
@@ -2343,7 +2343,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         *,
         stream: bool = False,
         retries_taken: int = 0,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> tuple[httpx2.Response, FinalRequestOptions]:
         """Prepare, build and send a single HTTP attempt.
 
