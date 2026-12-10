@@ -452,6 +452,32 @@ def test_copy_overrides_aws_profile(client_class: "type[AnthropicBedrock] | type
     assert client.copy(aws_profile="second").aws_profile == "second"
 
 
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_copy_updates_region_derived_runtime_url(sync: bool, respx_mock: MockRouter) -> None:
+    url = "https://bedrock-runtime.eu-west-1.amazonaws.com/model/anthropic.claude-3-5-sonnet-20241022-v2:0/invoke"
+    respx_mock.post(path="/model/anthropic.claude-3-5-sonnet-20241022-v2:0/invoke").mock(
+        return_value=httpx2.Response(200, json={"foo": "bar"})
+    )
+
+    if sync:
+        sync_client.with_options(aws_region="eu-west-1").messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        )
+    else:
+        await async_client.with_options(aws_region="eu-west-1").messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        )
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert request.url == url
+    assert "/eu-west-1/bedrock/aws4_request" in request.headers["Authorization"]
+
+
 def test_api_key_mutual_exclusion() -> None:
     with pytest.raises(ValueError, match="Cannot specify both"):
         AnthropicBedrock(
@@ -1123,7 +1149,7 @@ def test_managed_agents_request_is_signed_over_the_anthropic_path(
 @pytest.mark.parametrize(
     ("env", "argument", "assigned", "copy_argument", "expected"),
     [
-        pytest.param(None, None, None, None, "https://bedrock.us-east-1.amazonaws.com/anthropic", id="derived"),
+        pytest.param(None, None, None, None, "https://bedrock.eu-west-1.amazonaws.com/anthropic", id="derived"),
         pytest.param("https://example.com", None, None, None, "https://example.com", id="environment"),
         pytest.param(
             None,
@@ -1163,12 +1189,12 @@ async def test_copy_keeps_whether_the_base_url_was_supplied(
         client = AnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
         if assigned is not None:
             client.base_url = assigned
-        client.copy(base_url=copy_argument).beta.agents.list()
+        client.copy(aws_region="eu-west-1", base_url=copy_argument).beta.agents.list()
     else:
         aclient = AsyncAnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
         if assigned is not None:
             aclient.base_url = assigned
-        await aclient.copy(base_url=copy_argument).beta.agents.list()
+        await aclient.copy(aws_region="eu-west-1", base_url=copy_argument).beta.agents.list()
 
     request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
     assert request.url == f"{expected}/v1/agents"
