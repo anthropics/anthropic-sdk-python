@@ -114,8 +114,9 @@ class Usage(SyncAPIResource):
         returns a 400 error.
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           actor_ids: Filter to usage attributed to specific identities, by tagged ID: a `user_...`,
               `svac_...` (service account), or `apikey_...` ID. An `apikey_` entry matches
@@ -378,8 +379,9 @@ class AsyncUsage(AsyncAPIResource):
         returns a 400 error.
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           actor_ids: Filter to usage attributed to specific identities, by tagged ID: a `user_...`,
               `svac_...` (service account), or `apikey_...` ID. An `apikey_` entry matches

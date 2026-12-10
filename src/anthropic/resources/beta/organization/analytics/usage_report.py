@@ -103,8 +103,9 @@ class UsageReport(SyncAPIResource):
         [Migrate from the Claude Enterprise usage and cost reports](/docs/en/manage-claude/usage-cost-analytics-api#migrate-from-enterprise-analytics-reports).
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           bucket_width: Time bucket granularity.
 
@@ -275,8 +276,9 @@ class AsyncUsageReport(AsyncAPIResource):
         [Migrate from the Claude Enterprise usage and cost reports](/docs/en/manage-claude/usage-cost-analytics-api#migrate-from-enterprise-analytics-reports).
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           bucket_width: Time bucket granularity.
 
