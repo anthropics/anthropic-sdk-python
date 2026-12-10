@@ -4262,6 +4262,7 @@ from anthropic.types.beta.organization import (
     BetaTelemetryDestinationDisabledReasonInvalidAddress,
     BetaTelemetryDestinationDisabledReasonRedirect,
     BetaTelemetryDestinationDisabledReasonSustainedFailure,
+    BetaTelemetryDestinationSignalDeliveryHealth,
     BetaTelemetryDestinationState,
     BetaTelemetryDestinationStateDisabled,
     BetaTelemetryDestinationStateDisabledParams,
