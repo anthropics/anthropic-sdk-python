@@ -121,6 +121,61 @@ class TestSyncParse:
         request_body = json.loads(respx_mock.calls.last.request.content)
         assert request_body["speed"] == "fast"
 
+    def test_parse_forwards_create_params(self, client: Anthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
+
+        client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+            cache_control={"type": "ephemeral"},
+            container="container_fake",
+            inference_geo="us",
+            user_profile_id="uprof_fake",
+            workspace_id="wrkspc_fake",
+        )
+
+        request = respx_mock.calls.last.request
+        assert json.loads(request.content) == {
+            "model": "claude-sonnet-5-5",
+            "messages": [{"role": "user", "content": "Say hello there!"}],
+            "max_tokens": 1024,
+            "cache_control": {"type": "ephemeral"},
+            "container": "container_fake",
+            "inference_geo": "us",
+        }
+        assert request.headers["anthropic-user-profile-id"] == "uprof_fake"
+        assert request.headers["anthropic-workspace-id"] == "wrkspc_fake"
+
+    def test_parse_header_params_precedence(self, client: Anthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
+        client = client.with_options(
+            default_headers={"anthropic-user-profile-id": "uprof_client", "anthropic-workspace-id": "wrkspc_client"}
+        )
+
+        client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+        )
+
+        headers = respx_mock.calls.last.request.headers
+        assert headers["anthropic-user-profile-id"] == "uprof_client"
+        assert headers["anthropic-workspace-id"] == "wrkspc_client"
+
+        client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+            user_profile_id="uprof_param",
+            workspace_id="wrkspc_param",
+            extra_headers={"anthropic-workspace-id": "wrkspc_extra"},
+        )
+
+        headers = respx_mock.calls.last.request.headers
+        assert headers["anthropic-user-profile-id"] == "uprof_param"
+        assert headers["anthropic-workspace-id"] == "wrkspc_extra"
+
     @pytest.mark.parametrize("beta", [False, True])
     def test_parse_returns_an_empty_list(self, client: Anthropic, respx_mock: MockRouter, beta: bool) -> None:
         respx_mock.post("/v1/messages").mock(
@@ -324,6 +379,61 @@ class TestAsyncParse:
 
         request_body = json.loads(respx_mock.calls.last.request.content)
         assert request_body["speed"] == "fast"
+
+    async def test_parse_forwards_create_params(self, async_client: AsyncAnthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
+
+        await async_client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+            cache_control={"type": "ephemeral"},
+            container="container_fake",
+            inference_geo="us",
+            user_profile_id="uprof_fake",
+            workspace_id="wrkspc_fake",
+        )
+
+        request = respx_mock.calls.last.request
+        assert json.loads(request.content) == {
+            "model": "claude-sonnet-5-5",
+            "messages": [{"role": "user", "content": "Say hello there!"}],
+            "max_tokens": 1024,
+            "cache_control": {"type": "ephemeral"},
+            "container": "container_fake",
+            "inference_geo": "us",
+        }
+        assert request.headers["anthropic-user-profile-id"] == "uprof_fake"
+        assert request.headers["anthropic-workspace-id"] == "wrkspc_fake"
+
+    async def test_parse_header_params_precedence(self, async_client: AsyncAnthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
+        async_client = async_client.with_options(
+            default_headers={"anthropic-user-profile-id": "uprof_client", "anthropic-workspace-id": "wrkspc_client"}
+        )
+
+        await async_client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+        )
+
+        headers = respx_mock.calls.last.request.headers
+        assert headers["anthropic-user-profile-id"] == "uprof_client"
+        assert headers["anthropic-workspace-id"] == "wrkspc_client"
+
+        await async_client.messages.parse(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            max_tokens=1024,
+            user_profile_id="uprof_param",
+            workspace_id="wrkspc_param",
+            extra_headers={"anthropic-workspace-id": "wrkspc_extra"},
+        )
+
+        headers = respx_mock.calls.last.request.headers
+        assert headers["anthropic-user-profile-id"] == "uprof_param"
+        assert headers["anthropic-workspace-id"] == "wrkspc_extra"
 
     @pytest.mark.parametrize("beta", [False, True])
     async def test_parse_and_stream_create_no_message_class(

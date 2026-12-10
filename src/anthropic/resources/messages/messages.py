@@ -1473,7 +1473,10 @@ class Messages(SyncAPIResource):
         max_tokens: int,
         messages: Iterable[MessageParam],
         model: ModelParam,
+        cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
         diagnostics: Optional[DiagnosticsParam] | Omit = omit,
+        inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
@@ -1484,6 +1487,8 @@ class Messages(SyncAPIResource):
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
+        user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1512,6 +1517,12 @@ class Messages(SyncAPIResource):
 
         extra_headers = merge_headers(
             _helper_header("messages.parse"),
+            strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             extra_headers or {},
         )
 
@@ -1560,7 +1571,10 @@ class Messages(SyncAPIResource):
                 "max_tokens": max_tokens,
                 "messages": messages,
                 "model": model,
+                "cache_control": cache_control,
+                "container": container,
                 "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
                 "metadata": metadata,
                 "output_config": merged_output_config,
                 "service_tier": service_tier,
@@ -3331,7 +3345,10 @@ class AsyncMessages(AsyncAPIResource):
         max_tokens: int,
         messages: Iterable[MessageParam],
         model: ModelParam,
+        cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
         diagnostics: Optional[DiagnosticsParam] | Omit = omit,
+        inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
@@ -3342,6 +3359,8 @@ class AsyncMessages(AsyncAPIResource):
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
+        user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -3370,6 +3389,12 @@ class AsyncMessages(AsyncAPIResource):
 
         extra_headers = merge_headers(
             _helper_header("messages.parse"),
+            strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             extra_headers or {},
         )
 
@@ -3418,7 +3443,10 @@ class AsyncMessages(AsyncAPIResource):
                 "max_tokens": max_tokens,
                 "messages": messages,
                 "model": model,
+                "cache_control": cache_control,
+                "container": container,
                 "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
                 "metadata": metadata,
                 "output_config": merged_output_config,
                 "service_tier": service_tier,
