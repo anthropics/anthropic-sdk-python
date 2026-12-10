@@ -14,7 +14,6 @@ jobs:
     env:
       NODE_OPTIONS: --use-openssl-ca
       GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-      UV_NATIVE_TLS: 'true'
       UV_SYSTEM_CERTS: 'true'
 
     steps:
@@ -75,7 +74,7 @@ jobs:
       # pip checks the digest. A new version needs the digest of its own Linux x86-64 wheel.
       - name: Install uv
         run: |
-          echo 'uv==0.9.13 --hash=sha256:6627d0abbaf58f9ff6e07e3f8522d65421230969aa2d7b10421339f0cb30dec4' > "$RUNNER_TEMP/uv.txt"
+          echo 'uv==0.12.24 --hash=sha256:e47005957dca320272ad68960b591b854b6bf0c3288368efb096d9ccd06b8404' > "$RUNNER_TEMP/uv.txt"
           python3 -I -m pip install --require-hashes --no-deps --only-binary :all: --target "$RUNNER_TEMP/uv" -r "$RUNNER_TEMP/uv.txt"
           echo "$RUNNER_TEMP/uv/bin" >> "$GITHUB_PATH"
 
@@ -102,7 +101,6 @@ jobs:
     env:
       NODE_OPTIONS: --use-openssl-ca
       GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-      UV_NATIVE_TLS: 'true'
       UV_SYSTEM_CERTS: 'true'
 
     steps:
@@ -115,7 +113,7 @@ jobs:
       # pip checks the digest. A new version needs the digest of its own Linux x86-64 wheel.
       - name: Install uv
         run: |
-          echo 'uv==0.9.13 --hash=sha256:6627d0abbaf58f9ff6e07e3f8522d65421230969aa2d7b10421339f0cb30dec4' > "$RUNNER_TEMP/uv.txt"
+          echo 'uv==0.12.24 --hash=sha256:e47005957dca320272ad68960b591b854b6bf0c3288368efb096d9ccd06b8404' > "$RUNNER_TEMP/uv.txt"
           python3 -I -m pip install --require-hashes --no-deps --only-binary :all: --target "$RUNNER_TEMP/uv" -r "$RUNNER_TEMP/uv.txt"
           echo "$RUNNER_TEMP/uv/bin" >> "$GITHUB_PATH"
 
