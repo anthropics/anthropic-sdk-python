@@ -72,7 +72,7 @@ def _transform_file(file: FileTypes) -> HttpxFileTypes:
         return file
 
     if is_tuple_t(file):
-        return (file[0] or file_name(file[1]), read_file_content(file[1]), *file[2:])
+        return copy_file_headers((file[0] or file_name(file[1]), read_file_content(file[1]), *file[2:]))
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")
 
@@ -82,6 +82,14 @@ def file_name(file: FileContent) -> str | None:
     if isinstance(name, (str, bytes)):
         return pathlib.Path(os.fsdecode(name)).name
     return None
+
+
+def copy_file_headers(file: HttpxFileTypes) -> HttpxFileTypes:
+    # httpx writes the file's Content-Type into the headers it is given.
+    if isinstance(file, tuple) and len(file) == 4:
+        name, content, content_type, headers = file
+        return (name, content, content_type, dict(headers))
+    return file
 
 
 def unnamed_file(file: HttpxFileContent) -> HttpxFileTypes:
@@ -129,7 +137,7 @@ async def _async_transform_file(file: FileTypes) -> HttpxFileTypes:
         return file
 
     if is_tuple_t(file):
-        return (file[0] or file_name(file[1]), await async_read_file_content(file[1]), *file[2:])
+        return copy_file_headers((file[0] or file_name(file[1]), await async_read_file_content(file[1]), *file[2:]))
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")
 
