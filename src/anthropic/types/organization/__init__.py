@@ -36,6 +36,7 @@ from .analytics_tool_actions import AnalyticsToolActions as AnalyticsToolActions
 from .invite_delete_response import InviteDeleteResponse as InviteDeleteResponse
 from .rate_limit_list_params import RateLimitListParams as RateLimitListParams
 from .rbac_group_list_params import RBACGroupListParams as RBACGroupListParams
+from .spend_limit_auto_raise import SpendLimitAutoRaise as SpendLimitAutoRaise
 from .spend_limit_user_actor import SpendLimitUserActor as SpendLimitUserActor
 from .spend_limit_user_scope import SpendLimitUserScope as SpendLimitUserScope
 from .workspace_policy_field import WorkspacePolicyField as WorkspacePolicyField
@@ -117,6 +118,7 @@ from .service_account_workspace_member import ServiceAccountWorkspaceMember as S
 from .spend_limit_scoped_api_key_actor import SpendLimitScopedAPIKeyActor as SpendLimitScopedAPIKeyActor
 from .workspace_policy_violation_error import WorkspacePolicyViolationError as WorkspacePolicyViolationError
 from .compliance_settings_state_enabled import ComplianceSettingsStateEnabled as ComplianceSettingsStateEnabled
+from .spend_limit_auto_raise_reverts_to import SpendLimitAutoRaiseRevertsTo as SpendLimitAutoRaiseRevertsTo
 from .analytics_connector_cowork_metrics import AnalyticsConnectorCoworkMetrics as AnalyticsConnectorCoworkMetrics
 from .analytics_connector_office_metrics import AnalyticsConnectorOfficeMetrics as AnalyticsConnectorOfficeMetrics
 from .compliance_settings_state_disabled import ComplianceSettingsStateDisabled as ComplianceSettingsStateDisabled
@@ -191,6 +193,9 @@ from .org_api_key_limit_exceeded_error_details import (
 from .organization_rate_limit_web_search_group import (
     OrganizationRateLimitWebSearchGroup as OrganizationRateLimitWebSearchGroup,
 )
+from .spend_limit_auto_raise_reverts_to_amount import (
+    SpendLimitAutoRaiseRevertsToAmount as SpendLimitAutoRaiseRevertsToAmount,
+)
 from .workspace_policy_violation_error_details import (
     WorkspacePolicyViolationErrorDetails as WorkspacePolicyViolationErrorDetails,
 )
@@ -211,6 +216,9 @@ from .workspace_created_incomplete_error_details import (
 )
 from .analytics_skill_chat_cowork_unified_metrics import (
     AnalyticsSkillChatCoworkUnifiedMetrics as AnalyticsSkillChatCoworkUnifiedMetrics,
+)
+from .spend_limit_auto_raise_reverts_to_inherited import (
+    SpendLimitAutoRaiseRevertsToInherited as SpendLimitAutoRaiseRevertsToInherited,
 )
 from .analytics_plugin_chat_cowork_unified_metrics import (
     AnalyticsPluginChatCoworkUnifiedMetrics as AnalyticsPluginChatCoworkUnifiedMetrics,

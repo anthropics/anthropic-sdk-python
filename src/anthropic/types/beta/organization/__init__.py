@@ -95,6 +95,7 @@ from .beta_connector_system_actor import BetaConnectorSystemActor as BetaConnect
 from .beta_inference_data_privacy import BetaInferenceDataPrivacy as BetaInferenceDataPrivacy
 from .beta_internal_storage_param import BetaInternalStorageParam as BetaInternalStorageParam
 from .beta_skill_name_taken_error import BetaSkillNameTakenError as BetaSkillNameTakenError
+from .beta_spend_limit_auto_raise import BetaSpendLimitAutoRaise as BetaSpendLimitAutoRaise
 from .beta_spend_limit_user_actor import BetaSpendLimitUserActor as BetaSpendLimitUserActor
 from .beta_spend_limit_user_scope import BetaSpendLimitUserScope as BetaSpendLimitUserScope
 from .service_account_list_params import ServiceAccountListParams as ServiceAccountListParams
@@ -314,6 +315,7 @@ from .beta_new_organization_webhook_endpoint import (
 from .beta_plugin_target_organization_member import (
     BetaPluginTargetOrganizationMember as BetaPluginTargetOrganizationMember,
 )
+from .beta_spend_limit_auto_raise_reverts_to import BetaSpendLimitAutoRaiseRevertsTo as BetaSpendLimitAutoRaiseRevertsTo
 from .beta_spend_limit_workspace_scope_param import (
     BetaSpendLimitWorkspaceScopeParam as BetaSpendLimitWorkspaceScopeParam,
 )
@@ -635,6 +637,9 @@ from .beta_connector_request_approved_error_details import (
 from .beta_organization_rate_limit_web_search_group import (
     BetaOrganizationRateLimitWebSearchGroup as BetaOrganizationRateLimitWebSearchGroup,
 )
+from .beta_spend_limit_auto_raise_reverts_to_amount import (
+    BetaSpendLimitAutoRaiseRevertsToAmount as BetaSpendLimitAutoRaiseRevertsToAmount,
+)
 from .beta_storage_already_registered_error_details import (
     BetaStorageAlreadyRegisteredErrorDetails as BetaStorageAlreadyRegisteredErrorDetails,
 )
@@ -733,6 +738,9 @@ from .beta_ip_allowlist_version_mismatch_error_details import (
 )
 from .beta_slack_channel_set_up_settings_refused_error import (
     BetaSlackChannelSetUpSettingsRefusedError as BetaSlackChannelSetUpSettingsRefusedError,
+)
+from .beta_spend_limit_auto_raise_reverts_to_inherited import (
+    BetaSpendLimitAutoRaiseRevertsToInherited as BetaSpendLimitAutoRaiseRevertsToInherited,
 )
 from .beta_telemetry_destination_state_disabled_params import (
     BetaTelemetryDestinationStateDisabledParams as BetaTelemetryDestinationStateDisabledParams,

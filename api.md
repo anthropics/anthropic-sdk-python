@@ -1207,6 +1207,10 @@ Types:
 ```python
 from anthropic.types.organization import (
     SpendLimit,
+    SpendLimitAutoRaise,
+    SpendLimitAutoRaiseRevertsTo,
+    SpendLimitAutoRaiseRevertsToAmount,
+    SpendLimitAutoRaiseRevertsToInherited,
     SpendLimitOrganizationScope,
     SpendLimitOrganizationServiceScope,
     SpendLimitPeriod,
@@ -1235,6 +1239,9 @@ Types:
 from anthropic.types.organization.spend_limits import (
     SpendLimitIncreaseRequest,
     SpendLimitIncreaseRequestActor,
+    SpendLimitIncreaseRequestAutoApprovalResolution,
+    SpendLimitIncreaseRequestDecisionResolution,
+    SpendLimitIncreaseRequestResolution,
     SpendLimitIncreaseRequestResolvedBy,
     SpendLimitIncreaseRequestStatus,
     IncreaseRequestApproveResponse,
@@ -3916,6 +3923,10 @@ Types:
 ```python
 from anthropic.types.beta.organization import (
     BetaSpendLimit,
+    BetaSpendLimitAutoRaise,
+    BetaSpendLimitAutoRaiseRevertsTo,
+    BetaSpendLimitAutoRaiseRevertsToAmount,
+    BetaSpendLimitAutoRaiseRevertsToInherited,
     BetaSpendLimitOrganizationScope,
     BetaSpendLimitOrganizationScopeParam,
     BetaSpendLimitOrganizationServiceScope,
@@ -3957,6 +3968,9 @@ Types:
 from anthropic.types.beta.organization.spend_limits import (
     BetaSpendLimitIncreaseRequest,
     BetaSpendLimitIncreaseRequestActor,
+    BetaSpendLimitIncreaseRequestAutoApprovalResolution,
+    BetaSpendLimitIncreaseRequestDecisionResolution,
+    BetaSpendLimitIncreaseRequestResolution,
     BetaSpendLimitIncreaseRequestResolvedBy,
     BetaSpendLimitIncreaseRequestStatus,
     IncreaseRequestApproveResponse,
