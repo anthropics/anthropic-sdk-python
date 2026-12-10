@@ -521,14 +521,7 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
         elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+            matching_lines = occurrence_lines(content, command.old_str)
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
@@ -820,14 +813,7 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
         elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+            matching_lines = occurrence_lines(content, command.old_str)
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
@@ -925,3 +911,20 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
             await run_sync(shutil.rmtree, str(self.memory_root))
         await _async_secure_mkdir(self.memory_root)
         return "All memory cleared"
+
+
+def occurrence_lines(content: str, old_str: str) -> list[int]:
+    """Return the 1-based line of each match of `old_str` in `content`, overlapping matches included.
+
+    Each newline is counted once, between one match and the next, rather than once per match.
+    """
+    lines: list[int] = []
+    line = 1
+    counted_to = 0
+    pos = content.find(old_str)
+    while pos != -1:
+        line += content.count("\n", counted_to, pos)
+        counted_to = pos
+        lines.append(line)
+        pos = content.find(old_str, pos + 1)
+    return lines
