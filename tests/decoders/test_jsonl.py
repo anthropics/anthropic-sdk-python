@@ -166,6 +166,36 @@ async def request_jsonl(
     )
 
 
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_response_is_closed_when_a_line_is_not_json(
+    sync: bool, client: Anthropic, async_client: AsyncAnthropic
+) -> None:
+    body = Body()
+    body.chunks = [b'1\n{"foo"\n']
+    iterator = await request_jsonl(body, sync=sync, client=client, async_client=async_client)
+
+    assert await iter_next(iterator) == 1
+    with pytest.raises(json.JSONDecodeError):
+        await iter_next(iterator)
+
+    assert body.closes == 1
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_response_is_closed_when_the_connection_drops(
+    sync: bool, client: Anthropic, async_client: AsyncAnthropic
+) -> None:
+    body = FailingBody(httpx2.RemoteProtocolError("dropped"))
+    body.chunks = [b"1\n"]
+    iterator = await request_jsonl(body, sync=sync, client=client, async_client=async_client)
+
+    assert await iter_next(iterator) == 1
+    with pytest.raises(APIConnectionError):
+        await iter_next(iterator)
+
+    assert body.closes == 1
+
+
 async def to_aiter(iter: Iterator[bytes]) -> AsyncIterator[bytes]:
     for chunk in iter:
         yield chunk
