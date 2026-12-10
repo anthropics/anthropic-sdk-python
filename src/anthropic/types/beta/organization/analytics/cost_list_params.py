@@ -60,6 +60,13 @@ class CostListParams(TypedDict, total=False):
     null `api_key_id`.
     """
 
+    claude_project_ids: Optional[SequenceNotStr[str]]
+    """
+    Filter to usage in specific claude.ai Projects, by Project ID (for example
+    `claude_proj_...`), matched exactly. Usage outside a Project never matches. Use
+    `group_by[]=claude_project_id` to break out per-Project values.
+    """
+
     claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]]
     """Filter to Claude Tag (Claude in Slack) usage in specific spend categories.
 

@@ -65,6 +65,7 @@ class Cost(SyncAPIResource):
         actor_types: Optional[List[BetaAnalyticsActorType]] | Omit = omit,
         agent_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         api_key_ids: Optional[SequenceNotStr[str]] | Omit = omit,
+        claude_project_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]] | Omit = omit,
         claude_tag_user_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         context_windows: Optional[List[BetaAnalyticsContextWindow]] | Omit = omit,
@@ -136,6 +137,10 @@ class Cost(SyncAPIResource):
               entry (`api_key_ids[]=`) to also match usage that no API key authenticated. Use
               `group_by[]=api_key_id` to break out per-key values; usage without a key has a
               null `api_key_id`.
+
+          claude_project_ids: Filter to usage in specific claude.ai Projects, by Project ID (for example
+              `claude_proj_...`), matched exactly. Usage outside a Project never matches. Use
+              `group_by[]=claude_project_id` to break out per-Project values.
 
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
               with no category never matches. Use `group_by[]=claude_tag_category` to break
@@ -275,6 +280,7 @@ class Cost(SyncAPIResource):
                     "actor_types": actor_types,
                     "agent_ids": agent_ids,
                     "api_key_ids": api_key_ids,
+                    "claude_project_ids": claude_project_ids,
                     "claude_tag_categories": claude_tag_categories,
                     "claude_tag_user_ids": claude_tag_user_ids,
                     "context_windows": context_windows,
@@ -336,6 +342,7 @@ class AsyncCost(AsyncAPIResource):
         actor_types: Optional[List[BetaAnalyticsActorType]] | Omit = omit,
         agent_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         api_key_ids: Optional[SequenceNotStr[str]] | Omit = omit,
+        claude_project_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]] | Omit = omit,
         claude_tag_user_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         context_windows: Optional[List[BetaAnalyticsContextWindow]] | Omit = omit,
@@ -407,6 +414,10 @@ class AsyncCost(AsyncAPIResource):
               entry (`api_key_ids[]=`) to also match usage that no API key authenticated. Use
               `group_by[]=api_key_id` to break out per-key values; usage without a key has a
               null `api_key_id`.
+
+          claude_project_ids: Filter to usage in specific claude.ai Projects, by Project ID (for example
+              `claude_proj_...`), matched exactly. Usage outside a Project never matches. Use
+              `group_by[]=claude_project_id` to break out per-Project values.
 
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
               with no category never matches. Use `group_by[]=claude_tag_category` to break
@@ -546,6 +557,7 @@ class AsyncCost(AsyncAPIResource):
                     "actor_types": actor_types,
                     "agent_ids": agent_ids,
                     "api_key_ids": api_key_ids,
+                    "claude_project_ids": claude_project_ids,
                     "claude_tag_categories": claude_tag_categories,
                     "claude_tag_user_ids": claude_tag_user_ids,
                     "context_windows": context_windows,
