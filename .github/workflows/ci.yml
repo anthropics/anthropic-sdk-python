@@ -141,6 +141,12 @@ jobs:
             echo "Comparing against $FORK_SHA instead, where this branch left synced/published"
             BASE_SHA=$FORK_SHA
           fi
+          # A breaking-change-baseline-<name> tag acknowledges breaks that are not on synced/published.
+          ACK_SHA=$(git for-each-ref --merged HEAD --no-merged 'origin/synced/published' --sort=-committerdate --count=1 --format='%(objectname)' 'refs/tags/breaking-change-baseline-*' 2>/dev/null || echo "")
+          if [ -n "$ACK_SHA" ]; then
+            echo "Comparing against $ACK_SHA instead, whose breaking changes were acknowledged"
+            BASE_SHA=$ACK_SHA
+          fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
 
       - name: Download the base commit's files
