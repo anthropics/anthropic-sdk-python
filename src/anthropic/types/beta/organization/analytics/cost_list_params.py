@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Union, Optional
+from typing import Dict, List, Union, Optional
 from datetime import datetime
 from typing_extensions import Required, TypedDict
 
@@ -18,7 +18,7 @@ from ..beta_analytics_inference_geo_filter import BetaAnalyticsInferenceGeoFilte
 from ..beta_analytics_usage_cost_sort_order import BetaAnalyticsUsageCostSortOrder
 from ..beta_analytics_usage_cost_product_filter import BetaAnalyticsUsageCostProductFilter
 
-__all__ = ["CostListParams"]
+__all__ = ["CostListParams", "Tags"]
 
 
 class CostListParams(TypedDict, total=False):
@@ -63,8 +63,8 @@ class CostListParams(TypedDict, total=False):
     claude_project_ids: Optional[SequenceNotStr[str]]
     """
     Filter to usage in specific claude.ai Projects, by Project ID (for example
-    `claude_proj_...`), matched exactly. Usage outside a Project never matches. Use
-    `group_by[]=claude_project_id` to break out per-Project values.
+    `claude_proj_...` or `chan_...`), matched exactly. Usage outside a Project never
+    matches. Use `group_by[]=claude_project_id` to break out per-Project values.
     """
 
     claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]]
@@ -100,7 +100,8 @@ class CostListParams(TypedDict, total=False):
 
     Required when `time_bucket_width` is set. Without `time_bucket_width`, defaults
     to the earlier of now and `starting_at` + 31 days. The range may span at most 31
-    days.
+    days. With `claude_project_id` or a Project tag in `group_by[]`, the limit can
+    be lower and `ending_at` can be required: see the `claude_project_id` row field.
     """
 
     environment_ids: Optional[SequenceNotStr[str]]
@@ -118,7 +119,7 @@ class CostListParams(TypedDict, total=False):
     `has_more` and `next_page` to paginate as usual.
     """
 
-    group_by: Optional[List[BetaAnalyticsCostGroupBy]]
+    group_by: Optional[List[Union[BetaAnalyticsCostGroupBy, str]]]
     """
     Dimensions to break cost out by (at most 5, not counting `cost_type` and
     `token_type`): one row per combination of their values with cost in the range
@@ -129,7 +130,14 @@ class CostListParams(TypedDict, total=False):
     session time); `token_type` returns one row per token type, each with
     `cost_type: "tokens"`; combining both returns the per-token-type rows plus the
     web-search, code-execution and session-usage rows. When omitted, a single row
-    aggregates the whole range.
+    aggregates the whole range. Also takes up to 5 claude.ai Project tags, as
+    `tags.claude_project[<key>]`, such as `tags.claude_project[cost_code]`; these
+    don't count toward the 5 dimensions. With `time_bucket_width` "1h" or "1m" it
+    takes only 1 tag. Grouping by a tag has the date-range limits given on the
+    `claude_project_id` row field, and cannot be combined with
+    `group_by[]=rbac_group_id` or the `rbac_group_ids[]` filter. For a parent
+    organization's API key, or where the organization can't use Project tags, a
+    request that groups by one gets a 400.
     """
 
     inference_geos: Optional[List[BetaAnalyticsInferenceGeoFilter]]
@@ -217,6 +225,17 @@ class CostListParams(TypedDict, total=False):
     Use `group_by[]=speed` to break out per-mode values.
     """
 
+    tags: Tags
+    """
+    Filters by the tags of the claude.ai Project the usage ran in, such as
+    `tags[claude_project][cost_code][]=CC4410`. Values for one key combine with OR,
+    and different keys combine with AND. An empty value matches usage with no value
+    for that key. A request may hold at most 20 values across all keys. A filter's
+    keys and values are part of the URL, so they can appear in request logs. For a
+    parent organization's API key, or where the organization can't use Project tags,
+    a request with this filter gets a 400.
+    """
+
     time_bucket_width: Optional[BetaAnalyticsTimeBucketWidth]
     """Time-bucket granularity.
 
@@ -224,8 +243,9 @@ class CostListParams(TypedDict, total=False):
     combination with usage) and each row's `starting_at` and `ending_at` are that
     bucket's bounds; the time bucket counts toward `limit`. `ending_at` is required
     when `time_bucket_width` is set, and with `time_bucket_width="1m"` the range may
-    span at most 24 hours. When omitted, each row aggregates the requested range
-    with `starting_at` and `ending_at` each rounded down to the hour.
+    span at most 24 hours, or 6 hours when `group_by[]` has `claude_project_id` or a
+    Project tag. When omitted, each row aggregates the requested range with
+    `starting_at` and `ending_at` each rounded down to the hour.
     """
 
     user_profile_ids: Optional[SequenceNotStr[str]]
@@ -245,3 +265,11 @@ class CostListParams(TypedDict, total=False):
     This endpoint is in beta: requests must send `analytics-usage-cost-2026-08-24`
     in this header.
     """
+
+
+class Tags(TypedDict, total=False):
+    """
+    Filters by the tags of the claude.ai Project the usage ran in, such as `tags[claude_project][cost_code][]=CC4410`. Values for one key combine with OR, and different keys combine with AND. An empty value matches usage with no value for that key. A request may hold at most 20 values across all keys. A filter's keys and values are part of the URL, so they can appear in request logs. For a parent organization's API key, or where the organization can't use Project tags, a request with this filter gets a 400.
+    """
+
+    claude_project: Dict[str, SequenceNotStr[str]]
