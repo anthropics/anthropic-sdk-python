@@ -115,6 +115,8 @@ class Skills(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          StorageQuotaExceededError:
+
           CMEKContextUnavailableError:
         """
         extra_headers = {**strip_not_given({"anthropic-workspace-id": workspace_id}), **(extra_headers or {})}
@@ -408,6 +410,8 @@ class AsyncSkills(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           OrganizationOnHoldError:
+
+          StorageQuotaExceededError:
 
           CMEKContextUnavailableError:
         """

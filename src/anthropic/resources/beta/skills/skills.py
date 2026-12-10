@@ -119,6 +119,8 @@ class Skills(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          StorageQuotaExceededError:
+
           CMEKContextUnavailableError:
         """
         extra_headers = {
@@ -460,6 +462,8 @@ class AsyncSkills(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           OrganizationOnHoldError:
+
+          StorageQuotaExceededError:
 
           CMEKContextUnavailableError:
         """

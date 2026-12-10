@@ -115,6 +115,8 @@ class Versions(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          StorageQuotaExceededError:
+
           CMEKContextUnavailableError:
         """
         if not skill_id:
@@ -535,6 +537,8 @@ class AsyncVersions(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           OrganizationOnHoldError:
+
+          StorageQuotaExceededError:
 
           CMEKContextUnavailableError:
         """
