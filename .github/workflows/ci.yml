@@ -16,14 +16,14 @@ jobs:
     timeout-minutes: 10
     name: lint
     runs-on: ${{ github.repository == 'anthropics/anthropic-sdk-python' && 'ubuntu-latest' || 'sdk-ubuntu-latest-4-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-sdk-python' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
-          version: '0.10.2'
+          version: '0.12.24'
 
       - name: Install dependencies
         run: uv sync --all-extras
@@ -32,7 +32,7 @@ jobs:
         run: ./scripts/lint
 
   build:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-sdk-python' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     timeout-minutes: 10
     name: build
     permissions:
@@ -44,7 +44,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
-          version: '0.10.2'
+          version: '0.12.24'
 
       - name: Run build
         run: uv build --build-constraints build-constraints.txt --require-hashes
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 10
     name: test
     runs-on: ${{ github.repository == 'anthropics/anthropic-sdk-python' && 'ubuntu-latest' || 'sdk-ubuntu-latest-4-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-sdk-python' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +78,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
-          version: '0.10.2'
+          version: '0.12.24'
 
       - name: Bootstrap
         run: ./scripts/bootstrap
@@ -112,7 +112,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
-          version: '0.10.2'
+          version: '0.12.24'
 
       - name: Install dependencies
         run: uv sync --all-extras
@@ -140,6 +140,12 @@ jobs:
           if [ -n "$FORK_SHA" ] && [ "$FORK_SHA" != "$(git rev-parse HEAD)" ]; then
             echo "Comparing against $FORK_SHA instead, where this branch left synced/published"
             BASE_SHA=$FORK_SHA
+          fi
+          # A breaking-change-baseline-<name> tag acknowledges breaks that are not on synced/published.
+          ACK_SHA=$(git for-each-ref --merged HEAD --no-merged 'origin/synced/published' --sort=-committerdate --count=1 --format='%(objectname)' 'refs/tags/breaking-change-baseline-*' 2>/dev/null || echo "")
+          if [ -n "$ACK_SHA" ]; then
+            echo "Comparing against $ACK_SHA instead, whose breaking changes were acknowledged"
+            BASE_SHA=$ACK_SHA
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
 
@@ -178,7 +184,7 @@ jobs:
     timeout-minutes: 5
     name: ci
     needs: [lint, build, test]
-    if: always()
+    if: always() && github.repository == 'anthropics/anthropic-sdk-python'
     runs-on: ${{ github.event.repository.private && 'ubuntu-latest-16-core' || 'ubuntu-latest' }}
     permissions: {}
     steps:

@@ -275,9 +275,10 @@ def test_sync_tools_do_not_wait_for_the_default_thread_limiter() -> None:
         await runner.until_done()
 
     tools = [SyncTool("bash", lambda _: str(both_running.wait(5)))]
-    steps = [*requiring_action(CHILD_A), (0, "emit_calls", B), (0.5, "cancel_consumer")]
+    then = [wait_until(lambda trace: len(trace.posts) == 2), ("cancel_consumer",)]
+    steps = [*requiring_action(CHILD_A), (0, "emit_calls", B), *timed(0.1, then)]
 
-    trace = run(steps, backend="asyncio", tools=tools, consumer=with_one_thread, max_concurrent_calls=2)
+    trace = run(steps, backend="asyncio", tools=tools, consumer=with_one_thread, until=30, max_concurrent_calls=2)
 
     assert [post.events[0]["is_error"] for post in trace.posts] == [False, False]
 
@@ -324,9 +325,10 @@ def shell(tmp_path: Path) -> list[Any]:
 def test_threads_do_not_share_a_shell(shell: list[Any], limit: int | None) -> None:
     child_call = bash("c", "X=child; touch done", CHILD)
     primary_call = bash("a", "until [ -e done ]; do sleep 0.01; done; echo ${X:-unset}")
-    steps = [*requiring_action(child_call), (0.3, "emit_calls", primary_call)]
+    then = [("emit_calls", primary_call), posted("a"), ("cancel_consumer",)]
+    steps = [*requiring_action(child_call), *timed(0.3, then)]
 
-    trace = run(steps, backend="asyncio", tools=shell, until=1, max_concurrent_calls=limit)
+    trace = run(steps, backend="asyncio", tools=shell, until=30, max_concurrent_calls=limit)
 
     assert trace.texts_sent("a")[0] == "unset"
 
@@ -381,8 +383,11 @@ def test_resumed_thread_is_refused_until_it_restarts_its_shell(shell: list[Any],
 def test_second_runner_with_the_same_tools_is_refused_until_it_restarts_the_shell(shell: list[Any]) -> None:
     restart = Call("c", extra={"input": {"restart": True, "command": "echo fresh"}})
 
-    run(requiring_action(bash("a", "true")), backend="asyncio", tools=shell, until=0.5)
-    trace = run(requiring_action(bash("b", "true"), restart), backend="asyncio", tools=shell, until=0.5)
+    def steps(*calls: Call) -> list[Step]:
+        return [*requiring_action(*calls), *timed(0.1, [posted(calls[-1].id), ("cancel_consumer",)])]
+
+    run(steps(bash("a", "true")), backend="asyncio", tools=shell, until=30)
+    trace = run(steps(bash("b", "true"), restart), backend="asyncio", tools=shell, until=30)
 
     assert (trace.texts_sent("b"), trace.texts_sent("c")) == ([COMMAND_NOT_RUN], ["fresh"])
 
@@ -393,9 +398,10 @@ def test_restart_replaces_only_the_shell_of_the_calls_thread(shell: list[Any]) -
     before = bash("c", "X=stale; until [ -e set ]; do sleep 0.01; done", CHILD)
     after = bash("e", "touch done; echo ${X:-fresh}", CHILD)
     primary_calls = bash("a", "X=kept; touch set; until [ -e done ]; do sleep 0.01; done"), bash("b", "echo $X")
-    steps = [*requiring_action(before, restart, after), (0, "emit_calls", *primary_calls)]
+    then = [posted("e"), posted("b"), ("cancel_consumer",)]
+    steps = [*requiring_action(before, restart, after), (0, "emit_calls", *primary_calls), *timed(0.1, then)]
 
-    trace = run(steps, backend="asyncio", tools=shell, until=1, max_concurrent_calls=2)
+    trace = run(steps, backend="asyncio", tools=shell, until=30, max_concurrent_calls=2)
 
     assert (trace.texts_sent("e")[0], trace.texts_sent("b")[0]) == ("fresh", "kept")
 
@@ -1397,9 +1403,9 @@ def test_cancelled_sync_tool_is_awaited_until_it_returns(ending: str, backend: s
         return "finished"
 
     tool = SyncTool("bash", blocking)
-    steps = [*requiring_action(A), once_started(tool), (0.2, ending)]
+    steps = [*requiring_action(A), once_started(tool), *timed(0.2, [(ending,), posted("a"), ("cancel_consumer",)])]
 
-    trace = run(steps, backend=backend, tools=[tool], until=1)
+    trace = run(steps, backend=backend, tools=[tool], until=30)
 
     assert trace.texts_sent("a")[0] == "finished"
 

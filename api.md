@@ -3204,6 +3204,7 @@ from anthropic.types.beta import (
     BetaApprovalRequiredErrorDetails,
     BetaAuthorizationCheckUnavailableErrorDetails,
     BetaHumanReviewNotAvailableErrorDetails,
+    BetaInvalidTagValueErrorDetails,
     BetaLegalAttestationRequiredErrorDetails,
     BetaOrganization,
     BetaOrganizationNotEligibleErrorDetails,
@@ -3212,6 +3213,7 @@ from anthropic.types.beta import (
     BetaTooManyReportGroupsErrorDetails,
     BetaApprovalRequiredError,
     BetaHumanReviewNotAvailableError,
+    BetaInvalidTagValueError,
     BetaLegalAttestationRequiredError,
     BetaOrganizationNotEligibleError,
     BetaReportPageTooLargeError,
@@ -4260,6 +4262,7 @@ from anthropic.types.beta.organization import (
     BetaTelemetryDestinationDisabledReasonInvalidAddress,
     BetaTelemetryDestinationDisabledReasonRedirect,
     BetaTelemetryDestinationDisabledReasonSustainedFailure,
+    BetaTelemetryDestinationSignalDeliveryHealth,
     BetaTelemetryDestinationState,
     BetaTelemetryDestinationStateDisabled,
     BetaTelemetryDestinationStateDisabledParams,
@@ -4331,6 +4334,65 @@ Methods:
 - <code title="get /v1/organizations/webhooks">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/webhook_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint.py">SyncPage[BetaOrganizationWebhookEndpoint]</a></code>
 - <code title="delete /v1/organizations/webhooks/{webhook_endpoint_id}">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">delete</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_organization_webhook_endpoint.py">BetaDeletedOrganizationWebhookEndpoint</a></code>
 - <code title="post /v1/organizations/webhooks/{webhook_endpoint_id}/regenerate_signing_secret">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">regenerate_signing_secret</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint_signing_secret.py">BetaOrganizationWebhookEndpointSigningSecret</a></code>
+
+### Apps
+
+#### ProjectTagKeys
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps import (
+    BetaProjectTagKey,
+    BetaTagKeyArchivedErrorDetails,
+    BetaTagKeyNotListErrorDetails,
+    BetaTagValueArchivedErrorDetails,
+    BetaTagValueNotOnListErrorDetails,
+    BetaTooManyListedTagValuesErrorDetails,
+    BetaTooManyUnlistedTagValuesErrorDetails,
+    BetaUnknownTagKeyErrorDetails,
+    BetaTagKeyArchivedError,
+    BetaTagKeyNotListError,
+    BetaTagValueArchivedError,
+    BetaTagValueNotOnListError,
+    BetaTooManyListedTagValuesError,
+    BetaTooManyUnlistedTagValuesError,
+    BetaUnknownTagKeyError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/apps/project_tag_keys/{project_tag_key_id}">client.beta.organization.apps.project_tag_keys.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/project_tag_keys.py">retrieve</a>(project_tag_key_id) -> <a href="./src/anthropic/types/beta/organization/apps/beta_project_tag_key.py">BetaProjectTagKey</a></code>
+- <code title="get /v1/organizations/apps/project_tag_keys">client.beta.organization.apps.project_tag_keys.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/project_tag_keys.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/beta_project_tag_key.py">SyncPageCursor[BetaProjectTagKey]</a></code>
+
+##### Values
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps.project_tag_keys import BetaProjectTagValue
+```
+
+Methods:
+
+- <code title="post /v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values">client.beta.organization.apps.project_tag_keys.values.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/values.py">create</a>(project_tag_key_id, \*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_keys/value_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/project_tag_keys/beta_project_tag_value.py">BetaProjectTagValue</a></code>
+- <code title="get /v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values">client.beta.organization.apps.project_tag_keys.values.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/values.py">list</a>(project_tag_key_id, \*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_keys/value_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/project_tag_keys/beta_project_tag_value.py">SyncPageCursor[BetaProjectTagValue]</a></code>
+
+#### Projects
+
+##### Tags
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps.projects import BetaProjectTags
+```
+
+Methods:
+
+- <code title="get /v1/organizations/apps/projects/{claude_project_id}/tags">client.beta.organization.apps.projects.tags.<a href="./src/anthropic/resources/beta/organization/apps/projects/tags.py">retrieve</a>(claude_project_id) -> <a href="./src/anthropic/types/beta/organization/apps/projects/beta_project_tags.py">BetaProjectTags</a></code>
+- <code title="post /v1/organizations/apps/projects/{claude_project_id}/tags">client.beta.organization.apps.projects.tags.<a href="./src/anthropic/resources/beta/organization/apps/projects/tags.py">update</a>(claude_project_id, \*\*<a href="src/anthropic/types/beta/organization/apps/projects/tag_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/projects/beta_project_tags.py">BetaProjectTags</a></code>
 
 ### ClaudeCode
 

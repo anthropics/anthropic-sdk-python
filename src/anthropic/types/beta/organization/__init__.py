@@ -767,6 +767,9 @@ from .beta_storage_profile_still_required_error_details import (
 from .beta_telemetry_destination_disabled_reason_caller import (
     BetaTelemetryDestinationDisabledReasonCaller as BetaTelemetryDestinationDisabledReasonCaller,
 )
+from .beta_telemetry_destination_signal_delivery_health import (
+    BetaTelemetryDestinationSignalDeliveryHealth as BetaTelemetryDestinationSignalDeliveryHealth,
+)
 from .beta_workspace_changed_concurrently_error_details import (
     BetaWorkspaceChangedConcurrentlyErrorDetails as BetaWorkspaceChangedConcurrentlyErrorDetails,
 )

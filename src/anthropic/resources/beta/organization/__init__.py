@@ -1,3 +1,11 @@
+from .apps import (
+    Apps,
+    AsyncApps,
+    AppsWithRawResponse,
+    AsyncAppsWithRawResponse,
+    AppsWithStreamingResponse,
+    AsyncAppsWithStreamingResponse,
+)
 from .users import (
     Users,
     AsyncUsers,
@@ -346,6 +354,12 @@ __all__ = [
     "AsyncWebhooksWithRawResponse",
     "WebhooksWithStreamingResponse",
     "AsyncWebhooksWithStreamingResponse",
+    "Apps",
+    "AsyncApps",
+    "AppsWithRawResponse",
+    "AsyncAppsWithRawResponse",
+    "AppsWithStreamingResponse",
+    "AsyncAppsWithStreamingResponse",
     "ClaudeCode",
     "AsyncClaudeCode",
     "ClaudeCodeWithRawResponse",

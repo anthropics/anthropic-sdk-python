@@ -44,6 +44,7 @@ from ..image_dimensions_too_large_error_details import ImageDimensionsTooLargeEr
 from ..thread_unsupported_request_error_details import ThreadUnsupportedRequestErrorDetails
 from .claude_code_version_too_old_error_details import ClaudeCodeVersionTooOldErrorDetails
 from ..beta.beta_approval_required_error_details import BetaApprovalRequiredErrorDetails
+from ..beta.beta_invalid_tag_value_error_details import BetaInvalidTagValueErrorDetails
 from ..beta_external_key_not_found_error_details import BetaExternalKeyNotFoundErrorDetails
 from ..compaction_content_mismatch_error_details import CompactionContentMismatchErrorDetails
 from ..organization.already_member_error_details import AlreadyMemberErrorDetails
@@ -113,6 +114,7 @@ from ..beta.organization.beta_unsupported_region_error_details import BetaUnsupp
 from ..organization.workspace_created_incomplete_error_details import WorkspaceCreatedIncompleteErrorDetails
 from ..beta.organization.beta_invalid_storage_arn_error_details import BetaInvalidStorageARNErrorDetails
 from ..beta.organization.beta_too_many_connectors_error_details import BetaTooManyConnectorsErrorDetails
+from ..beta.organization.apps.beta_unknown_tag_key_error_details import BetaUnknownTagKeyErrorDetails
 from ..beta.organization.beta_cannot_sign_out_self_error_details import BetaCannotSignOutSelfErrorDetails
 from ..beta.organization.beta_plugin_not_available_error_details import BetaPluginNotAvailableErrorDetails
 from ..beta.organization.beta_provider_not_allowed_error_details import BetaProviderNotAllowedErrorDetails
@@ -121,6 +123,8 @@ from ..beta.organization.beta_registration_pending_error_details import BetaRegi
 from ..beta.organization.beta_repository_read_only_error_details import BetaRepositoryReadOnlyErrorDetails
 from ..organization.external_key_validation_failed_error_details import ExternalKeyValidationFailedErrorDetails
 from ..organization.rbac_group_grants_owner_access_error_details import RBACGroupGrantsOwnerAccessErrorDetails
+from ..beta.organization.apps.beta_tag_key_archived_error_details import BetaTagKeyArchivedErrorDetails
+from ..beta.organization.apps.beta_tag_key_not_list_error_details import BetaTagKeyNotListErrorDetails
 from ..beta.organization.beta_api_key_scope_missing_error_details import BetaAPIKeyScopeMissingErrorDetails
 from ..beta.organization.beta_cannot_sign_out_owner_error_details import BetaCannotSignOutOwnerErrorDetails
 from ..beta.organization.beta_connector_unavailable_error_details import BetaConnectorUnavailableErrorDetails
@@ -130,6 +134,7 @@ from ..organization.workspace_member_limit_exceeded_error_details import Workspa
 from ..beta.organization.beta_storage_not_attachable_error_details import BetaStorageNotAttachableErrorDetails
 from ..organization.external_key_in_workspace_policy_error_details import ExternalKeyInWorkspacePolicyErrorDetails
 from ..organization.workspace_api_key_limit_exceeded_error_details import WorkspaceAPIKeyLimitExceededErrorDetails
+from ..beta.organization.apps.beta_tag_value_archived_error_details import BetaTagValueArchivedErrorDetails
 from ..beta.organization.beta_external_storage_in_use_error_details import BetaExternalStorageInUseErrorDetails
 from ..organization.external_key_validation_timed_out_error_details import ExternalKeyValidationTimedOutErrorDetails
 from ..beta.organization.beta_connector_request_denied_error_details import BetaConnectorRequestDeniedErrorDetails
@@ -138,6 +143,7 @@ from ..beta.organization.beta_repository_not_available_error_details import Beta
 from ..beta.organization.beta_storage_capacity_reached_error_details import BetaStorageCapacityReachedErrorDetails
 from ..beta.organization.beta_repository_limit_exceeded_error_details import BetaRepositoryLimitExceededErrorDetails
 from ..organization.rbac_group_owner_access_unconfirmed_error_details import RBACGroupOwnerAccessUnconfirmedErrorDetails
+from ..beta.organization.apps.beta_tag_value_not_on_list_error_details import BetaTagValueNotOnListErrorDetails
 from ..beta.organization.beta_connector_request_approved_error_details import BetaConnectorRequestApprovedErrorDetails
 from ..beta.organization.beta_storage_already_registered_error_details import BetaStorageAlreadyRegisteredErrorDetails
 from ..beta.organization.beta_ip_allowlist_would_lock_out_error_details import BetaIPAllowlistWouldLockOutErrorDetails
@@ -197,11 +203,17 @@ from ..beta.organization.beta_workspace_changed_concurrently_error_details impor
 from ..beta.user_profiles.beta_eligibility_list_file_retired_error_details import (
     BetaEligibilityListFileRetiredErrorDetails,
 )
+from ..beta.organization.apps.beta_too_many_listed_tag_values_error_details import (
+    BetaTooManyListedTagValuesErrorDetails,
+)
 from ..beta.organization.beta_bundle_attachment_not_supported_error_details import (
     BetaBundleAttachmentNotSupportedErrorDetails,
 )
 from ..beta.organization.beta_cannot_sign_out_membership_admin_error_details import (
     BetaCannotSignOutMembershipAdminErrorDetails,
+)
+from ..beta.organization.apps.beta_too_many_unlisted_tag_values_error_details import (
+    BetaTooManyUnlistedTagValuesErrorDetails,
 )
 from ..beta.organization.beta_cannot_sign_out_privileged_member_error_details import (
     BetaCannotSignOutPrivilegedMemberErrorDetails,
@@ -409,6 +421,14 @@ ErrorDetails: TypeAlias = Annotated[
         BetaBlockNotRemovedErrorDetails,
         BetaConnectorRequestApprovedErrorDetails,
         BetaBlockNotRecordedErrorDetails,
+        BetaTagKeyNotListErrorDetails,
+        BetaInvalidTagValueErrorDetails,
+        BetaTagKeyArchivedErrorDetails,
+        BetaTooManyListedTagValuesErrorDetails,
+        BetaTagValueArchivedErrorDetails,
+        BetaTagValueNotOnListErrorDetails,
+        BetaTooManyUnlistedTagValuesErrorDetails,
+        BetaUnknownTagKeyErrorDetails,
         BetaRequestBodyTimeoutErrorDetails,
         BetaSettingsDocumentLimitExceededErrorDetails,
         BetaSettingsHistoryLimitExceededErrorDetails,
