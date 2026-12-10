@@ -5,6 +5,7 @@ import json
 import asyncio
 import inspect
 import logging
+from types import MappingProxyType
 from typing import Any, Callable
 from functools import reduce
 from contextlib import nullcontext
@@ -67,6 +68,7 @@ from .helpers import (
     ONE_TURN_CREATE_ONLY_FIELDS,
     CHANGES_OF_ANOTHER_FIELD_DURING_THE_TURN,
     Forecast,
+    DictProxy,
     InPlaceEdit,
     user,
     roles,
@@ -2203,12 +2205,19 @@ class TestMessageThread:
         assert (recreated["thread"], roles(recreated["messages"])) == (CREATE, ["user", "assistant", "user"])
         assert (recreated["system"], recreated["tools"]) == (system, [tool])
 
-    def test_an_equal_copy_of_system_and_tools_continues_the_thread(self, respx_mock: MockRouter) -> None:
+    @pytest.mark.parametrize(
+        "make_copy", [dict, MappingProxyType, DictProxy], ids=["dict", "read_only_mapping", "proxy_reporting_dict"]
+    )
+    def test_an_equal_copy_of_system_and_tools_continues_the_thread(
+        self, respx_mock: MockRouter, make_copy: Callable[[Any], Any]
+    ) -> None:
         queue_responses(respx_mock, message_response("msg_a"), message_response("msg_b"))
         thread = make_thread(system=[{"type": "text", "text": "Be brief."}], tools=[NOOP_TOOL])
         thread.send(user("Hello"))
 
-        thread.send(user("Again"), system=({"type": "text", "text": "Be brief."},), tools=({**NOOP_TOOL},))
+        thread.send(
+            user("Again"), system=(make_copy({"type": "text", "text": "Be brief."}),), tools=(make_copy(NOOP_TOOL),)
+        )
 
         assert request_threads(respx_mock) == [CREATE, continue_from("msg_a")]
 
