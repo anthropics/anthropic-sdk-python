@@ -53,6 +53,7 @@ from .contract_spend_limit_reached_error_details import ContractSpendLimitReache
 from .enforced_spend_limit_reached_error_details import EnforcedSpendLimitReachedErrorDetails
 from .parent_organization_required_error_details import ParentOrganizationRequiredErrorDetails
 from ..beta_ip_not_in_allowed_range_error_details import BetaIPNotInAllowedRangeErrorDetails
+from ..beta_mcp_server_name_invalid_error_details import BetaMCPServerNameInvalidErrorDetails
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
 from ..document_text_limit_exceeded_error_details import DocumentTextLimitExceededErrorDetails
@@ -348,6 +349,7 @@ ErrorDetails: TypeAlias = Annotated[
         OrganizationTypeNotSupportedErrorDetails,
         ParentOrganizationRequiredErrorDetails,
         RBACRoleNotFoundErrorDetails,
+        BetaMCPServerNameInvalidErrorDetails,
         BetaEnvironmentCreateDisabledErrorDetails,
         BetaEnvironmentArchivedErrorDetails,
         BetaInvalidConfigTypeChangeErrorDetails,

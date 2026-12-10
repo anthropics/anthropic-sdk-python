@@ -472,6 +472,7 @@ from .web_fetch_tool_result_error_block import WebFetchToolResultErrorBlock as W
 from .web_fetch_url_source_except_param import WebFetchURLSourceExceptParam as WebFetchURLSourceExceptParam
 from .web_search_tool_result_error_code import WebSearchToolResultErrorCode as WebSearchToolResultErrorCode
 from .beta_ip_not_in_allowed_range_error import BetaIPNotInAllowedRangeError as BetaIPNotInAllowedRangeError
+from .beta_mcp_server_name_invalid_error import BetaMCPServerNameInvalidError as BetaMCPServerNameInvalidError
 from .browser_file_upload_tool_use_block import BrowserFileUploadToolUseBlock as BrowserFileUploadToolUseBlock
 from .browser_get_page_text_config_param import BrowserGetPageTextConfigParam as BrowserGetPageTextConfigParam
 from .browser_left_mouse_up_config_param import BrowserLeftMouseUpConfigParam as BrowserLeftMouseUpConfigParam
@@ -734,6 +735,9 @@ from .bash_code_execution_tool_result_error_code import (
 )
 from .beta_ip_not_in_allowed_range_error_details import (
     BetaIPNotInAllowedRangeErrorDetails as BetaIPNotInAllowedRangeErrorDetails,
+)
+from .beta_mcp_server_name_invalid_error_details import (
+    BetaMCPServerNameInvalidErrorDetails as BetaMCPServerNameInvalidErrorDetails,
 )
 from .browser_state_change_download_failed_param import (
     BrowserStateChangeDownloadFailedParam as BrowserStateChangeDownloadFailedParam,

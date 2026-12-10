@@ -69,6 +69,7 @@ from .types.shared.cmek_key_unreachable_error import CMEKKeyUnreachableError
 from .types.shared.organization_on_hold_error import OrganizationOnHoldError
 from .types.thread_fingerprint_mismatch_error import ThreadFingerprintMismatchError
 from .types.beta_ip_not_in_allowed_range_error import BetaIPNotInAllowedRangeError
+from .types.beta_mcp_server_name_invalid_error import BetaMCPServerNameInvalidError
 from .types.compaction_signature_invalid_error import CompactionSignatureInvalidError
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
 from .types.document_text_limit_exceeded_error import DocumentTextLimitExceededError
@@ -326,6 +327,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "ip_allowlist_would_lock_out"): BetaIPAllowlistWouldLockOutError,
     (400, "key_profile_mismatch"): KeyProfileMismatchError,
     (400, "legal_attestation_required"): BetaLegalAttestationRequiredError,
+    (400, "mcp_server_name_invalid"): BetaMCPServerNameInvalidError,
     (400, "media_download_failed"): MediaDownloadFailedError,
     (400, "media_processing_failed"): MediaProcessingFailedError,
     (400, "org_api_key_limit_exceeded"): OrgAPIKeyLimitExceededError,
