@@ -368,7 +368,7 @@ class EnvironmentWorker:
         finally:
             # An error after the lease was lost is a result of losing it, not a failed item.
             if item_run.lease.lost:
-                work_span.end(finished=False)
+                work_span.end()
 
     async def handle_item(
         self,
