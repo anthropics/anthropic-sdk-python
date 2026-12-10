@@ -79,15 +79,29 @@ def resolve_api_key(
     return None
 
 
-def resolve_region(aws_region: str | None) -> str | None:
-    """Resolve the AWS region from constructor arg or env var.
+def resolve_region(aws_region: str | None, *, aws_profile: str | None = None) -> str | None:
+    """Resolve the AWS region from constructor arg, env var, or boto3 profile.
 
     Does not silently default — returns None if no region is available.
     """
     if aws_region is not None:
         return aws_region
 
-    return os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    env_region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    if env_region is not None:
+        return env_region
+
+    # Fall back to boto3 session region, matching AnthropicBedrock._infer_region()
+    try:
+        import boto3
+
+        session = boto3.Session(profile_name=aws_profile)
+        if session.region_name:
+            return session.region_name
+    except ImportError:
+        pass
+
+    return None
 
 
 def resolve_workspace_id(
