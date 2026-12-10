@@ -208,6 +208,109 @@ def test_default_client_proxy_arguments_beat_environment(
     assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, True) in (transport._pool._socket_options or ())
 
 
+@pytest.mark.parametrize("async_mode", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("custom_base_url", "relative_url", "params", "expected_url"),
+    [
+        (
+            "https://proxy.example/prefix?tenant=acme",
+            "/v1/messages",
+            None,
+            "https://proxy.example/prefix/v1/messages?tenant=acme",
+        ),
+        (
+            "https://proxy.example/prefix/?tenant=acme",
+            "/v1/messages",
+            None,
+            "https://proxy.example/prefix/v1/messages?tenant=acme",
+        ),
+        (
+            "https://proxy.example/prefix?target=route/",
+            "/v1/messages",
+            None,
+            "https://proxy.example/prefix/v1/messages?target=route/",
+        ),
+        (
+            "https://proxy.example/prefix%2Fid?tenant=a%2Fb",
+            "/v1/messages",
+            None,
+            "https://proxy.example/prefix%2Fid/v1/messages?tenant=a%2Fb",
+        ),
+        (
+            "https://proxy.example/prefix?tenant=acme",
+            "/v1/messages?after=m1",
+            None,
+            "https://proxy.example/prefix/v1/messages?tenant=acme&after=m1",
+        ),
+        (
+            "https://proxy.example/prefix?tag=a&tag=b",
+            "/v1/messages?tag=c",
+            None,
+            "https://proxy.example/prefix/v1/messages?tag=a&tag=b&tag=c",
+        ),
+        (
+            "https://proxy.example/prefix?tenant=acme",
+            "/v1/messages?after=m1",
+            {"limit": "5"},
+            "https://proxy.example/prefix/v1/messages?tenant=acme&after=m1&limit=5",
+        ),
+        (
+            "https://proxy.example/prefix?tenant=acme",
+            "/v1/messages",
+            {"tenant": "call"},
+            "https://proxy.example/prefix/v1/messages?tenant=call",
+        ),
+        (
+            "https://proxy.example/prefix",
+            "/v1/messages?after=m1",
+            None,
+            "https://proxy.example/prefix/v1/messages?after=m1",
+        ),
+        (
+            "https://proxy.example/prefix?tenant=acme",
+            "https://other.example/v1/messages?own=value",
+            None,
+            "https://other.example/v1/messages?own=value",
+        ),
+    ],
+)
+async def test_base_url_query_paths(
+    async_mode: bool,
+    custom_base_url: str,
+    relative_url: str,
+    params: dict[str, str] | None,
+    expected_url: str,
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={"ok": True})
+
+    transport = httpx2.MockTransport(handler)
+    if async_mode:
+        async with AsyncAnthropic(
+            api_key=api_key,
+            base_url=custom_base_url,
+            http_client=httpx2.AsyncClient(transport=transport),
+        ) as async_sdk:
+            await async_sdk.get(
+                relative_url, cast_to=httpx2.Response, options={"params": params} if params is not None else {}
+            )
+    else:
+        with Anthropic(
+            api_key=api_key,
+            base_url=custom_base_url,
+            http_client=httpx2.Client(transport=transport),
+        ) as sync_sdk:
+            sync_sdk.get(
+                relative_url, cast_to=httpx2.Response, options={"params": params} if params is not None else {}
+            )
+
+    assert len(requests) == 1
+    assert str(requests[0].url) == expected_url
+
+
 class TestAnthropic:
     @pytest.mark.respx(base_url=base_url)
     def test_user_profile_id_header(self, respx_mock: MockRouter, client: Anthropic) -> None:

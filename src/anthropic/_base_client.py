@@ -524,9 +524,10 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         finish_api_call_span(self, span, result)
 
     def _enforce_trailing_slash(self, url: URL) -> URL:
-        if url.raw_path.endswith(b"/"):
+        path, separator, query = url.raw_path.partition(b"?")
+        if path.endswith(b"/"):
             return url
-        return url.copy_with(raw_path=url.raw_path + b"/")
+        return url.copy_with(raw_path=path + b"/" + separator + query)
 
     def _make_status_error_from_response(
         self,
@@ -655,10 +656,15 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         Merge a URL argument together with any 'base_url' on the client,
         to create the URL used for the outgoing request.
         """
-        # Copied from httpx's `_merge_url` method.
+        # Based on httpx's `_merge_url` method, with path and query components kept separate.
         merge_url = URL(url)
         if merge_url.is_relative_url:
-            merge_raw_path = self.base_url.raw_path + merge_url.raw_path.lstrip(b"/")
+            base_path, _, base_query = self.base_url.raw_path.partition(b"?")
+            relative_path, _, relative_query = merge_url.raw_path.partition(b"?")
+            merge_raw_path = base_path + relative_path.lstrip(b"/")
+            query = b"&".join(part for part in (base_query, relative_query) if part)
+            if query:
+                merge_raw_path += b"?" + query
             return self.base_url.copy_with(raw_path=merge_raw_path)
 
         return merge_url
