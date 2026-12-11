@@ -20,6 +20,7 @@ from botocore.credentials import Credentials, RefreshableCredentials
 from anthropic import (
     AnthropicAWS,
     AnthropicBedrock,
+    CredentialsError,
     AsyncAnthropicAWS,
     APIConnectionError,
     AsyncAnthropicBedrock,
@@ -619,7 +620,7 @@ class TestGetAuthHeaders:
 
         monkeypatch.setattr("anthropic.lib.aws._auth._get_session", fake_get_session)
 
-        with pytest.raises(RuntimeError, match="Could not resolve AWS credentials"):
+        with pytest.raises(CredentialsError, match="Could not resolve AWS credentials"):
             get_auth_headers(
                 method="POST",
                 url="https://gateway.us-east-1.api.aws/v1/messages",
