@@ -148,6 +148,7 @@ from .beta_ip_allowlist_admin_access import BetaIPAllowlistAdminAccess as BetaIP
 from .beta_no_billing_workspace_role import BetaNoBillingWorkspaceRole as BetaNoBillingWorkspaceRole
 from .beta_plugin_owner_organization import BetaPluginOwnerOrganization as BetaPluginOwnerOrganization
 from .beta_rbac_role_source_built_in import BetaRBACRoleSourceBuiltIn as BetaRBACRoleSourceBuiltIn
+from .beta_repository_writable_error import BetaRepositoryWritableError as BetaRepositoryWritableError
 from .beta_scan_failed_error_details import BetaScanFailedErrorDetails as BetaScanFailedErrorDetails
 from .beta_too_many_connectors_error import BetaTooManyConnectorsError as BetaTooManyConnectorsError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
@@ -314,6 +315,9 @@ from .beta_new_organization_webhook_endpoint import (
 )
 from .beta_plugin_target_organization_member import (
     BetaPluginTargetOrganizationMember as BetaPluginTargetOrganizationMember,
+)
+from .beta_repository_writable_error_details import (
+    BetaRepositoryWritableErrorDetails as BetaRepositoryWritableErrorDetails,
 )
 from .beta_spend_limit_auto_raise_reverts_to import BetaSpendLimitAutoRaiseRevertsTo as BetaSpendLimitAutoRaiseRevertsTo
 from .beta_spend_limit_workspace_scope_param import (

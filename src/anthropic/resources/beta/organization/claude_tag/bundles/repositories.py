@@ -57,10 +57,9 @@ class Repositories(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaClaudeTagBundleRepositories:
         """
-        Get the GitHub repositories a Bundle grants Claude read and write access to, by
-        their current names. Read-only access, access to a personal account's
-        repositories, and access that Claude's GitHub App cannot use now are not
-        returned.
+        Get the GitHub repositories a Bundle grants Claude write access or read-only
+        access to, by their current names. Access to a personal account's repositories
+        and access that Claude's GitHub App cannot use now are not returned.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
@@ -117,6 +116,7 @@ class Repositories(SyncAPIResource):
         self,
         bundle_id: str,
         *,
+        read_only_repositories: Optional[SequenceNotStr[str]] | Omit = omit,
         repositories: Optional[SequenceNotStr[str]] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -127,16 +127,21 @@ class Repositories(SyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaClaudeTagBundleRepositories:
         """
-        Replace the GitHub repositories a Bundle grants Claude read and write access to.
-        `repositories` left out changes nothing, and null or an empty list clears them.
-        An entry the Bundle does not hold must be available to the organization. Access
-        that a read does not return is left as it is, except that adding `owner/*`
-        removes access to a repository that Claude's GitHub App no longer reaches in
-        that GitHub organization. The later of two updates wins. Some Bundles are
-        managed in claude.ai, and an update of one returns 400.
+        Replace the GitHub repositories a Bundle grants Claude write access or read-only
+        access to. A list left out is unchanged, and null or an empty list clears it. To
+        move a repository from one list to the other, send both lists. An entry the list
+        does not hold must be available to the organization. Access that a read does not
+        return is left as it is, except that adding `owner/*` removes access to a
+        repository that Claude's GitHub App no longer reaches in that GitHub
+        organization. The later of two updates wins. Some Bundles are managed in
+        claude.ai, and an update of one returns 400.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
+
+          read_only_repositories: The whole list of repositories with read-only access. Each entry the update adds
+              has the form `owner/repo`. Order and letter case are ignored. At most 1,000
+              distinct entries when the update adds one. Null or an empty list clears it.
 
           repositories: The whole list, in the forms a read returns. Order and letter case are ignored.
               At most 1,000 distinct entries when the update adds one. Null or an empty list
@@ -170,6 +175,8 @@ class Repositories(SyncAPIResource):
 
           BetaRepositoryRenamedError:
 
+          BetaRepositoryWritableError:
+
           BetaAPIKeyScopeMissingError:
 
           BetaClaudeTagWritesNotEnabledError:
@@ -197,7 +204,10 @@ class Repositories(SyncAPIResource):
         extra_headers = {"anthropic-beta": "experimental-claude-tag-2026-10-21", **(extra_headers or {})}
         return self._post(
             path_template("/v1/organizations/claude_tag/bundles/{bundle_id}/repositories", bundle_id=bundle_id),
-            body={"repositories": repositories},
+            body={
+                "read_only_repositories": read_only_repositories,
+                "repositories": repositories,
+            },
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
@@ -245,10 +255,9 @@ class AsyncRepositories(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaClaudeTagBundleRepositories:
         """
-        Get the GitHub repositories a Bundle grants Claude read and write access to, by
-        their current names. Read-only access, access to a personal account's
-        repositories, and access that Claude's GitHub App cannot use now are not
-        returned.
+        Get the GitHub repositories a Bundle grants Claude write access or read-only
+        access to, by their current names. Access to a personal account's repositories
+        and access that Claude's GitHub App cannot use now are not returned.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
@@ -305,6 +314,7 @@ class AsyncRepositories(AsyncAPIResource):
         self,
         bundle_id: str,
         *,
+        read_only_repositories: Optional[SequenceNotStr[str]] | Omit = omit,
         repositories: Optional[SequenceNotStr[str]] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -315,16 +325,21 @@ class AsyncRepositories(AsyncAPIResource):
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaClaudeTagBundleRepositories:
         """
-        Replace the GitHub repositories a Bundle grants Claude read and write access to.
-        `repositories` left out changes nothing, and null or an empty list clears them.
-        An entry the Bundle does not hold must be available to the organization. Access
-        that a read does not return is left as it is, except that adding `owner/*`
-        removes access to a repository that Claude's GitHub App no longer reaches in
-        that GitHub organization. The later of two updates wins. Some Bundles are
-        managed in claude.ai, and an update of one returns 400.
+        Replace the GitHub repositories a Bundle grants Claude write access or read-only
+        access to. A list left out is unchanged, and null or an empty list clears it. To
+        move a repository from one list to the other, send both lists. An entry the list
+        does not hold must be available to the organization. Access that a read does not
+        return is left as it is, except that adding `owner/*` removes access to a
+        repository that Claude's GitHub App no longer reaches in that GitHub
+        organization. The later of two updates wins. Some Bundles are managed in
+        claude.ai, and an update of one returns 400.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
+
+          read_only_repositories: The whole list of repositories with read-only access. Each entry the update adds
+              has the form `owner/repo`. Order and letter case are ignored. At most 1,000
+              distinct entries when the update adds one. Null or an empty list clears it.
 
           repositories: The whole list, in the forms a read returns. Order and letter case are ignored.
               At most 1,000 distinct entries when the update adds one. Null or an empty list
@@ -358,6 +373,8 @@ class AsyncRepositories(AsyncAPIResource):
 
           BetaRepositoryRenamedError:
 
+          BetaRepositoryWritableError:
+
           BetaAPIKeyScopeMissingError:
 
           BetaClaudeTagWritesNotEnabledError:
@@ -385,7 +402,10 @@ class AsyncRepositories(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "experimental-claude-tag-2026-10-21", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/organizations/claude_tag/bundles/{bundle_id}/repositories", bundle_id=bundle_id),
-            body={"repositories": repositories},
+            body={
+                "read_only_repositories": read_only_repositories,
+                "repositories": repositories,
+            },
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,

@@ -79,6 +79,7 @@ class TestRepositories:
     def test_method_update_with_all_params(self, client: Anthropic) -> None:
         repository = client.beta.organization.claude_tag.bundles.repositories.update(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
+            read_only_repositories=["acme/docs"],
             repositories=["acme/api", "acme-labs/*"],
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
@@ -186,6 +187,7 @@ class TestAsyncRepositories:
     async def test_method_update_with_all_params(self, async_client: AsyncAnthropic) -> None:
         repository = await async_client.beta.organization.claude_tag.bundles.repositories.update(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
+            read_only_repositories=["acme/docs"],
             repositories=["acme/api", "acme-labs/*"],
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},

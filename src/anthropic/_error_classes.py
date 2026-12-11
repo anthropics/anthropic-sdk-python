@@ -136,6 +136,7 @@ from .types.organization.workspace_created_incomplete_error import WorkspaceCrea
 from .types.shared.claude_code_key_creator_not_member_error import ClaudeCodeKeyCreatorNotMemberError
 from .types.shared.request_json_values_limit_exceeded_error import RequestJSONValuesLimitExceededError
 from .types.beta.organization.beta_invalid_storage_arn_error import BetaInvalidStorageARNError
+from .types.beta.organization.beta_repository_writable_error import BetaRepositoryWritableError
 from .types.beta.organization.beta_too_many_connectors_error import BetaTooManyConnectorsError
 from .types.beta.organization.apps.beta_unknown_tag_key_error import BetaUnknownTagKeyError
 from .types.beta.organization.beta_cannot_sign_out_self_error import BetaCannotSignOutSelfError
@@ -350,6 +351,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "repository_not_available"): BetaRepositoryNotAvailableError,
     (400, "repository_read_only"): BetaRepositoryReadOnlyError,
     (400, "repository_renamed"): BetaRepositoryRenamedError,
+    (400, "repository_writable"): BetaRepositoryWritableError,
     (400, "request_body_encoding_invalid"): RequestBodyEncodingInvalidError,
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,

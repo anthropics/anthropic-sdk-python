@@ -114,6 +114,7 @@ from ..beta.organization.beta_repository_renamed_error_details import BetaReposi
 from ..beta.organization.beta_unsupported_region_error_details import BetaUnsupportedRegionErrorDetails
 from ..organization.workspace_created_incomplete_error_details import WorkspaceCreatedIncompleteErrorDetails
 from ..beta.organization.beta_invalid_storage_arn_error_details import BetaInvalidStorageARNErrorDetails
+from ..beta.organization.beta_repository_writable_error_details import BetaRepositoryWritableErrorDetails
 from ..beta.organization.beta_too_many_connectors_error_details import BetaTooManyConnectorsErrorDetails
 from ..beta.organization.apps.beta_unknown_tag_key_error_details import BetaUnknownTagKeyErrorDetails
 from ..beta.organization.beta_cannot_sign_out_self_error_details import BetaCannotSignOutSelfErrorDetails
@@ -457,6 +458,7 @@ ErrorDetails: TypeAlias = Annotated[
         BetaRepositoryNotAvailableErrorDetails,
         BetaRepositoryReadOnlyErrorDetails,
         BetaRepositoryRenamedErrorDetails,
+        BetaRepositoryWritableErrorDetails,
     ],
     UnionDiscriminator("error_code"),
 ]
