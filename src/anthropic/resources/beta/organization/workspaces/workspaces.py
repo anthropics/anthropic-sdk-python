@@ -40,10 +40,6 @@ from .service_accounts import (
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
 )
-from .....types.beta.organization import (
-    BetaInferenceDataPrivacyCreateParam,
-    BetaInferenceDataPrivacyUpdateParam,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_workspace import BetaWorkspace
 from .....types.beta.organization.beta_data_residency_create_config_param import BetaDataResidencyCreateConfigParam

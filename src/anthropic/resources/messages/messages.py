@@ -9,10 +9,6 @@ import httpx2
 import pydantic
 
 from ..._data import DEPRECATED_MODELS, MODELS_TO_WARN_WITH_THINKING_ENABLED
-from ...types import (
-    DiagnosticsParam,
-    ThinkingConfigParam,
-)
 from .batches import (
     Batches,
     AsyncBatches,

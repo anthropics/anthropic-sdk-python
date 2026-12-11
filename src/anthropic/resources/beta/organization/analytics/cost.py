@@ -18,9 +18,8 @@ from ....._response import (
 )
 from .....pagination import SyncReportPageCursor, AsyncReportPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaAnalyticsTimeBucketWidth, BetaAnalyticsUsageCostSortOrder
 from .....types.anthropic_beta_param import AnthropicBetaParam
-from .....types.beta.organization.analytics import BetaAnalyticsCostOrderBy, cost_list_params
+from .....types.beta.organization.analytics import cost_list_params
 from .....types.beta.organization.beta_analytics_speed import BetaAnalyticsSpeed
 from .....types.beta.organization.beta_analytics_actor_type import BetaAnalyticsActorType
 from .....types.beta.organization.beta_analytics_service_tier import BetaAnalyticsServiceTier

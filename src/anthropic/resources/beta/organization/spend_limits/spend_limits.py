@@ -34,7 +34,7 @@ from .increase_requests import (
     IncreaseRequestsWithStreamingResponse,
     AsyncIncreaseRequestsWithStreamingResponse,
 )
-from .....types.beta.organization import BetaSpendLimitPeriod, spend_limit_set_params
+from .....types.beta.organization import spend_limit_set_params
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_spend_limit import BetaSpendLimit
 from .....types.beta.organization.beta_spend_limit_period import BetaSpendLimitPeriod

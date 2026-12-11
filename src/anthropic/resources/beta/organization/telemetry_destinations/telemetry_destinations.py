@@ -25,11 +25,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import (
-    BetaTelemetryDestinationStateParams,
-    BetaTelemetryDestinationTracesParams,
-    BetaTelemetryDestinationWorkspacesParams,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_telemetry_destination import BetaTelemetryDestination
 from .....types.beta.organization.beta_deleted_telemetry_destination import BetaDeletedTelemetryDestination

@@ -26,7 +26,6 @@ from ....._response import (
     async_to_streamed_response_wrapper,
 )
 from .....pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from .....types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
 from .threads.threads import (
     BedrockThreads,
     AsyncBedrockThreads,
@@ -36,9 +35,7 @@ from .threads.threads import (
     AsyncBedrockThreadsWithStreamingResponse,
 )
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.bedrock import (
-    bedrock_session_create_params,
-)
+from .....types.beta.bedrock import bedrock_session_create_params
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession
 from .....types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam

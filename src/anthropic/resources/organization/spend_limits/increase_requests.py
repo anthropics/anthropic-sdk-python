@@ -16,7 +16,6 @@ from ...._response import (
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import SpendLimitPeriod
 from ....types.organization.spend_limit_period import SpendLimitPeriod
 from ....types.organization.spend_limits.spend_limit_increase_request import SpendLimitIncreaseRequest
 from ....types.organization.spend_limits.increase_request_approve_response import IncreaseRequestApproveResponse
