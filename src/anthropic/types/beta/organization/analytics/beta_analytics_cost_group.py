@@ -196,8 +196,11 @@ class BetaAnalyticsCostGroup(BaseModel):
     """
     The row's value for each tag in `group_by[]`, under its namespace, as in
     `{"claude_project": {"cost_code": "CC4410"}}`. A value is null for usage with no
-    value for that key. Project tag keys match ignoring case, so a row's key can
-    differ in case from the key you sent. Null unless a tag is in `group_by[]`.
+    value for that key. Keys match ignoring case, so a row's key can differ in case
+    from the key you sent. Under `claude_apps`, a value that isn't one of the key's
+    values shows as `anthropic:unknown:<id>`, where `<id>` is the value's ID, or as
+    `anthropic:unknown` if it has no ID. You can filter on these labels. Null unless
+    a tag is in `group_by[]`.
     """
 
     token_type: Optional[BetaAnalyticsTokenType] = None

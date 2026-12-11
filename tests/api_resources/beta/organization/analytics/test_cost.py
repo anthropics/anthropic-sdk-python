@@ -55,7 +55,10 @@ class TestCost:
             session_ids=["sesn_0187kPDyNCwibNNvfaPEApCJ"],
             slack_channel_ids=["C0123ABCDEF"],
             speeds=["fast"],
-            tags={"claude_project": {"foo": ["string"]}},
+            tags={
+                "claude_apps": {"foo": ["string"]},
+                "claude_project": {"foo": ["string"]},
+            },
             time_bucket_width="1d",
             user_profile_ids=["uprof_01M33NeYUQK2WV9PpYcsPHLi"],
             workspace_ids=["wrkspc_01AbCdEfGhJkLmNpQrStUvWx"],
@@ -134,7 +137,10 @@ class TestAsyncCost:
             session_ids=["sesn_0187kPDyNCwibNNvfaPEApCJ"],
             slack_channel_ids=["C0123ABCDEF"],
             speeds=["fast"],
-            tags={"claude_project": {"foo": ["string"]}},
+            tags={
+                "claude_apps": {"foo": ["string"]},
+                "claude_project": {"foo": ["string"]},
+            },
             time_bucket_width="1d",
             user_profile_ids=["uprof_01M33NeYUQK2WV9PpYcsPHLi"],
             workspace_ids=["wrkspc_01AbCdEfGhJkLmNpQrStUvWx"],
