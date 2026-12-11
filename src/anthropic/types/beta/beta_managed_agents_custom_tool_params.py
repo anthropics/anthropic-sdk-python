@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Union, Optional
+from typing import Dict, Union, Optional
 from typing_extensions import Literal, Required, TypeAlias, TypedDict
 
 from .beta_managed_agents_auto_policy_param import BetaManagedAgentsAutoPolicyParam
@@ -8,7 +8,10 @@ from .beta_managed_agents_always_ask_policy_param import BetaManagedAgentsAlways
 from .beta_managed_agents_always_allow_policy_param import BetaManagedAgentsAlwaysAllowPolicyParam
 from .beta_managed_agents_custom_tool_input_schema_param import BetaManagedAgentsCustomToolInputSchemaParam
 
-__all__ = ["BetaManagedAgentsCustomToolParams", "PermissionPolicy"]
+__all__ = ["BetaManagedAgentsCustomToolParams", "InputSchema", "PermissionPolicy"]
+
+InputSchema: TypeAlias = Union[BetaManagedAgentsCustomToolInputSchemaParam, Dict[str, object]]
+"""JSON Schema defining the expected input parameters for the tool."""
 
 PermissionPolicy: TypeAlias = Union[
     BetaManagedAgentsAlwaysAllowPolicyParam, BetaManagedAgentsAlwaysAskPolicyParam, BetaManagedAgentsAutoPolicyParam
@@ -31,7 +34,7 @@ class BetaManagedAgentsCustomToolParams(TypedDict, total=False):
     use the tool.
     """
 
-    input_schema: Required[BetaManagedAgentsCustomToolInputSchemaParam]
+    input_schema: Required[InputSchema]
     """JSON Schema defining the expected input parameters for the tool."""
 
     name: Required[str]
