@@ -25,10 +25,12 @@ from anthropic import (
     InternalServerError,
     AsyncAnthropicBedrock,
     PreconditionFailedError,
+    omit,
     beta_tool,
     beta_async_tool,
 )
 from anthropic.types import ToolNameConflictError
+from anthropic._types import Headers
 from anthropic._compat import PYDANTIC_V1
 from anthropic._models import FinalRequestOptions
 from anthropic._constants import ANTHROPIC_API_VERSION
@@ -990,6 +992,127 @@ def test_betas_param_and_extra_headers_case_variant(respx_mock: MockRouter) -> N
     assert len(calls) == 1
     assert calls[0].request.headers.get_list("anthropic-beta") == ["from-extra-headers"]
     assert json.loads(calls[0].request.content)["anthropic_beta"] == ["from-extra-headers"]
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("source", ["constructor", "with_options", "environment", "unset"])
+async def test_client_beta_headers_are_lifted(
+    source: str, beta: bool, sync: bool, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+    headers = {"Anthropic-Beta": "first-beta,second-beta"}
+    if source == "environment":
+        monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Anthropic-Beta: first-beta,second-beta")
+
+    if sync:
+        client = AnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers=headers if source == "constructor" else None
+        )
+        if source == "with_options":
+            client = client.with_options(default_headers=headers)
+        with client:
+            messages = client.beta.messages if beta else client.messages
+            messages.create(max_tokens=16, messages=[{"role": "user", "content": "Hello"}], model="test-model")
+    else:
+        async_client = AsyncAnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers=headers if source == "constructor" else None
+        )
+        if source == "with_options":
+            async_client = async_client.with_options(default_headers=headers)
+        async with async_client:
+            async_messages = async_client.beta.messages if beta else async_client.messages
+            await async_messages.create(
+                max_tokens=16, messages=[{"role": "user", "content": "Hello"}], model="test-model"
+            )
+
+    [call] = cast("list[MockRequestCall]", route.calls)
+    expected = None if source == "unset" else ["first-beta", "second-beta"]
+    assert json.loads(call.request.content).get("anthropic_beta") == expected
+    assert call.request.headers.get("anthropic-beta") == (None if source == "unset" else "first-beta,second-beta")
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize(
+    "headers,body,expected,expected_header",
+    [
+        pytest.param({"ANTHROPIC-BETA": "request-beta"}, {}, ["request-beta"], "request-beta", id="request-header"),
+        pytest.param({"Anthropic-Beta": ""}, {}, None, "", id="empty-header"),
+        pytest.param({"Anthropic-Beta": omit}, {}, None, None, id="omit-header"),
+        pytest.param({}, {"anthropic_beta": ["body-beta"]}, ["body-beta"], "client-beta", id="explicit-body"),
+    ],
+)
+async def test_client_beta_header_precedence(
+    headers: Headers,
+    body: dict[str, object],
+    expected: list[str] | None,
+    expected_header: str | None,
+    beta: bool,
+    sync: bool,
+    respx_mock: MockRouter,
+) -> None:
+    route = respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+    if sync:
+        with AnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers={"anthropic-beta": "client-beta"}
+        ) as client:
+            messages = client.beta.messages if beta else client.messages
+            messages.create(
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="test-model",
+                extra_headers=headers,
+                extra_body=body,
+            )
+    else:
+        async with AsyncAnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers={"anthropic-beta": "client-beta"}
+        ) as async_client:
+            async_messages = async_client.beta.messages if beta else async_client.messages
+            await async_messages.create(
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="test-model",
+                extra_headers=headers,
+                extra_body=body,
+            )
+
+    [call] = cast("list[MockRequestCall]", route.calls)
+    assert json.loads(call.request.content).get("anthropic_beta") == expected
+    assert call.request.headers.get("anthropic-beta") == expected_header
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_betas_parameter_overrides_client_beta_header(sync: bool, respx_mock: MockRouter) -> None:
+    route = respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+    if sync:
+        with AnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers={"anthropic-beta": "client-beta"}
+        ) as client:
+            client.beta.messages.create(
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="test-model",
+                betas=["request-beta"],
+            )
+    else:
+        async with AsyncAnthropicBedrock(
+            aws_region="us-east-1", api_key="test-api-key", default_headers={"anthropic-beta": "client-beta"}
+        ) as async_client:
+            await async_client.beta.messages.create(
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="test-model",
+                betas=["request-beta"],
+            )
+
+    [call] = cast("list[MockRequestCall]", route.calls)
+    assert json.loads(call.request.content)["anthropic_beta"] == ["request-beta"]
+    assert call.request.headers.get_list("anthropic-beta") == ["request-beta"]
 
 
 def test_user_profiles_not_available() -> None:
