@@ -176,53 +176,55 @@ def conversation_loop():
                 tools=[memory],
                 context_management=DEFAULT_CONTEXT_MANAGEMENT,
             )
-        except Exception:
-            spinner.stop()
-            raise
 
-        for message in runner:
-            spinner.stop()
+            for message in runner:
+                spinner.stop()
 
-            last_response_id = message.id
+                last_response_id = message.id
 
-            if hasattr(message, "usage") and message.usage:
-                last_usage = message.usage.model_dump() if hasattr(message.usage, "model_dump") else dict(message.usage)
-
-            if message.context_management:
-                for edit in message.context_management.applied_edits:
-                    print(f"\n🧹 [Context Management: {edit.type} applied]")
-
-            assistant_content: list[BetaContentBlockParam] = []
-            for content in message.content:
-                if content.type == "text":
-                    print(content.text, end="", flush=True)
-                    assistant_content.append({"type": "text", "text": content.text})
-
-                elif content.type == "tool_use" and content.name == "memory":
-                    tool_input = TypeAdapter[BetaMemoryTool20250818Command](
-                        BetaMemoryTool20250818Command
-                    ).validate_python(content.input)
-
-                    print(f"\n[Memory tool called: {tool_input.command}]")
-                    assistant_content.append(
-                        {
-                            "type": "tool_use",
-                            "id": content.id,
-                            "name": content.name,
-                            "input": content.input,
-                        }
+                if hasattr(message, "usage") and message.usage:
+                    last_usage = (
+                        message.usage.model_dump() if hasattr(message.usage, "model_dump") else dict(message.usage)
                     )
 
-            if assistant_content:
-                messages.append({"role": "assistant", "content": assistant_content})
+                if message.context_management:
+                    for edit in message.context_management.applied_edits:
+                        print(f"\n🧹 [Context Management: {edit.type} applied]")
 
-            tool_response = runner.generate_tool_call_response()
-            if tool_response and tool_response["content"]:
-                messages.append({"role": "user", "content": tool_response["content"]})
+                assistant_content: list[BetaContentBlockParam] = []
+                for content in message.content:
+                    if content.type == "text":
+                        print(content.text, end="", flush=True)
+                        assistant_content.append({"type": "text", "text": content.text})
 
-                for result in tool_response["content"]:
-                    if isinstance(result, dict) and result.get("type") == "tool_result":
-                        print(f"[Tool result processed]")
+                    elif content.type == "tool_use" and content.name == "memory":
+                        tool_input = TypeAdapter[BetaMemoryTool20250818Command](
+                            BetaMemoryTool20250818Command
+                        ).validate_python(content.input)
+
+                        print(f"\n[Memory tool called: {tool_input.command}]")
+                        assistant_content.append(
+                            {
+                                "type": "tool_use",
+                                "id": content.id,
+                                "name": content.name,
+                                "input": content.input,
+                            }
+                        )
+
+                if assistant_content:
+                    messages.append({"role": "assistant", "content": assistant_content})
+
+                tool_response = runner.generate_tool_call_response()
+                if tool_response and tool_response["content"]:
+                    messages.append({"role": "user", "content": tool_response["content"]})
+
+                    for result in tool_response["content"]:
+                        if isinstance(result, dict) and result.get("type") == "tool_result":
+                            print(f"[Tool result processed]")
+        finally:
+            if spinner.spinning:
+                spinner.stop()
 
         print()
 
