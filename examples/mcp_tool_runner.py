@@ -3,13 +3,12 @@
 Connects to an MCP server, converts its tools to Anthropic-compatible tools
 using async_mcp_tool(), and runs them in a tool_runner() loop.
 
-Requires: pip install anthropic[mcp]
-Requires: Python 3.10+
+Requires: Python 3.10+ and Node.js with npm (for npx).
+Install the Python dependency with: pip install "anthropic[mcp]"
 """
 
 import asyncio
 
-import rich
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
@@ -48,7 +47,7 @@ async def main() -> None:
                 messages=[{"role": "user", "content": "List the files in /tmp"}],
             )
             async for message in runner:
-                rich.print(message)
+                print(message)
 
 
 asyncio.run(main())
