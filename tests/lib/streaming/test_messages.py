@@ -524,6 +524,32 @@ class TestSyncMessages:
         stop_event.model_dump()
         stop_event.model_dump_json()
 
+    @pytest.mark.parametrize("client", [False], indirect=True)
+    @pytest.mark.respx(base_url=base_url)
+    def test_message_start_without_message_object_raises(self, client: Anthropic, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200,
+                content=(
+                    b"event: message_start\n"
+                    b'data: {"type":"message_start"}\n\n'
+                    b"event: content_block_start\n"
+                    b'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n'
+                    b"event: message_stop\n"
+                    b'data: {"type":"message_stop"}\n\n'
+                ),
+            )
+        )
+
+        with pytest.raises(RuntimeError, match='Expected "message_start" event to carry a "message" object'):
+            with client.messages.stream(
+                max_tokens=1024,
+                messages=[{"role": "user", "content": "Say hello there!"}],
+                model="claude-opus-4-7",
+            ) as stream:
+                for _ in stream:
+                    pass
+
     @pytest.mark.respx(base_url=base_url)
     def test_speed_is_forwarded(self, respx_mock: MockRouter) -> None:
         route = respx_mock.post("/v1/messages").mock(
@@ -855,6 +881,39 @@ class TestAsyncMessages:
         # must not emit `PydanticSerializationUnexpectedValue` warnings
         stop_event.model_dump()
         stop_event.model_dump_json()
+
+    @pytest.mark.parametrize("async_client", [False], indirect=True)
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_message_start_without_message_object_raises(
+        self, async_client: AsyncAnthropic, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(
+                200,
+                content=to_async_iter(
+                    iter(
+                        [
+                            b"event: message_start\n",
+                            b'data: {"type":"message_start"}\n\n',
+                            b"event: content_block_start\n",
+                            b'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+                            b"event: message_stop\n",
+                            b'data: {"type":"message_stop"}\n\n',
+                        ]
+                    )
+                ),
+            )
+        )
+
+        with pytest.raises(RuntimeError, match='Expected "message_start" event to carry a "message" object'):
+            async with async_client.messages.stream(
+                max_tokens=1024,
+                messages=[{"role": "user", "content": "Say hello there!"}],
+                model="claude-opus-4-7",
+            ) as stream:
+                async for _ in stream:
+                    pass
 
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
