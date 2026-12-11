@@ -766,6 +766,7 @@ from anthropic.types.organization import (
     APIKeyCreatedBy,
     APIKeyOrganizationScope,
     APIKeyServiceAccountActor,
+    APIKeyType,
     APIKeyUserActor,
     APIKeyWorkspaceScope,
     OrgAPIKeyLimitExceededErrorDetails,
@@ -3245,6 +3246,7 @@ from anthropic.types.beta.organization import (
     BetaAPIKeyCreatedBy,
     BetaAPIKeyOrganizationScope,
     BetaAPIKeyServiceAccountActor,
+    BetaAPIKeyType,
     BetaAPIKeyUserActor,
     BetaAPIKeyWorkspaceScope,
 )

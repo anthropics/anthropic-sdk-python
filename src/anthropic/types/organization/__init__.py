@@ -5,6 +5,7 @@ from .rbac_role import RBACRole as RBACRole
 from .workspace import Workspace as Workspace
 from .rbac_group import RBACGroup as RBACGroup
 from .spend_limit import SpendLimit as SpendLimit
+from .api_key_type import APIKeyType as APIKeyType
 from .external_key import ExternalKey as ExternalKey
 from .spend_summary import SpendSummary as SpendSummary
 from .analytics_user import AnalyticsUser as AnalyticsUser

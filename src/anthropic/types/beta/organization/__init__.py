@@ -8,6 +8,7 @@ from .beta_workspace import BetaWorkspace as BetaWorkspace
 from .beta_rbac_group import BetaRBACGroup as BetaRBACGroup
 from .beta_spend_limit import BetaSpendLimit as BetaSpendLimit
 from .user_list_params import UserListParams as UserListParams
+from .beta_api_key_type import BetaAPIKeyType as BetaAPIKeyType
 from .beta_external_key import BetaExternalKey as BetaExternalKey
 from .beta_ip_allowlist import BetaIPAllowlist as BetaIPAllowlist
 from .beta_spend_summary import BetaSpendSummary as BetaSpendSummary
