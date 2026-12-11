@@ -562,18 +562,22 @@ class BashSession:
         # `exec` reports a shell that has already ended.
         with suppress(OSError):
             proc.stdin.write(_BASH_SETUP)
-            # It kills the group when our process dies, which ends its input.
-            watchdog = subprocess.Popen(
-                ["/bin/bash", "--noprofile", "--norc", "-c", f"read; kill -KILL -- -{proc.pid}"],
-                cwd="/",
-                env={},
-                stdin=subprocess.PIPE,
-                # It only holds the read ends, so that no command gets SIGPIPE and goes on when our process dies.
-                stdout=proc.stdout,
-                stderr=proc.stderr,
-                # What kills our process group must not kill it.
-                start_new_session=True,
-            )
+        # It kills the group when our process dies, which ends its input.
+        try:
+            if proc.poll() is None:
+                watchdog = subprocess.Popen(
+                    ["/bin/bash", "--noprofile", "--norc", "-c", f"read; kill -KILL -- -{proc.pid}"],
+                    cwd="/",
+                    env={},
+                    stdin=subprocess.PIPE,
+                    # It only holds the read ends, so that no command gets SIGPIPE and goes on when our process dies.
+                    stdout=proc.stdout,
+                    stderr=proc.stderr,
+                    # What kills our process group must not kill it.
+                    start_new_session=True,
+                )
+        except OSError as error:
+            log.warning("Could not start bash watchdog; cleanup on parent-process exit is unavailable: %s", error)
         return cls(proc, watchdog=watchdog)
 
     @property
