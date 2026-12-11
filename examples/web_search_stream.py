@@ -26,7 +26,11 @@ async def main() -> None:
                 print(chunk.delta.text, end="", flush=True)
 
             # Track when web search is being used
-            elif chunk.type == "content_block_start" and chunk.content_block.type == "web_search_tool_result":
+            elif (
+                chunk.type == "content_block_start"
+                and chunk.content_block.type == "server_tool_use"
+                and chunk.content_block.name == "web_search"
+            ):
                 print("\n[Web search started...]", end="", flush=True)
 
             elif chunk.type == "content_block_stop" and chunk.content_block.type == "web_search_tool_result":
