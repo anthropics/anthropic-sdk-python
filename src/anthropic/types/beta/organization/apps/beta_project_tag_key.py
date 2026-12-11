@@ -20,6 +20,12 @@ class BetaProjectTagKey(BaseModel):
     values. If `false`, it can be given only the key's active listed values.
     """
 
+    allow_on_chats_and_sessions: bool
+    """Whether the tag key is also allowed on chats and sessions.
+
+    Always `false` while the key is archived.
+    """
+
     archived_at: Optional[datetime] = None
     """
     RFC 3339 datetime at which the tag key was archived, or `null` while it is
