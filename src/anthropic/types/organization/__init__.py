@@ -12,6 +12,7 @@ from .analytics_user import AnalyticsUser as AnalyticsUser
 from .data_residency import DataResidency as DataResidency
 from .workspace_role import WorkspaceRole as WorkspaceRole
 from .analytics_order import AnalyticsOrder as AnalyticsOrder
+from .deleted_api_key import DeletedAPIKey as DeletedAPIKey
 from .service_account import ServiceAccount as ServiceAccount
 from .rbac_role_source import RBACRoleSource as RBACRoleSource
 from .user_list_params import UserListParams as UserListParams
