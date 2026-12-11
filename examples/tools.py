@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from anthropic import Anthropic
-from anthropic.types import ToolParam, MessageParam
+from anthropic.types import ToolParam, MessageParam, ToolResultBlockParam
 
 client = Anthropic()
 
@@ -28,26 +28,28 @@ message = client.messages.create(
 )
 print(f"Initial response: {message.model_dump_json(indent=2)}")
 
-assert message.stop_reason == "tool_use"
+tool_results: list[ToolResultBlockParam] = []
+for block in message.content:
+    if block.type != "tool_use":
+        continue
 
-tool = next(c for c in message.content if c.type == "tool_use")
-response = client.messages.create(
-    model="claude-sonnet-5-5",
-    max_tokens=1024,
-    messages=[
-        user_message,
-        {"role": message.role, "content": message.content},
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": tool.id,
-                    "content": [{"type": "text", "text": "The weather is 73f"}],
-                }
-            ],
-        },
-    ],
-    tools=tools,
-)
-print(f"\nFinal response: {response.model_dump_json(indent=2)}")
+    result: ToolResultBlockParam = {"type": "tool_result", "tool_use_id": block.id}
+    if block.name == "get_weather":
+        result["content"] = "The weather is 73f"
+    else:
+        result["content"] = f"Unsupported tool: {block.name}"
+        result["is_error"] = True
+    tool_results.append(result)
+
+if tool_results:
+    response = client.messages.create(
+        model="claude-sonnet-5-5",
+        max_tokens=1024,
+        messages=[
+            user_message,
+            {"role": message.role, "content": message.content},
+            {"role": "user", "content": tool_results},
+        ],
+        tools=tools,
+    )
+    print(f"\nFollow-up response: {response.model_dump_json(indent=2)}")
