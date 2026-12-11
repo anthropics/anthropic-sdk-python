@@ -157,6 +157,8 @@ class Workspaces(SyncAPIResource):
         Raises:
           BetaApprovalRequiredError:
 
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
@@ -349,6 +351,8 @@ class Workspaces(SyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 
@@ -671,6 +675,8 @@ class AsyncWorkspaces(AsyncAPIResource):
         Raises:
           BetaApprovalRequiredError:
 
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
@@ -863,6 +869,8 @@ class AsyncWorkspaces(AsyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 

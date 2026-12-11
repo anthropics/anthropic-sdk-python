@@ -1,5 +1,99 @@
 # Changelog
 
+## [2.20.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.19.0...v2.20.0) (2026-12-10)
+
+### Features
+
+* **api:** add claude.ai Project filtering and grouping to the usage and cost reports
+* **api:** add delivery_health.traces to beta telemetry destinations
+* **api:** add Project tag filtering and grouping to the usage and cost reports
+* **api:** add support for Project tags in the Admin API
+
+
+### Bug Fixes
+
+* **client:** record the created resource's ID on spans for union responses
+
+
+### Chores
+
+* **docs:** clarify plugin usage and unified chat counts in analytics
+* **docs:** correct the descriptions of plugin warnings and `reach`
+
+  A warning in a marketplace validation report can be a note that leaves nothing out of the plugin. The descriptions no longer say that every warning is something left out.
+
+  A shell command marked with `!` in the text of a plugin's skills or commands can make the plugin's `reach` `privileged`. The description of `reach` now says so.
+
+* **docs:** simplify descriptions of analytics counts
+* **docs:** state the 456-day limit on how far back usage reports can start
+* **internal:** stop ten tests from failing at random
+* **internal:** support per-branch baselines in breaking change detection
+* **internal:** tell reviewers how public names are cased
+
+
+### Documentation
+
+* **api:** clarify when linked_billing_required is returned
+
+## [2.19.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.18.0...v2.19.0) (2026-12-09)
+
+### Features
+
+* **api:** add async tools and Managed Agents custom tool policies
+
+  Adds `status` on tool results, the `wait_20261101` tool and `capabilities.async_tools`. Managed Agents gains `async_tools` on sessions and deployments, and `permission_policy` on custom tools.
+
+* **api:** add Claude Tag Bundle repositories and plugins endpoints
+* **api:** add compliance_api_in_use error for compliance settings updates
+* **api:** add Connectors, Connector Requests and Connector Request Blocks to the Admin API
+* **api:** add cryptanalysis refusal category
+* **api:** add error codes for JSON value and document text limits
+* **api:** add session error types for images and documents that an agent went on without
+* **api:** add support for reading and replacing the IP allowlist
+* **api:** add the baa_confirmation_required error to workspace create and update
+* **api:** add the inference_geo_required error code to messages
+* **api:** add the linked_billing_required error code
+* **api:** add the media_download_failed and media_processing_failed error codes
+* **api:** name the compliance review case action refusal
+
+
+### Bug Fixes
+
+* **aws:** sign each request with one snapshot of the AWS credentials
+
+  `AnthropicBedrock`, `AnthropicBedrockMantle` and `AnthropicAWS` could sign a request with an access key, secret key and session token from different renewals of temporary AWS credentials, which AWS refuses with a 403. With an assumed role whose credentials last 15 minutes (`duration_seconds = 900`), every request failed this way.
+
+* **google-cloud:** send compliance routes to the organization endpoint
+* **parsing:** return an answer that parses to `[]`, `0` or `False` from `parsed_output` instead of `None`
+* **streaming:** end a stream that is silent for 5 minutes
+
+  Without a `timeout` of your own, a stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`. It used to take 10 minutes. Opening the stream still has 10 minutes, and `DefaultAioHttpClient` is unchanged.
+
+* **threads:** keep threading when `thread_not_found` follows a change to the request
+
+
+### Chores
+
+* **api:** remove retired Claude Mythos Preview model
+* **docs:** add deprecation messages to deprecated fields
+* **docs:** clarify what the Analytics file count includes
+* **docs:** clarify when a plugin's skill name is already taken
+* **docs:** drop workspace removal advice from telemetry destinations
+* **docs:** say that Managed Agents keeps queued messages after an error
+* **docs:** use valid dates in Analytics API examples
+* **internal:** fix lint with anyio 4.14
+* **internal:** record the retry attempt on each request
+* **internal:** wait for the tool to start in session runner and environment worker tests
+
+
+### Documentation
+
+* **api:** list the supported order_by values for the analytics endpoints
+* **api:** name the action that a compliance review case records
+* **api:** say what to check when storage_not_ready lasts
+* **computer-use:** have the sample confirm ask before a click, scroll or drag presses a key
+* name the current permission for detaching External Storage
+
 ## [2.18.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.17.0...v2.18.0) (2026-12-07)
 
 ### Features

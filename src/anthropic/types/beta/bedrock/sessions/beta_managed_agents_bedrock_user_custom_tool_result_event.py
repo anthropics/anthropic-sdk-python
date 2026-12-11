@@ -35,8 +35,8 @@ class BetaManagedAgentsBedrockUserCustomToolResultEvent(BaseModel):
     custom_tool_use_id: str
     """The id of the `agent.custom_tool_use` event this result corresponds to.
 
-    It is also listed in the last `session.status_idle` event's
-    `stop_reason.event_ids` field.
+    A `session.status_idle` event's `stop_reason.event_ids` field can also list the
+    id, but that event can come much later, or never.
     """
 
     sent_by: Optional[BetaManagedAgentsCallerIdentity] = None

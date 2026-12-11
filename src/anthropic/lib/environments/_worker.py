@@ -179,9 +179,10 @@ class EnvironmentWorker:
         Defaults to `anthropic.lib.environments.DEFAULT_MAX_IDLE` (60s). `None`
         disables it.
       max_concurrent_calls: Forwarded to the session tool runner — how many calls of
-        a session may run at once. Calls run one at a time by default, and the calls
-        of one session thread always do. `None` sets no limit. A value below 1 raises
-        `ValueError`.
+        a session may run at once. Calls run one at a time by default. The calls of
+        one session thread run one at a time, unless the session has async tools.
+        Then only its calls of the same agent toolset tool do, and `write` and `edit`
+        count as one tool. `None` sets no limit. A value below 1 raises `ValueError`.
       memory_sync_interval: How often (seconds) to sync the session's
         attached memory stores back while it runs — checked after each
         dispatched tool call, plus one final sync when the session ends

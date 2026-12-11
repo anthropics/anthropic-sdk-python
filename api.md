@@ -18,7 +18,9 @@ from anthropic.types import (
     ErrorResponse,
     ErrorType,
     GatewayTimeoutErrorObject,
+    InferenceGeoRequiredErrorDetails,
     InvalidRequestErrorObject,
+    LinkedBillingRequiredErrorDetails,
     LinkedOrganizationBillingUnavailableErrorDetails,
     LinkedOrganizationSpendLimitReachedErrorDetails,
     NotFoundErrorObject,
@@ -33,6 +35,7 @@ from anthropic.types import (
     RequestBodyEncodingInvalidErrorDetails,
     RequestBodyEncodingUnsupportedErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails,
+    RequestJSONValuesLimitExceededErrorDetails,
     SandboxEgressRestrictedErrorDetails,
     StorageNotReadyErrorDetails,
     WorkspaceHumanReviewDisabledErrorDetails,
@@ -48,15 +51,18 @@ from anthropic.types import (
     ClaudeCodeVersionTooOldError,
     CMEKKeyDisabledError,
     CMEKKeyNetworkBlockedError,
+    InferenceGeoRequiredError,
     OrganizationOnHoldError,
     OrganizationTypeNotSupportedError,
     OrganizationURLFetchDisabledError,
     ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError,
     RequestBodyEncodingUnsupportedError,
+    RequestJSONValuesLimitExceededError,
     WorkspaceHumanReviewDisabledError,
     LinkedOrganizationBillingUnavailableError,
     LinkedOrganizationSpendLimitReachedError,
+    LinkedBillingRequiredError,
     SandboxEgressRestrictedError,
     RequestBodyTooLargeAfterDecodingError,
     ContractSpendLimitReachedError,
@@ -317,6 +323,7 @@ from anthropic.types import (
     DirectCallerParam,
     DocumentBlock,
     DocumentBlockParam,
+    DocumentTextLimitExceededErrorDetails,
     EncryptedCodeExecutionResultBlock,
     EncryptedCodeExecutionResultBlockParam,
     FileDocumentSourceParam,
@@ -326,6 +333,8 @@ from anthropic.types import (
     ImageTransformationsParam,
     InputJSONDelta,
     JSONOutputFormatParam,
+    MediaDownloadFailedErrorDetails,
+    MediaProcessingFailedErrorDetails,
     MemoryTool20250818Param,
     Message,
     MessageContentParam,
@@ -428,6 +437,7 @@ from anthropic.types import (
     Usage,
     UserLocationParam,
     UserMessageParam,
+    WaitTool20261101Param,
     WebFetchBlock,
     WebFetchBlockParam,
     WebFetchTool20250910Param,
@@ -530,7 +540,10 @@ from anthropic.types import (
     CompactionSignatureInvalidError,
     CompactionTooManyToolReferencesError,
     CompactionToolChangesMismatchError,
+    DocumentTextLimitExceededError,
     ImageDimensionsTooLargeError,
+    MediaDownloadFailedError,
+    MediaProcessingFailedError,
     ThreadAlreadyContinuedError,
     ThreadContinueInFlightError,
     ThreadFingerprintMismatchError,
@@ -952,6 +965,7 @@ Types:
 ```python
 from anthropic.types.organization import (
     AllowedInferenceGeo,
+    BAAConfirmationRequiredErrorDetails,
     DataResidency,
     DataResidencyCreateConfigParam,
     DataResidencyUpdateConfigParam,
@@ -967,6 +981,7 @@ from anthropic.types.organization import (
     WorkspacePolicyField,
     WorkspacePolicyViolationErrorDetails,
     WorkspaceRole,
+    BAAConfirmationRequiredError,
     KeyProfileMismatchError,
     StorageProfileMismatchError,
     UserProfileClearedError,
@@ -1064,6 +1079,7 @@ Types:
 
 ```python
 from anthropic.types.organization import (
+    ComplianceAPIInUseErrorDetails,
     ComplianceSettingsState,
     ComplianceSettingsStateDisabled,
     ComplianceSettingsStateDisabledParam,
@@ -1071,6 +1087,7 @@ from anthropic.types.organization import (
     ComplianceSettingsStateEnabledParam,
     ComplianceSettingsStateParam,
     OrganizationComplianceSettings,
+    ComplianceAPIInUseError,
 )
 ```
 
@@ -1316,6 +1333,8 @@ from anthropic.types import (
     BetaAuthenticationErrorObject,
     BetaBillingErrorObject,
     BetaCMEKNotApprovedErrorDetails,
+    BetaCMEKNotRuledOutErrorDetails,
+    BetaCMEKOperationUnsupportedErrorDetails,
     BetaCurrency,
     BetaErrorObject,
     BetaErrorResponse,
@@ -1325,6 +1344,7 @@ from anthropic.types import (
     BetaGCPProjectControlledByAnotherOrganizationErrorDetails,
     BetaGCPProjectNotVerifiedErrorDetails,
     BetaInvalidRequestErrorObject,
+    BetaIPNotInAllowedRangeErrorDetails,
     BetaMonetaryAmount,
     BetaMonetaryAmountParam,
     BetaNotFoundErrorObject,
@@ -1333,6 +1353,7 @@ from anthropic.types import (
     BetaPermissionErrorObject,
     BetaRateLimitErrorObject,
     BetaRegionNotSupportedErrorDetails,
+    BetaRemoteSessionsNotEnabledErrorDetails,
     BetaRequestBodyTimeoutErrorDetails,
     BetaStorageInUseErrorDetails,
     BetaStorageNotApprovedErrorDetails,
@@ -1348,6 +1369,8 @@ from anthropic.types import (
     BetaPermissionError,
     BetaRateLimitError,
     BetaCMEKNotApprovedError,
+    BetaCMEKNotRuledOutError,
+    BetaCMEKOperationUnsupportedError,
     BetaExternalKeyNotFoundError,
     BetaExternalKeyProviderMismatchError,
     BetaGCPProjectNotVerifiedError,
@@ -1356,6 +1379,8 @@ from anthropic.types import (
     BetaRequestBodyTimeoutError,
     BetaStorageNotApprovedError,
     BetaUnsupportedCharsetError,
+    BetaIPNotInAllowedRangeError,
+    BetaRemoteSessionsNotEnabledError,
     BetaGCPProjectControlledByAnotherOrganizationError,
     BetaStorageInUseError,
 )
@@ -1890,6 +1915,8 @@ from anthropic.types.beta import (
     BetaUserLocation,
     BetaUserLocationParam,
     BetaUserMessageParam,
+    BetaWaitTool20261101,
+    BetaWaitTool20261101Param,
     BetaWebFetchBlock,
     BetaWebFetchBlockParam,
     BetaWebFetchTool20250910,
@@ -2277,6 +2304,12 @@ from anthropic.types.beta import (
     BetaManagedAgentsSession,
     BetaManagedAgentsSessionAgent,
     BetaManagedAgentsSessionAgentUpdateParam,
+    BetaManagedAgentsSessionAsyncTools,
+    BetaManagedAgentsSessionAsyncToolsDisabled,
+    BetaManagedAgentsSessionAsyncToolsDisabledParams,
+    BetaManagedAgentsSessionAsyncToolsEnabled,
+    BetaManagedAgentsSessionAsyncToolsEnabledParams,
+    BetaManagedAgentsSessionAsyncToolsParams,
     BetaManagedAgentsSessionMultiagent,
     BetaManagedAgentsSessionMultiagentCoordinator,
     BetaManagedAgentsSessionMultiagentSubagents,
@@ -2345,13 +2378,18 @@ from anthropic.types.beta.sessions import (
     BetaManagedAgentsFileDocumentSourceParam,
     BetaManagedAgentsFileImageSource,
     BetaManagedAgentsFileImageSourceParam,
+    BetaManagedAgentsFileNotFoundErrorObject,
     BetaManagedAgentsFileRubric,
     BetaManagedAgentsFileRubricParams,
     BetaManagedAgentsImageBlock,
     BetaManagedAgentsImageBlockParam,
+    BetaManagedAgentsImageDimensionsTooLargeErrorObject,
     BetaManagedAgentsMaxWorkflowRunsWorkflowRunErrorObject,
     BetaManagedAgentsMCPAuthenticationFailedErrorObject,
     BetaManagedAgentsMCPConnectionFailedErrorObject,
+    BetaManagedAgentsMediaDownloadFailedErrorObject,
+    BetaManagedAgentsMediaProcessingFailedErrorObject,
+    BetaManagedAgentsMediaRejectedErrorObject,
     BetaManagedAgentsModelOverloadedErrorObject,
     BetaManagedAgentsModelRateLimitedErrorObject,
     BetaManagedAgentsModelRequestFailedErrorObject,
@@ -3104,8 +3142,8 @@ from anthropic.types.beta.compliance.review import (
     BetaComplianceReviewCaseStatus,
     BetaComplianceReviewCaseStatusFilter,
     BetaComplianceReviewDetermination,
-    BetaComplianceReviewEnforcementAction,
     BetaComplianceReviewPolicyCategory,
+    BetaComplianceReviewRefusalAction,
     BetaComplianceReviewTranscript,
     BetaComplianceReviewVerdictParam,
     BetaComplianceReviewViolatedPolicyCategory,
@@ -3166,6 +3204,8 @@ from anthropic.types.beta import (
     BetaApprovalRequiredErrorDetails,
     BetaAuthorizationCheckUnavailableErrorDetails,
     BetaHumanReviewNotAvailableErrorDetails,
+    BetaInvalidTagValueErrorDetails,
+    BetaLegalAttestationRequiredErrorDetails,
     BetaOrganization,
     BetaOrganizationNotEligibleErrorDetails,
     BetaOrganizationRole,
@@ -3173,6 +3213,8 @@ from anthropic.types.beta import (
     BetaTooManyReportGroupsErrorDetails,
     BetaApprovalRequiredError,
     BetaHumanReviewNotAvailableError,
+    BetaInvalidTagValueError,
+    BetaLegalAttestationRequiredError,
     BetaOrganizationNotEligibleError,
     BetaReportPageTooLargeError,
     BetaTooManyReportGroupsError,
@@ -3619,6 +3661,45 @@ Methods:
 
 - <code title="get /v1/organizations/compliance_settings">client.beta.organization.compliance_settings.<a href="./src/anthropic/resources/beta/organization/compliance_settings.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/beta_compliance_settings.py">BetaComplianceSettings</a></code>
 - <code title="post /v1/organizations/compliance_settings">client.beta.organization.compliance_settings.<a href="./src/anthropic/resources/beta/organization/compliance_settings.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/compliance_setting_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_compliance_settings.py">BetaComplianceSettings</a></code>
+
+### IPAllowlist
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaIPAllowlist,
+    BetaIPAllowlistAdminAccess,
+    BetaIPAllowlistAdminAccessAnyAddress,
+    BetaIPAllowlistAdminAccessListedAddressesOnly,
+    BetaIPAllowlistBusyErrorDetails,
+    BetaIPAllowlistCannotRemoveLastRangeErrorDetails,
+    BetaIPAllowlistChangesDisabledErrorDetails,
+    BetaIPAllowlistDuplicateRangeErrorDetails,
+    BetaIPAllowlistEnforcement,
+    BetaIPAllowlistEnforcementDisabled,
+    BetaIPAllowlistEnforcementEnabled,
+    BetaIPAllowlistRangeTooBroadErrorDetails,
+    BetaIPAllowlistTooManyChangesErrorDetails,
+    BetaIPAllowlistTooManyRangesErrorDetails,
+    BetaIPAllowlistVersionMismatchErrorDetails,
+    BetaIPAllowlistWouldLockOutErrorDetails,
+    BetaIPAllowlistCannotRemoveLastRangeError,
+    BetaIPAllowlistDuplicateRangeError,
+    BetaIPAllowlistRangeTooBroadError,
+    BetaIPAllowlistTooManyChangesError,
+    BetaIPAllowlistTooManyRangesError,
+    BetaIPAllowlistWouldLockOutError,
+    BetaIPAllowlistChangesDisabledError,
+    BetaIPAllowlistBusyError,
+    BetaIPAllowlistVersionMismatchError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/ip_allowlist">client.beta.organization.ip_allowlist.<a href="./src/anthropic/resources/beta/organization/ip_allowlist.py">retrieve</a>() -> <a href="./src/anthropic/types/beta/organization/beta_ip_allowlist.py">BetaIPAllowlist</a></code>
+- <code title="post /v1/organizations/ip_allowlist">client.beta.organization.ip_allowlist.<a href="./src/anthropic/resources/beta/organization/ip_allowlist.py">update</a>(\*\*<a href="src/anthropic/types/beta/organization/ip_allowlist_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_ip_allowlist.py">BetaIPAllowlist</a></code>
 
 ### Analytics
 
@@ -4067,6 +4148,105 @@ Methods:
 - <code title="post /v1/organizations/plugin_marketplaces/validate_archive">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_archive</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_archive_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_repository">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_repository</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_repository_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
 
+### Connectors
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaConnector,
+    BetaConnectorAPIActor,
+    BetaConnectorPreviouslyRemovedErrorDetails,
+    BetaConnectorRequiresSetupErrorDetails,
+    BetaConnectorSystemActor,
+    BetaConnectorToolPolicy,
+    BetaConnectorUnavailableErrorDetails,
+    BetaConnectorUserActor,
+    BetaDirectoryConnector,
+    BetaTooManyConnectorsErrorDetails,
+    BetaConnectorPreviouslyRemovedError,
+    BetaConnectorRequiresSetupError,
+    BetaConnectorUnavailableError,
+    BetaTooManyConnectorsError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connectors/{connector_id}">client.beta.organization.connectors.<a href="./src/anthropic/resources/beta/organization/connectors/connectors.py">retrieve</a>(connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector.py">BetaConnector</a></code>
+- <code title="get /v1/organizations/connectors">client.beta.organization.connectors.<a href="./src/anthropic/resources/beta/organization/connectors/connectors.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector.py">SyncPageCursor[BetaConnector]</a></code>
+
+#### RBACRoles
+
+Types:
+
+```python
+from anthropic.types.beta.organization.connectors import BetaConnectorRBACRole
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connectors/{connector_id}/rbac_roles">client.beta.organization.connectors.rbac_roles.<a href="./src/anthropic/resources/beta/organization/connectors/rbac_roles.py">list</a>(connector_id, \*\*<a href="src/anthropic/types/beta/organization/connectors/rbac_role_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/connectors/beta_connector_rbac_role.py">SyncPageCursor[BetaConnectorRBACRole]</a></code>
+
+### ConnectorRequests
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaConnectorRequest,
+    BetaConnectorRequestApprovedErrorDetails,
+    BetaConnectorRequestDeniedErrorDetails,
+    BetaConnectorRequestResolvedBy,
+    BetaConnectorRequestStatus,
+    BetaTooManyConnectorRequestsErrorDetails,
+    BetaConnectorRequestApprovedError,
+    BetaConnectorRequestDeniedError,
+    BetaTooManyConnectorRequestsError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_requests/{directory_connector_id}">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">retrieve</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+- <code title="get /v1/organizations/connector_requests">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_request_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">SyncPageCursor[BetaConnectorRequest]</a></code>
+- <code title="post /v1/organizations/connector_requests/{directory_connector_id}/approve">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">approve</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+- <code title="post /v1/organizations/connector_requests/{directory_connector_id}/deny">client.beta.organization.connector_requests.<a href="./src/anthropic/resources/beta/organization/connector_requests/connector_requests.py">deny</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_deny_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request.py">BetaConnectorRequest</a></code>
+
+#### Requesters
+
+Types:
+
+```python
+from anthropic.types.beta.organization.connector_requests import BetaConnectorRequestRequester
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_requests/{directory_connector_id}/requesters">client.beta.organization.connector_requests.requesters.<a href="./src/anthropic/resources/beta/organization/connector_requests/requesters.py">list</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_requests/requester_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/connector_requests/beta_connector_request_requester.py">SyncPageCursor[BetaConnectorRequestRequester]</a></code>
+
+### ConnectorRequestBlocks
+
+Types:
+
+```python
+from anthropic.types.beta.organization import (
+    BetaBlockNotRecordedErrorDetails,
+    BetaBlockNotRemovedErrorDetails,
+    BetaConnectorRequestBlock,
+    BetaDeletedConnectorRequestBlock,
+    BetaBlockNotRecordedError,
+    BetaBlockNotRemovedError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">retrieve</a>(directory_connector_id, \*\*<a href="src/anthropic/types/beta/organization/connector_request_block_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">BetaConnectorRequestBlock</a></code>
+- <code title="get /v1/organizations/connector_request_blocks">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/connector_request_block_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">SyncPageCursor[BetaConnectorRequestBlock]</a></code>
+- <code title="delete /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">delete</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_connector_request_block.py">BetaDeletedConnectorRequestBlock</a></code>
+- <code title="post /v1/organizations/connector_request_blocks/{directory_connector_id}">client.beta.organization.connector_request_blocks.<a href="./src/anthropic/resources/beta/organization/connector_request_blocks.py">set</a>(directory_connector_id) -> <a href="./src/anthropic/types/beta/organization/beta_connector_request_block.py">BetaConnectorRequestBlock</a></code>
+
 ### TelemetryDestinations
 
 Types:
@@ -4082,6 +4262,7 @@ from anthropic.types.beta.organization import (
     BetaTelemetryDestinationDisabledReasonInvalidAddress,
     BetaTelemetryDestinationDisabledReasonRedirect,
     BetaTelemetryDestinationDisabledReasonSustainedFailure,
+    BetaTelemetryDestinationSignalDeliveryHealth,
     BetaTelemetryDestinationState,
     BetaTelemetryDestinationStateDisabled,
     BetaTelemetryDestinationStateDisabledParams,
@@ -4153,6 +4334,65 @@ Methods:
 - <code title="get /v1/organizations/webhooks">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/webhook_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint.py">SyncPage[BetaOrganizationWebhookEndpoint]</a></code>
 - <code title="delete /v1/organizations/webhooks/{webhook_endpoint_id}">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">delete</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_organization_webhook_endpoint.py">BetaDeletedOrganizationWebhookEndpoint</a></code>
 - <code title="post /v1/organizations/webhooks/{webhook_endpoint_id}/regenerate_signing_secret">client.beta.organization.webhooks.<a href="./src/anthropic/resources/beta/organization/webhooks.py">regenerate_signing_secret</a>(webhook_endpoint_id) -> <a href="./src/anthropic/types/beta/organization/beta_organization_webhook_endpoint_signing_secret.py">BetaOrganizationWebhookEndpointSigningSecret</a></code>
+
+### Apps
+
+#### ProjectTagKeys
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps import (
+    BetaProjectTagKey,
+    BetaTagKeyArchivedErrorDetails,
+    BetaTagKeyNotListErrorDetails,
+    BetaTagValueArchivedErrorDetails,
+    BetaTagValueNotOnListErrorDetails,
+    BetaTooManyListedTagValuesErrorDetails,
+    BetaTooManyUnlistedTagValuesErrorDetails,
+    BetaUnknownTagKeyErrorDetails,
+    BetaTagKeyArchivedError,
+    BetaTagKeyNotListError,
+    BetaTagValueArchivedError,
+    BetaTagValueNotOnListError,
+    BetaTooManyListedTagValuesError,
+    BetaTooManyUnlistedTagValuesError,
+    BetaUnknownTagKeyError,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/apps/project_tag_keys/{project_tag_key_id}">client.beta.organization.apps.project_tag_keys.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/project_tag_keys.py">retrieve</a>(project_tag_key_id) -> <a href="./src/anthropic/types/beta/organization/apps/beta_project_tag_key.py">BetaProjectTagKey</a></code>
+- <code title="get /v1/organizations/apps/project_tag_keys">client.beta.organization.apps.project_tag_keys.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/project_tag_keys.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/beta_project_tag_key.py">SyncPageCursor[BetaProjectTagKey]</a></code>
+
+##### Values
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps.project_tag_keys import BetaProjectTagValue
+```
+
+Methods:
+
+- <code title="post /v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values">client.beta.organization.apps.project_tag_keys.values.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/values.py">create</a>(project_tag_key_id, \*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_keys/value_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/project_tag_keys/beta_project_tag_value.py">BetaProjectTagValue</a></code>
+- <code title="get /v1/organizations/apps/project_tag_keys/{project_tag_key_id}/values">client.beta.organization.apps.project_tag_keys.values.<a href="./src/anthropic/resources/beta/organization/apps/project_tag_keys/values.py">list</a>(project_tag_key_id, \*\*<a href="src/anthropic/types/beta/organization/apps/project_tag_keys/value_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/project_tag_keys/beta_project_tag_value.py">SyncPageCursor[BetaProjectTagValue]</a></code>
+
+#### Projects
+
+##### Tags
+
+Types:
+
+```python
+from anthropic.types.beta.organization.apps.projects import BetaProjectTags
+```
+
+Methods:
+
+- <code title="get /v1/organizations/apps/projects/{claude_project_id}/tags">client.beta.organization.apps.projects.tags.<a href="./src/anthropic/resources/beta/organization/apps/projects/tags.py">retrieve</a>(claude_project_id) -> <a href="./src/anthropic/types/beta/organization/apps/projects/beta_project_tags.py">BetaProjectTags</a></code>
+- <code title="post /v1/organizations/apps/projects/{claude_project_id}/tags">client.beta.organization.apps.projects.tags.<a href="./src/anthropic/resources/beta/organization/apps/projects/tags.py">update</a>(claude_project_id, \*\*<a href="src/anthropic/types/beta/organization/apps/projects/tag_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/apps/projects/beta_project_tags.py">BetaProjectTags</a></code>
 
 ### ClaudeCode
 
@@ -4278,11 +4518,23 @@ from anthropic.types.beta.organization import (
     BetaClaudeTagWritesNotEnabledErrorDetails,
     BetaComplianceConfigurationRestrictedErrorDetails,
     BetaOrganizationLevelScopedAPIKeyRequiredErrorDetails,
+    BetaPluginLimitExceededErrorDetails,
+    BetaPluginNotAvailableErrorDetails,
+    BetaRepositoryLimitExceededErrorDetails,
+    BetaRepositoryNotAvailableErrorDetails,
+    BetaRepositoryReadOnlyErrorDetails,
+    BetaRepositoryRenamedErrorDetails,
     BetaSlackChannelSetUpEnvironmentNotFoundErrorDetails,
     BetaSlackChannelSetUpSettingsConflictErrorDetails,
     BetaSlackChannelSetUpSettingsRefusedErrorDetails,
     BetaBundleAttachmentNotSupportedError,
     BetaBundleOnCallError,
+    BetaPluginLimitExceededError,
+    BetaPluginNotAvailableError,
+    BetaRepositoryLimitExceededError,
+    BetaRepositoryNotAvailableError,
+    BetaRepositoryReadOnlyError,
+    BetaRepositoryRenamedError,
     BetaSlackChannelSetUpSettingsRefusedError,
     BetaAPIKeyScopeMissingError,
     BetaClaudeTagWritesNotEnabledError,
@@ -4339,6 +4591,32 @@ Methods:
 - <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">BetaClaudeTagBundle</a></code>
 - <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundle_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">BetaClaudeTagBundle</a></code>
 - <code title="get /v1/organizations/claude_tag/bundles">client.beta.organization.claude_tag.bundles.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/bundles.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundle_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/beta_claude_tag_bundle.py">SyncPageCursor[BetaClaudeTagBundle]</a></code>
+
+##### Plugins
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import BetaClaudeTagBundlePlugins
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/plugins">client.beta.organization.claude_tag.bundles.plugins.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/plugins.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_plugins.py">BetaClaudeTagBundlePlugins</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/plugins">client.beta.organization.claude_tag.bundles.plugins.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/plugins.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/plugin_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_plugins.py">BetaClaudeTagBundlePlugins</a></code>
+
+##### Repositories
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import BetaClaudeTagBundleRepositories
+```
+
+Methods:
+
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/repository_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
 
 ##### Targets
 

@@ -1506,6 +1506,46 @@ def _requested_urls(respx_mock: MockRouter) -> list[str]:
     return [str(call.request.url) for call in calls]
 
 
+ORGANIZATION_ROUTE_FAMILIES = {"compliance", "organizations", "user_profiles"}
+WORKSPACE_ROUTE_FAMILIES = {
+    "agents",
+    "deployment_runs",
+    "deployments",
+    "dreams",
+    "environments",
+    "files",
+    "memory_stores",
+    "messages",
+    "models",
+    "sessions",
+    "skills",
+    "tunnels",
+    "vaults",
+}
+ROUTE_FAMILY_CASES = [
+    *[pytest.param(family, f"{ORGANIZATION_BASE_URL}/", id=family) for family in sorted(ORGANIZATION_ROUTE_FAMILIES)],
+    *[pytest.param(family, DERIVED_BASE_URL, id=family) for family in sorted(WORKSPACE_ROUTE_FAMILIES)],
+]
+ROUTE_FAMILY_FIX = (
+    "A route's family is its path segment after `/v1/`. Find out whether Google Cloud serves the family at the "
+    "organization endpoint or the workspace endpoint. An organization family goes in `_ORGANIZATION_PATH_PREFIXES` "
+    "in `src/anthropic/lib/google_cloud/_client.py` and in `ORGANIZATION_ROUTE_FAMILIES` in this file. "
+    "A workspace family goes in `WORKSPACE_ROUTE_FAMILIES` in this file."
+)
+
+
+def test_every_generated_route_family_has_an_endpoint() -> None:
+    api_md = (pathlib.Path(__file__).parents[2] / "api.md").read_text()
+
+    generated = set(re.findall(r'title="\w+ /v1/([^/"]+)', api_md))
+
+    assert len(generated) >= 10 and {"messages", "compliance"} <= generated, (
+        f"Read only {sorted(generated)} from `api.md`, so this test no longer sees every generated route."
+    )
+    undecided = generated - ORGANIZATION_ROUTE_FAMILIES - WORKSPACE_ROUTE_FAMILIES
+    assert not undecided, f"No endpoint is decided for the route families {sorted(undecided)}. {ROUTE_FAMILY_FIX}"
+
+
 class TestOrganizationRouting:
     @pytest.mark.respx()
     def test_organization_route_uses_organization_base(self, respx_mock: MockRouter) -> None:
@@ -1582,6 +1622,80 @@ class TestOrganizationRouting:
         client.get("/v1/user_profilesX", cast_to=httpx2.Response)
 
         assert _requested_urls(respx_mock) == [f"{DERIVED_BASE_URL}v1/user_profilesX"]
+
+    @pytest.mark.respx()
+    def test_compliance_review_routes_use_organization_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.route(url=_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        client.beta.compliance.review.cases.list()
+        client.beta.compliance.review.cases.retrieve("rvc_x")
+        client.beta.compliance.review.cases.respond("rvc_x", determination="no_violation")
+        client.beta.compliance.review.notices.list()
+        client.beta.compliance.review.items.retrieve("item_x")
+
+        assert _requested_urls(respx_mock) == [
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases/rvc_x",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases/rvc_x/respond",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/notices",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/items/item_x",
+        ]
+
+    @pytest.mark.respx()
+    def test_compliance_review_routes_need_no_workspace(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")
+        client.beta.compliance.review.cases.list()
+
+        assert _requested_urls(respx_mock) == [f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases"]
+
+    @pytest.mark.respx()
+    def test_other_compliance_paths_use_organization_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        client.get("/v1/compliance/activities", cast_to=httpx2.Response)
+        client.get("/v1/compliance/review", cast_to=httpx2.Response)
+        client.get("/v1/compliance/reviews/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/activities",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/reviews/x",
+        ]
+
+    @pytest.mark.respx()
+    def test_path_sharing_compliance_prefix_keeps_workspace_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        client.get("/v1/compliance", cast_to=httpx2.Response)
+        client.get("/v1/compliances/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [
+            f"{DERIVED_BASE_URL}v1/compliance",
+            f"{DERIVED_BASE_URL}v1/compliances/x",
+        ]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("family", "base_url"), ROUTE_FAMILY_CASES)
+    def test_route_family_uses_its_endpoint(self, family: str, base_url: str, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        client.get(f"/v1/{family}/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x"], ROUTE_FAMILY_FIX
 
     def test_workspace_route_without_workspace_raises(self) -> None:
         client = AnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")
@@ -1741,6 +1855,80 @@ class TestAsyncOrganizationRouting:
         await client.get("/v1/user_profilesX", cast_to=httpx2.Response)
 
         assert _requested_urls(respx_mock) == [f"{DERIVED_BASE_URL}v1/user_profilesX"]
+
+    @pytest.mark.respx()
+    async def test_compliance_review_routes_use_organization_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.route(url=_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AsyncAnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        await client.beta.compliance.review.cases.list()
+        await client.beta.compliance.review.cases.retrieve("rvc_x")
+        await client.beta.compliance.review.cases.respond("rvc_x", determination="no_violation")
+        await client.beta.compliance.review.notices.list()
+        await client.beta.compliance.review.items.retrieve("item_x")
+
+        assert _requested_urls(respx_mock) == [
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases/rvc_x",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases/rvc_x/respond",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/notices",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review/items/item_x",
+        ]
+
+    @pytest.mark.respx()
+    async def test_compliance_review_routes_need_no_workspace(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AsyncAnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")
+        await client.beta.compliance.review.cases.list()
+
+        assert _requested_urls(respx_mock) == [f"{ORGANIZATION_BASE_URL}/v1/compliance/review/cases"]
+
+    @pytest.mark.respx()
+    async def test_other_compliance_paths_use_organization_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AsyncAnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        await client.get("/v1/compliance/activities", cast_to=httpx2.Response)
+        await client.get("/v1/compliance/review", cast_to=httpx2.Response)
+        await client.get("/v1/compliance/reviews/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/activities",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/review",
+            f"{ORGANIZATION_BASE_URL}/v1/compliance/reviews/x",
+        ]
+
+    @pytest.mark.respx()
+    async def test_path_sharing_compliance_prefix_keeps_workspace_base(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AsyncAnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        await client.get("/v1/compliance", cast_to=httpx2.Response)
+        await client.get("/v1/compliances/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [
+            f"{DERIVED_BASE_URL}v1/compliance",
+            f"{DERIVED_BASE_URL}v1/compliances/x",
+        ]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("family", "base_url"), ROUTE_FAMILY_CASES)
+    async def test_route_family_uses_its_endpoint(self, family: str, base_url: str, respx_mock: MockRouter) -> None:
+        respx_mock.get(_GATEWAY).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+        client = AsyncAnthropicGoogleCloud(
+            project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
+        )
+        await client.get(f"/v1/{family}/x", cast_to=httpx2.Response)
+
+        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x"], ROUTE_FAMILY_FIX
 
     async def test_workspace_route_without_workspace_raises(self) -> None:
         client = AsyncAnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")

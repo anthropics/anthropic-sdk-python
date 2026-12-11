@@ -9,7 +9,9 @@ __all__ = ["BetaFallbackRefusalTrigger"]
 class BetaFallbackRefusalTrigger(BaseModel):
     """The `from` model declined for policy reasons."""
 
-    category: Optional[Literal["cyber", "bio", "frontier_llm", "reasoning_extraction", "general_harms"]] = None
+    category: Optional[
+        Literal["cyber", "bio", "frontier_llm", "reasoning_extraction", "general_harms", "cryptanalysis"]
+    ] = None
     """The policy category that triggered the `from` model's refusal at this hop.
 
     `null` when the refusal doesn't map to a named category. Same vocabulary as
@@ -29,6 +31,10 @@ class BetaFallbackRefusalTrigger(BaseModel):
       [adaptive thinking](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking).
     - `general_harms` - The request could be related to an area that was determined
       as harmful. Benign work might sometimes trigger this category.
+    - `cryptanalysis` - The request could help with research aimed at breaking
+      widely used cryptography deployed in real-world systems, including legacy or
+      deprecated schemes, or at solving the math problems that this cryptography
+      relies on. Benign math and cybersecurity work can also trigger this category.
     """
 
     type: Literal["refusal"]

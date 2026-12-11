@@ -7,9 +7,9 @@ __all__ = ["StorageNotReadyError"]
 
 
 class StorageNotReadyError(ServiceUnavailableError):
-    """This workspace isn't ready yet: it's still being connected to its storage.
+    """This workspace's storage isn't ready.
 
-    Try again in a minute.
+    Try again in a minute. If it still isn't ready after 10 minutes, check its status under Storage destinations in the Claude Console, then contact your Anthropic account team.
     """
 
     error_code: Literal["storage_not_ready"]  # pyright: ignore[reportIncompatibleVariableOverride]

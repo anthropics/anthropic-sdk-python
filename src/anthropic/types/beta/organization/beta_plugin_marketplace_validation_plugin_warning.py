@@ -8,4 +8,4 @@ class BetaPluginMarketplaceValidationPluginWarning(BaseModel):
     """A stable identifier for the kind of warning."""
 
     message: str
-    """What would be left out, and why."""
+    """What the warning is about, such as what would be left out and why."""

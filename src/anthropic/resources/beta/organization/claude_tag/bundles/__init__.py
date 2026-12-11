@@ -6,6 +6,14 @@ from .bundles import (
     BundlesWithStreamingResponse,
     AsyncBundlesWithStreamingResponse,
 )
+from .plugins import (
+    Plugins,
+    AsyncPlugins,
+    PluginsWithRawResponse,
+    AsyncPluginsWithRawResponse,
+    PluginsWithStreamingResponse,
+    AsyncPluginsWithStreamingResponse,
+)
 from .targets import (
     Targets,
     AsyncTargets,
@@ -14,8 +22,28 @@ from .targets import (
     TargetsWithStreamingResponse,
     AsyncTargetsWithStreamingResponse,
 )
+from .repositories import (
+    Repositories,
+    AsyncRepositories,
+    RepositoriesWithRawResponse,
+    AsyncRepositoriesWithRawResponse,
+    RepositoriesWithStreamingResponse,
+    AsyncRepositoriesWithStreamingResponse,
+)
 
 __all__ = [
+    "Plugins",
+    "AsyncPlugins",
+    "PluginsWithRawResponse",
+    "AsyncPluginsWithRawResponse",
+    "PluginsWithStreamingResponse",
+    "AsyncPluginsWithStreamingResponse",
+    "Repositories",
+    "AsyncRepositories",
+    "RepositoriesWithRawResponse",
+    "AsyncRepositoriesWithRawResponse",
+    "RepositoriesWithStreamingResponse",
+    "AsyncRepositoriesWithStreamingResponse",
     "Targets",
     "AsyncTargets",
     "TargetsWithRawResponse",

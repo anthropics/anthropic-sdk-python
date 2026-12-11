@@ -117,9 +117,40 @@ class Users(SyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `email_address`,
+              `chat_cowork_unified_metrics.chat.message_count`,
+              `chat_cowork_unified_metrics.sessions.action_count`,
+              `chat_cowork_unified_metrics.sessions.artifacts_created_count`,
+              `chat_cowork_unified_metrics.sessions.file_edit_count`,
+              `chat_cowork_unified_metrics.sessions.message_count`,
+              `chat_metrics.distinct_skills_used_count`, `chat_metrics.message_count`,
+              `claude_code_metrics.core_metrics.artifacts_created_count`,
+              `claude_code_metrics.core_metrics.commit_count`,
+              `claude_code_metrics.core_metrics.distinct_session_count`,
+              `claude_code_metrics.core_metrics.lines_of_code.added_count`,
+              `claude_code_metrics.core_metrics.lines_of_code.removed_count`,
+              `claude_code_metrics.core_metrics.pull_request_count`,
+              `cowork_metrics.action_count`, `cowork_metrics.artifacts_created_count`,
+              `cowork_metrics.distinct_connectors_used_count`,
+              `cowork_metrics.distinct_plugins_used_count`,
+              `cowork_metrics.distinct_session_count`, `cowork_metrics.file_edit_count`,
+              `cowork_metrics.message_count`, `design_metrics.distinct_projects_used_count`,
+              `design_metrics.distinct_session_count`, `design_metrics.message_count`,
+              `last_activity_date`, `office_metrics.excel.distinct_session_count`,
+              `office_metrics.excel.message_count`,
+              `office_metrics.outlook.distinct_session_count`,
+              `office_metrics.outlook.message_count`,
+              `office_metrics.powerpoint.distinct_session_count`,
+              `office_metrics.powerpoint.message_count`,
+              `office_metrics.word.distinct_session_count`,
+              `office_metrics.word.message_count`, `web_search_count`. An unsupported value
+              returns 400. The default is `email_address`. Sending it, or `order` without
+              `order_by`, returns 400 if the request also has `group_by[]`.
+              `last_activity_date` can be used only with `starting_date`. The
+              `chat_cowork_unified_metrics` values can be used only where Chat and Cowork
+              unified is available. With a `project_id` filter, the only metrics supported are
+              `chat_metrics.message_count`, `chat_cowork_unified_metrics.chat.message_count`,
+              and `last_activity_date`.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -127,9 +158,9 @@ class Users(SyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -264,9 +295,40 @@ class AsyncUsers(AsyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `email_address`,
+              `chat_cowork_unified_metrics.chat.message_count`,
+              `chat_cowork_unified_metrics.sessions.action_count`,
+              `chat_cowork_unified_metrics.sessions.artifacts_created_count`,
+              `chat_cowork_unified_metrics.sessions.file_edit_count`,
+              `chat_cowork_unified_metrics.sessions.message_count`,
+              `chat_metrics.distinct_skills_used_count`, `chat_metrics.message_count`,
+              `claude_code_metrics.core_metrics.artifacts_created_count`,
+              `claude_code_metrics.core_metrics.commit_count`,
+              `claude_code_metrics.core_metrics.distinct_session_count`,
+              `claude_code_metrics.core_metrics.lines_of_code.added_count`,
+              `claude_code_metrics.core_metrics.lines_of_code.removed_count`,
+              `claude_code_metrics.core_metrics.pull_request_count`,
+              `cowork_metrics.action_count`, `cowork_metrics.artifacts_created_count`,
+              `cowork_metrics.distinct_connectors_used_count`,
+              `cowork_metrics.distinct_plugins_used_count`,
+              `cowork_metrics.distinct_session_count`, `cowork_metrics.file_edit_count`,
+              `cowork_metrics.message_count`, `design_metrics.distinct_projects_used_count`,
+              `design_metrics.distinct_session_count`, `design_metrics.message_count`,
+              `last_activity_date`, `office_metrics.excel.distinct_session_count`,
+              `office_metrics.excel.message_count`,
+              `office_metrics.outlook.distinct_session_count`,
+              `office_metrics.outlook.message_count`,
+              `office_metrics.powerpoint.distinct_session_count`,
+              `office_metrics.powerpoint.message_count`,
+              `office_metrics.word.distinct_session_count`,
+              `office_metrics.word.message_count`, `web_search_count`. An unsupported value
+              returns 400. The default is `email_address`. Sending it, or `order` without
+              `order_by`, returns 400 if the request also has `group_by[]`.
+              `last_activity_date` can be used only with `starting_date`. The
+              `chat_cowork_unified_metrics` values can be used only where Chat and Cowork
+              unified is available. With a `project_id` filter, the only metrics supported are
+              `chat_metrics.message_count`, `chat_cowork_unified_metrics.chat.message_count`,
+              and `last_activity_date`.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -274,9 +336,9 @@ class AsyncUsers(AsyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than

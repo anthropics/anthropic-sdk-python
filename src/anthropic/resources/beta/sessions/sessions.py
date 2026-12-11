@@ -35,6 +35,7 @@ from ...._response import (
 )
 from ....pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
 from ....types.beta import (
+    BetaManagedAgentsSessionAsyncToolsParams,
     session_create_params,
 )
 from ...._base_client import AsyncPaginator, make_request_options
@@ -52,6 +53,7 @@ from ....types.beta.beta_managed_agents_session import BetaManagedAgentsSession
 from ....types.beta.beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession
 from ....types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
 from ....types.beta.beta_managed_agents_session_agent_update_param import BetaManagedAgentsSessionAgentUpdateParam
+from ....types.beta.beta_managed_agents_session_async_tools_params import BetaManagedAgentsSessionAsyncToolsParams
 
 __all__ = ["Sessions", "AsyncSessions"]
 
@@ -93,6 +95,7 @@ class Sessions(SyncAPIResource):
         *,
         agent: session_create_params.Agent,
         environment_id: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: BetaManagedAgentsBudgetLimitParam | Omit = omit,
         initial_events: Iterable[session_create_params.InitialEvent] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -117,6 +120,10 @@ class Sessions(SyncAPIResource):
               for the session, or an `agent` object with both id and version specified.
 
           environment_id: ID of the `environment` defining the container configuration for this session.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Defaults to disabled. Supported on select models; with `enabled`, session
+              creation fails with an error if the model does not support async tools.
 
           budget: Enforced spend ceiling for the session. Omit to create an uncapped session.
               Every model the session can run — the agent's model and each callable agent's
@@ -170,6 +177,7 @@ class Sessions(SyncAPIResource):
             body={
                 "agent": agent,
                 "environment_id": environment_id,
+                "async_tools": async_tools,
                 "budget": budget,
                 "initial_events": initial_events,
                 "metadata": metadata,
@@ -637,6 +645,7 @@ class AsyncSessions(AsyncAPIResource):
         *,
         agent: session_create_params.Agent,
         environment_id: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: BetaManagedAgentsBudgetLimitParam | Omit = omit,
         initial_events: Iterable[session_create_params.InitialEvent] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -661,6 +670,10 @@ class AsyncSessions(AsyncAPIResource):
               for the session, or an `agent` object with both id and version specified.
 
           environment_id: ID of the `environment` defining the container configuration for this session.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Defaults to disabled. Supported on select models; with `enabled`, session
+              creation fails with an error if the model does not support async tools.
 
           budget: Enforced spend ceiling for the session. Omit to create an uncapped session.
               Every model the session can run — the agent's model and each callable agent's
@@ -714,6 +727,7 @@ class AsyncSessions(AsyncAPIResource):
             body={
                 "agent": agent,
                 "environment_id": environment_id,
+                "async_tools": async_tools,
                 "budget": budget,
                 "initial_events": initial_events,
                 "metadata": metadata,

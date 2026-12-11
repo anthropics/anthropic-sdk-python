@@ -38,8 +38,8 @@ class BetaPluginMarketplaceValidationReport(BaseModel):
 
     plugin_warnings: List[BetaPluginMarketplaceValidationPluginWarnings]
     """
-    One entry per plugin that would synchronize with some of its contents left out,
-    keyed by the plugin's name in marketplace.json.
+    One entry per plugin that has warnings, keyed by the plugin's name in
+    marketplace.json.
     """
 
     ref: Optional[str] = None

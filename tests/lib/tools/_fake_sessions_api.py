@@ -1,9 +1,8 @@
 """A fake Sessions API for one session, and `run`, which tests a runner against a schedule of server actions.
 
-The fake writes only event sequences and responses that the API can produce, unless `custom_permissions` is set. A
-schedule is a list of steps `(seconds, action, *args)`, where `action` names a method of `FakeSession`. Steps at
-time 0 happen before the runner attaches. The runner calls the fake through a real `AsyncAnthropic`, on a virtual
-clock.
+The fake writes only event sequences and responses that the API can produce. A schedule is a list of steps
+`(seconds, action, *args)`, where `action` names a method of `FakeSession`. Steps at time 0 happen before the runner
+attaches. The runner calls the fake through a real `AsyncAnthropic`, on a virtual clock.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import math
 import asyncio
 import itertools
 import selectors
+import threading
 import contextlib
 from typing import Any
 from unittest import mock
@@ -60,7 +60,7 @@ class Call:
     custom: bool = False
 
     permission: str = "allow"
-    """The event of a custom call does not show it."""
+    """The event of a custom call can leave it out."""
 
     by_server: bool = False
     """The server runs the call, so no client may post its result."""
@@ -261,18 +261,29 @@ class Connection(httpx2.AsyncByteStream):
 
 class FakeSession:
     def __init__(
-        self, *, latency: float, page_size: int, custom_permissions: bool, lists_pending: bool, self_hosted: bool
+        self,
+        *,
+        latency: float,
+        page_size: int,
+        custom_permissions: bool,
+        lists_pending: bool,
+        self_hosted: bool,
+        async_tools: str | None = None,
     ) -> None:
         self.latency, self.page_size = latency, page_size
 
         self.custom_permissions = custom_permissions
-        """A hypothetical API whose custom call events show a permission, to check that it would be enforced."""
+        """Whether the events of custom calls show a permission."""
 
         self.lists_pending = lists_pending
         """The list can leave pending input out."""
 
         self.self_hosted = self_hosted
         """A thread idles only for a confirmation or a custom call, and the server's results come after the clients'."""
+
+        self.async_tools = async_tools
+        """The `async_tools.type` of the session. With `enabled`, a thread other than the grader makes calls and takes
+        input while other calls are open, and idles only once the server has nothing left to do."""
 
         self.trace = Trace()
         self.log: list[Event] = []
@@ -304,6 +315,9 @@ class FakeSession:
         self._delayed: list[Event] | None = None
         self._faults: dict[str, deque[tuple[int | str | None, bool]]] = {}
 
+    def is_async(self, thread: str) -> bool:
+        return self.async_tools == "enabled" and thread != GRADER
+
     def now(self) -> float:
         return anyio.current_time() - self._start
 
@@ -313,7 +327,8 @@ class FakeSession:
     def start_turn(self, thread: str = PRIMARY) -> None:
         t = self.threads[thread]
         require(t.status in ("new", "turn_ended", "retries_exhausted") and not t.batch and self._can_act(thread))
-        require(thread == PRIMARY or (self.threads[PRIMARY].status == "running" and not self.threads[PRIMARY].batch))
+        require(thread == PRIMARY or self.threads[PRIMARY].status == "running")
+        require(thread == PRIMARY or not self.threads[PRIMARY].batch or self.is_async(thread))
         if thread == CHILD and t.status == "new":
             self._append(self._event("session.thread_created", session_thread_id=thread, agent_name="child"))
         self._set_status(thread, "running")
@@ -323,19 +338,20 @@ class FakeSession:
 
     def emit_calls(self, *calls: Call) -> None:
         thread = calls[0].thread
-        require(self.threads[thread].status == "running" and not self.threads[thread].batch and self._can_act(thread))
+        t = self.threads[thread]
+        require(t.status == "running" and (not t.batch or self.is_async(thread)) and self._can_act(thread))
         require(thread != GRADER or not any(call.custom for call in calls))
         events: list[Event] = []
         for call in calls:
             shown = call.permission if self.custom_permissions or not call.custom else None
             self.calls[call.id] = CallState(call, shown)
-            self.threads[thread].batch.append(call.id)
+            t.batch.append(call.id)
             input = {"id": call.id, "seconds": call.seconds, "output": call.output}
             event = self._event(
                 "agent.custom_tool_use" if call.custom else "agent.tool_use", name=call.name, input=input
             )
             event.update(call.extra or {}, id=call.id)
-            if shown is not None:
+            if shown:
                 event["evaluated_permission"] = shown
             if thread != PRIMARY:
                 event["session_thread_id"] = thread
@@ -351,20 +367,21 @@ class FakeSession:
             and self._idles_on_calls(thread)
             and self._can_act(thread)
         )
+        require(not self.is_async(thread) or self._blocked_on(thread) == t.batch)
         self._set_status(thread, "requires_action", *other_ids)
 
     def resume(self, thread: str = PRIMARY) -> None:
         """The thread runs again, even though it may still need results from clients."""
         t = self.threads[thread]
-        has_server_calls = t.status == "requires_action" and len(self._blocked_on(thread)) < len(t.batch)
-        require((has_server_calls or t.status == "rescheduled") and self._can_act(thread))
+        has_work = self.is_async(thread) or len(self._blocked_on(thread)) < len(t.batch)
+        require(((t.status == "requires_action" and has_work) or t.status == "rescheduled") and self._can_act(thread))
         self._set_status(thread, "running")
 
     def write_server_result(self, thread: str = PRIMARY) -> None:
         ids = [id for id in self.threads[thread].batch if id not in self._blocked_on(thread)]
         require(ids and self.threads[thread].status == "running" and self._can_act(thread))
         require(not (self.self_hosted and self._blocked_on(thread)))
-        self._write_result(ids[0])
+        self._write_result(ids[0]) if thread == PRIMARY else self._resolve(ids[0])
 
     def process_input(self, thread: str = PRIMARY) -> None:
         """The thread takes one pending input, which moves to the log under the same id."""
@@ -373,6 +390,8 @@ class FakeSession:
         require(
             blocked_on and t.status in ("running", "requires_action", "retries_exhausted") and self._can_act(thread)
         )
+        if self.is_async(thread):
+            return self._process_input_of_any_call(thread)
         head = self.calls[blocked_on[0]]
         confirming = head.call.permission not in ("allow", "deny") and not head.confirmed
         rows = [
@@ -382,17 +401,37 @@ class FakeSession:
             row for row in rows if target(row) == blocked_on[0] or self.calls[target(row)].call.permission == "allow"
         ]
         require(rows)
-        self._move_to_log(rows[0])
-        if not confirming:
-            self._resolve(target(rows[0]))
-        elif rows[0]["result"] == "allow":
-            head.confirmed = True
-        else:
-            self._write_result(blocked_on[0])
+        self._take(rows[0])
         if t.status != "running" and (t.status == "retries_exhausted" or self._blocked_on(thread) != blocked_on):
             self._set_status(
                 thread, "requires_action" if self._idles_on_calls(thread) and not head.call.by_server else "running"
             )
+
+    def _process_input_of_any_call(self, thread: str) -> None:
+        states = [self.calls[id] for id in self._blocked_on(thread)]
+        confirming = {state.call.id: state.call.permission != "allow" and not state.confirmed for state in states}
+        rows = [row for row in self.pending if confirming.get(target(row)) == (row["type"] == CONFIRMATION)]
+        require(rows)
+        if self.threads[thread].status != "running":
+            self._set_status(thread, "running")
+        self._take(rows[0])
+
+    def _take(self, row: Event) -> None:
+        self._move_to_log(row)
+        if row["type"] != CONFIRMATION:
+            self._resolve(target(row))
+        elif row["result"] == "allow":
+            self.calls[target(row)].confirmed = True
+        else:
+            self._write_result(target(row))
+
+    def close_call(self, id: str, custom_result_type: str) -> None:
+        """The script that made the call ends, or the server withdraws the call, while its thread keeps running."""
+        require(id in self.calls)
+        thread = self.calls[id].call.thread
+        require(self.is_async(thread) and id in self.threads[thread].batch)
+        require(self.threads[thread].status == "running" and self._can_act(thread))
+        self._write_result(id, custom_result_type)
 
     def reschedule(self, thread: str = PRIMARY) -> None:
         require(
@@ -412,6 +451,7 @@ class FakeSession:
         """The log shows no results for the calls of the thread."""
         t = self.threads[thread]
         require(t.batch and t.status in ("running", "requires_action") and self._can_act(thread))
+        require(not self.is_async(thread))
         t.batch.clear()
         self._set_status(thread, "running")
 
@@ -466,13 +506,14 @@ class FakeSession:
         require(self.state == "live" and self.threads[PRIMARY].status != "new")
         interrupted = {None: (GRADER, CHILD, PRIMARY), PRIMARY: (GRADER, PRIMARY), CHILD: (CHILD,)}[named]
         stale = self._blocked_on(CHILD) if named is None and self.threads[CHILD].status == "requires_action" else []
+        custom_result_type = "user.custom_tool_result" if self.async_tools == "enabled" else "agent.tool_result"
         for thread in interrupted:
             t = self.threads[thread]
             confirmations = [row for row in self.pending if target(row) in t.batch and row["type"] == CONFIRMATION]
             for id in list(t.batch):
                 results = [row for row in self.pending if target(row) == id and row["type"] != CONFIRMATION]
                 self._move_to_log(*results[:1])
-                self._resolve(id) if results else self._write_result(id, interrupted=True)
+                self._resolve(id) if results else self._write_result(id, custom_result_type)
             self._move_to_log(*confirmations)
         if named != CHILD:
             self._move_to_log(*(row for row in self.pending if row["type"] == "user.message"))
@@ -608,7 +649,10 @@ class FakeSession:
         assert self._newest is not None, "the session was used before a stream was opened"
         if kind == "get":
             self._newest.session_status, self._newest.retrieved_at = self.status(), self.now() - self.latency / 2
-            return httpx2.Response(200, json={"id": "sesn_1", "type": "session", "status": self.status()})
+            async_tools = {"async_tools": {"type": self.async_tools}} if self.async_tools else {}
+            return httpx2.Response(
+                200, json={"id": "sesn_1", "type": "session", "status": self.status(), **async_tools}
+            )
         if kind == "list":
             types = request.url.params.get_list("types[]")
             log = [event for event in self.log if not types or event["type"] in types]
@@ -687,14 +731,17 @@ class FakeSession:
         self.threads[self.calls[id].call.thread].batch.remove(id)
         self.pending = [row for row in self.pending if target(row) != id]
 
-    def _write_result(self, id: str, *, interrupted: bool = False) -> None:
-        """The server writes the call's result, which the log shows only for the primary thread."""
+    def _write_result(self, id: str, custom_result_type: str = "user.custom_tool_result") -> None:
+        """The log shows the result that closes a subagent's call only with async tools."""
         state = self.calls[id]
+        thread = state.call.thread
         self._resolve(id)
-        if state.call.thread == PRIMARY:
-            as_user = state.call.custom and state.shown_permission is not None and not interrupted
+        if thread == PRIMARY or (self.is_async(thread) and self._logged(id)):
+            as_user = state.call.custom and custom_result_type == "user.custom_tool_result"
             kind = "custom_" if as_user else "mcp_" if state.call.extra == MCP else ""
             event = self._event(f"{'user' if as_user else 'agent'}.{kind}tool_result", **{f"{kind}tool_use_id": id})
+            if thread != PRIMARY:
+                event["session_thread_id"] = thread
             state.results.add(event["id"])
             self._append(event)
 
@@ -814,7 +861,7 @@ class Tool(BetaAsyncBuiltinFunctionTool):
 
 class SyncTool(BetaBuiltinFunctionTool):
     def __init__(self, name: str, fn: Callable[[object], str]) -> None:
-        self._name, self._fn = name, fn
+        self._name, self._fn, self.started = name, fn, threading.Event()
 
     @override
     def to_dict(self) -> BetaToolParam:
@@ -822,10 +869,11 @@ class SyncTool(BetaBuiltinFunctionTool):
 
     @override
     def call(self, input: object) -> str:
+        self.started.set()
         return self._fn(input)
 
 
-OWNED = ("bash", "lookup")
+OWNED = ("bash", "lookup", "read", "write", "edit")
 
 
 def default_tools(session: FakeSession, observer: Observer) -> list[Tool]:
@@ -884,6 +932,10 @@ def wait_until(condition: Callable[[Trace], object]) -> Step:
     return ("wait_until", condition)
 
 
+def once_started(tool: SyncTool) -> Step:
+    return (0.1, *wait_until(lambda _: tool.started.is_set()))
+
+
 def running(thread: str, at: float = 0) -> list[Step]:
     return [(at, "start_turn")] + [(at, "start_turn", thread)] * (thread != PRIMARY)
 
@@ -917,9 +969,10 @@ def run(
     client_options: dict[str, Any] | None = None,
     latency: float = 0,
     page_size: int = 1000,
-    custom_permissions: bool = False,
+    custom_permissions: bool = True,
     lists_pending: bool = True,
     self_hosted: bool = False,
+    async_tools: str | None = None,
     **runner_options: Any,
 ) -> Trace:
     """A step's action may be `cancel_consumer`, or a function of the session that returns candidate actions, and the
@@ -934,6 +987,7 @@ def run(
             custom_permissions=custom_permissions,
             lists_pending=lists_pending,
             self_hosted=self_hosted,
+            async_tools=async_tools,
         )
         session.on_close = lambda stream: watch.stream_closed(session, stream)
         trace = session.trace

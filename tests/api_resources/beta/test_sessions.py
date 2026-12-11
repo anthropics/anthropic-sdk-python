@@ -34,6 +34,7 @@ class TestSessions:
         session = client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -409,6 +410,7 @@ class TestAsyncSessions:
         session = await async_client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",

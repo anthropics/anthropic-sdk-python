@@ -9,7 +9,7 @@ __all__ = ["BetaClaudeTagBundle"]
 
 class BetaClaudeTagBundle(BaseModel):
     """
-    A named set of access that Claude can use in a Slack channel or a Slack workspace: connectors, repositories and credentials. Created and edited in claude.ai; Update Bundle also changes its instructions.
+    A named set of access that Claude can use in a Slack channel or a Slack workspace: connectors, Plugins, repositories and credentials. Created and edited in claude.ai; this API also changes its instructions, Plugins and repositories.
     """
 
     id: str

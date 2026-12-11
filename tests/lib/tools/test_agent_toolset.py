@@ -1250,7 +1250,8 @@ async def test_bash_kills_the_jobs_of_a_shell_that_ended_after_its_watchdog(bash
 async def test_bash_leaves_no_process_behind(bash: Any) -> None:
     def processes_naming(pid: str) -> list[str]:
         lines = subprocess.check_output(["ps", "-eww", "-o", "pid=,pgid=,args="], text=True).splitlines()
-        return [line for line in lines if pid in line.replace("-", " ").split()]
+        # Another process can have the same number among its arguments, so of those only the watchdog's last one counts.
+        return [line for line in lines if pid in line.split()[:2] or line.endswith(f" -{pid}")]
 
     shell = await bash.call({"command": "echo $$"})
     assert len(processes_naming(shell)) == 2

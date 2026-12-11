@@ -18,7 +18,6 @@ Model: TypeAlias = Union[
         "claude-opus-5",
         "claude-opus-4-8",
         "claude-opus-4-7",
-        "claude-mythos-preview",
         "claude-opus-4-6",
         "claude-sonnet-4-6",
         "claude-haiku-4-5",

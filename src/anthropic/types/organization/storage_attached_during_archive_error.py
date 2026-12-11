@@ -8,7 +8,7 @@ __all__ = ["StorageAttachedDuringArchiveError"]
 
 class StorageAttachedDuringArchiveError(ConflictError):
     """
-    The Workspace was archived, but External Storage was attached to it during the archive and is still attached. To detach it, archive the Workspace again as a caller with the `org:external-storage:use` permission.
+    The Workspace was archived, but External Storage was attached to it during the archive and is still attached. To detach it, archive the Workspace again as a caller with the `data-controls:external-storage:attach` permission.
     """
 
     error_code: Literal["storage_attached_during_archive"]  # pyright: ignore[reportIncompatibleVariableOverride]
