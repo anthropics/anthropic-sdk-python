@@ -17,11 +17,11 @@ from ._types import (
 )
 from ._utils import (
     is_given,
-    is_mapping_t,
     get_async_library,
 )
 from ._compat import cached_property
 from ._version import __version__
+from .lib._env import with_environment_headers
 from ._constants import ANTHROPIC_API_VERSION
 from ._streaming import Stream as Stream, AsyncStream as AsyncStream
 from ._middleware import MiddlewareInput
@@ -224,15 +224,6 @@ class Anthropic(SyncAPIClient):
         if base_url is None:
             base_url = f"https://api.anthropic.com"
 
-        custom_headers_env = os.environ.get("ANTHROPIC_CUSTOM_HEADERS")
-        if custom_headers_env is not None:
-            parsed: dict[str, str] = {}
-            for line in custom_headers_env.split("\n"):
-                colon = line.find(":")
-                if colon >= 0:
-                    parsed[line[:colon].strip()] = line[colon + 1 :].strip()
-            default_headers = {**parsed, **(default_headers if is_mapping_t(default_headers) else {})}
-
         credential_headers: dict[str, str] = {}
         credential_base_url: str | None = None
         if config is not None:
@@ -279,7 +270,7 @@ class Anthropic(SyncAPIClient):
             timeout=timeout,
             open_telemetry=open_telemetry,
             http_client=http_client,
-            custom_headers=default_headers,
+            custom_headers=with_environment_headers(default_headers),
             custom_query=default_query,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
@@ -635,15 +626,6 @@ class AsyncAnthropic(AsyncAPIClient):
         if base_url is None:
             base_url = f"https://api.anthropic.com"
 
-        custom_headers_env = os.environ.get("ANTHROPIC_CUSTOM_HEADERS")
-        if custom_headers_env is not None:
-            parsed: dict[str, str] = {}
-            for line in custom_headers_env.split("\n"):
-                colon = line.find(":")
-                if colon >= 0:
-                    parsed[line[:colon].strip()] = line[colon + 1 :].strip()
-            default_headers = {**parsed, **(default_headers if is_mapping_t(default_headers) else {})}
-
         credential_headers: dict[str, str] = {}
         credential_base_url: str | None = None
         if config is not None:
@@ -683,7 +665,7 @@ class AsyncAnthropic(AsyncAPIClient):
             timeout=timeout,
             open_telemetry=open_telemetry,
             http_client=http_client,
-            custom_headers=default_headers,
+            custom_headers=with_environment_headers(default_headers),
             custom_query=default_query,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
