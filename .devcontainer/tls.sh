@@ -1,4 +1,4 @@
-# Gives the programs in this dev container the same TLS settings as in CI. ssh, curl's SFTP and Ubuntu's wget need their own.
+# Gives the programs in this dev container the same TLS settings as in CI. ssh and curl's SFTP need their own.
 sudo tee -a /etc/ssl/openssl.cnf <<'EOF'
 [default]
 config_diagnostics = 0
@@ -21,7 +21,7 @@ sudo mkdir -p /etc/gnutls
 printf '%s\n' '[overrides]' 'tls-disabled-kx = dhe-rsa' 'tls-disabled-group = group-ffdhe'{2048,3072,4096,6144,8192} 'insecure-sig = dsa-sha'{1,224,256,384,512,3-{224,256,384,512}} |
   sudo tee -a /etc/gnutls/config
 sudo find /usr/lib/jvm -name java.security -exec sed -i 's/^jdk.tls.disabledAlgorithms=/&DiffieHellman, DSA, /' {} +
+if wget --version | grep -q ssl/openssl; then echo 'ciphers = DEFAULT:!kDHE:!kRSA' | sudo tee -a /etc/wgetrc; fi
 
 printf '%s\n' 'Host *' '    KexAlgorithms -diffie-hellman-*' | sudo tee -a /etc/ssh/ssh_config
 mkdir -p ~/.config && sudo mkdir -p /root/.config && echo 'proto = "-sftp,-scp,-rtmpe,-rtmpte"' | sudo tee -a /root/.config/curlrc >> ~/.config/curlrc
-if wget --version | grep -q ssl/openssl; then echo 'ciphers = DEFAULT:!kDHE:!kRSA' | sudo tee -a /etc/wgetrc; fi
