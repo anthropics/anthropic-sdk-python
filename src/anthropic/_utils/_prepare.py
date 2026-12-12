@@ -189,7 +189,7 @@ async def async_read_base64(file: Base64FileInput) -> str:
     if isinstance(file, pathlib.Path):
         return b64encode(file, await anyio.Path(file).read_bytes())
 
-    return b64encode(file, readable(file).read())
+    return b64encode(file, await anyio.to_thread.run_sync(readable(file).read))
 
 
 def readable(file: Base64FileInput) -> IO[bytes]:

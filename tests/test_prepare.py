@@ -10,6 +10,7 @@ import base64
 import logging
 import pathlib
 import ipaddress
+import threading
 from types import MappingProxyType
 from typing import Any, cast
 from datetime import date, datetime, timezone, timedelta
@@ -580,6 +581,22 @@ async def test_base64_file_input(send: Send, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(MARKERS_ATTR, ())
     with pytest.raises(TypeError, match="is not JSON serializable"):
         await send(b64_obj(SAMPLE_FILE_PATH))
+
+
+async def test_async_base64_file_object_is_read_off_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MARKERS_ATTR, MARKERS)
+
+    class Reader(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            self.read_thread = threading.get_ident()
+            return super().read(size)
+
+    reader = Reader(b"Hello, world!")
+    event_loop_thread = threading.get_ident()
+    prepared = await async_prepare_request_data(b64_obj(reader), location="body")
+
+    assert prepared == b64_obj("SGVsbG8sIHdvcmxkIQ==")
+    assert reader.read_thread != event_loop_thread
 
 
 async def test_get_does_not_prepare_a_body(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
