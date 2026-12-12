@@ -313,6 +313,7 @@ async def test_custom_headers_from_the_environment(
 
     monkeypatch.setenv(
         "ANTHROPIC_CUSTOM_HEADERS",
+        "X-Argument: first\n"
         "x-environment: environment\nno colon\n x-spaces :  a b \nx-colons: a:b\nx-argument: environment\nx-request: environment",
     )
     client = construct(
