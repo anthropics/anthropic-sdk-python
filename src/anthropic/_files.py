@@ -72,6 +72,13 @@ def _transform_file(file: FileTypes) -> HttpxFileTypes:
         return file
 
     if is_tuple_t(file):
+        if len(file) == 4:
+            return (
+                file[0] or file_name(file[1]),
+                read_file_content(file[1]),
+                file[2],
+                dict(file[3]),
+            )
         return (file[0] or file_name(file[1]), read_file_content(file[1]), *file[2:])
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")
@@ -129,6 +136,13 @@ async def _async_transform_file(file: FileTypes) -> HttpxFileTypes:
         return file
 
     if is_tuple_t(file):
+        if len(file) == 4:
+            return (
+                file[0] or file_name(file[1]),
+                await async_read_file_content(file[1]),
+                file[2],
+                dict(file[3]),
+            )
         return (file[0] or file_name(file[1]), await async_read_file_content(file[1]), *file[2:])
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")

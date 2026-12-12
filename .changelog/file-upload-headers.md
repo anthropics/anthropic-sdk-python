@@ -1,0 +1,1 @@
+Fix file uploads that use a four-element tuple with per-file headers. Synchronous and asynchronous uploads now preserve caller-owned headers and accept immutable mappings while retaining the file content, filename, and explicit content type.

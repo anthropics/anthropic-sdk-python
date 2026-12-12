@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import io
 import os
 import sys
 import copy
@@ -16,7 +17,8 @@ import inspect
 import threading
 import dataclasses
 import tracemalloc
-from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
+from types import MappingProxyType
+from typing import Any, Type, Union, Mapping, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
 from pathlib import Path
 from datetime import date, datetime, timezone
 from typing_extensions import Literal, AsyncIterator, override
@@ -27,7 +29,7 @@ from respx import MockRouter
 from pydantic import ValidationError
 
 from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
-from anthropic._types import Omit, Headers, Timeout, NotGiven, not_given
+from anthropic._types import Omit, Headers, Timeout, NotGiven, FileTypes, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions
 from anthropic._request import APIRequest
@@ -60,6 +62,37 @@ from .utils import update_env
 T = TypeVar("T")
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 api_key = "my-anthropic-api-key"
+
+
+def _file_upload_headers(kind: str, explicit_content_type: bool) -> Mapping[str, str]:
+    headers = {"X-Custom": "retain"}
+    if explicit_content_type:
+        headers["CoNtEnT-TyPe"] = "application/custom"
+    if kind == "proxy":
+        return MappingProxyType(headers)
+    if kind == "httpx":
+        return httpx2.Headers(headers)
+    return headers
+
+
+def _assert_file_upload_request(
+    request: httpx2.Request,
+    headers: Mapping[str, str],
+    original_headers: Mapping[str, str],
+    content: io.BytesIO,
+    explicit_content_type: bool,
+) -> None:
+    body = request.read()
+    assert request.url.path == "/v1/files"
+    assert b'filename="example.txt"' in body
+    assert b"file contents" in body
+    assert b"x-custom: retain\r\n" in body.lower()
+    assert body.lower().count(b"content-type:") == 1
+    expected_content_type = b"application/custom" if explicit_content_type else b"text/plain"
+    assert b"content-type: " + expected_content_type + b"\r\n" in body.lower()
+    assert dict(headers) == original_headers
+    assert content.tell() == len(b"file contents")
+    assert not content.closed
 
 
 def _get_params(client: BaseClient[Any, Any]) -> dict[str, str]:
@@ -209,6 +242,30 @@ def test_default_client_proxy_arguments_beat_environment(
 
 
 class TestAnthropic:
+    @pytest.mark.parametrize("headers_kind", ["dict", "proxy", "httpx"])
+    @pytest.mark.parametrize("content_type", [None, "text/plain"])
+    @pytest.mark.parametrize("explicit_content_type", [False, True])
+    @pytest.mark.respx(base_url=base_url, assert_all_called=False)
+    def test_file_tuple_headers_are_not_mutated(
+        self,
+        client: Anthropic,
+        respx_mock: MockRouter,
+        headers_kind: str,
+        content_type: str | None,
+        explicit_content_type: bool,
+    ) -> None:
+        headers = _file_upload_headers(headers_kind, explicit_content_type)
+        original_headers = dict(headers)
+        respx_mock.post("/v1/files").mock(return_value=httpx2.Response(200, json={}))
+        with io.BytesIO(b"file contents") as content:
+            file: FileTypes = ("example.txt", content, content_type, headers)
+            response = client.beta.files.with_raw_response.upload(file=file)
+            assert response.status_code == 200
+            assert len(respx_mock.calls) == 1
+            _assert_file_upload_request(
+                respx_mock.calls.last.request, headers, original_headers, content, explicit_content_type
+            )
+
     @pytest.mark.respx(base_url=base_url)
     def test_user_profile_id_header(self, respx_mock: MockRouter, client: Anthropic) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json={}))
@@ -2212,6 +2269,30 @@ class TestAnthropic:
 
 
 class TestAsyncAnthropic:
+    @pytest.mark.parametrize("headers_kind", ["dict", "proxy", "httpx"])
+    @pytest.mark.parametrize("content_type", [None, "text/plain"])
+    @pytest.mark.parametrize("explicit_content_type", [False, True])
+    @pytest.mark.respx(base_url=base_url, assert_all_called=False)
+    async def test_file_tuple_headers_are_not_mutated(
+        self,
+        async_client: AsyncAnthropic,
+        respx_mock: MockRouter,
+        headers_kind: str,
+        content_type: str | None,
+        explicit_content_type: bool,
+    ) -> None:
+        headers = _file_upload_headers(headers_kind, explicit_content_type)
+        original_headers = dict(headers)
+        respx_mock.post("/v1/files").mock(return_value=httpx2.Response(200, json={}))
+        with io.BytesIO(b"file contents") as content:
+            file: FileTypes = ("example.txt", content, content_type, headers)
+            response = await async_client.beta.files.with_raw_response.upload(file=file)
+            assert response.status_code == 200
+            assert len(respx_mock.calls) == 1
+            _assert_file_upload_request(
+                respx_mock.calls.last.request, headers, original_headers, content, explicit_content_type
+            )
+
     @pytest.mark.respx(base_url=base_url)
     async def test_user_profile_id_header(self, respx_mock: MockRouter, async_client: AsyncAnthropic) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json={}))
