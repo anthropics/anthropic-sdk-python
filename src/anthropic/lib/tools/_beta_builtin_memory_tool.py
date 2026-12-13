@@ -515,12 +515,14 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
 
         content = _read_file_content(full_path, command.path)
 
-        count = content.count(command.old_str)
-        if count == 0:
+        pos = content.find(command.old_str)
+        if pos == -1:
             raise ToolError(
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
-        elif count > 1:
+
+        # Start one character later so overlapping matches also count.
+        if content.find(command.old_str, pos + 1) != -1:
             matching_lines: List[int] = []
             start = 0
             while True:
@@ -533,7 +535,6 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
 
-        pos = content.find(command.old_str)
         changed_line_index = content[:pos].count("\n")
         new_content = content.replace(command.old_str, command.new_str)
         _atomic_write_file(full_path, new_content)
@@ -814,12 +815,14 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
 
         content = await _async_read_file_content(full_path, command.path)
 
-        count = content.count(command.old_str)
-        if count == 0:
+        pos = content.find(command.old_str)
+        if pos == -1:
             raise ToolError(
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
-        elif count > 1:
+
+        # Start one character later so overlapping matches also count.
+        if content.find(command.old_str, pos + 1) != -1:
             matching_lines: List[int] = []
             start = 0
             while True:
@@ -832,7 +835,6 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
 
-        pos = content.find(command.old_str)
         changed_line_index = content[:pos].count("\n")
         new_content = content.replace(command.old_str, command.new_str)
         await _async_atomic_write_file(full_path, new_content)

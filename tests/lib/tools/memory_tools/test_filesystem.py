@@ -302,6 +302,21 @@ class TestBetaLocalFilesystemMemoryTool:
                 )
             )
 
+    def test_str_replace_rejects_overlapping_matches(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
+    ) -> None:
+        path = sync_local_filesystem_tool.memory_root / "overlap.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"A\nA\nA")
+
+        with pytest.raises(ToolError, match="in lines: 1, 2"):
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/overlap.txt", old_str="A\nA", new_str="B"
+                )
+            )
+        assert path.read_bytes() == b"A\nA\nA"
+
     def test_str_replace_error_for_non_existent_file(
         self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
     ) -> None:
@@ -927,6 +942,21 @@ class TestBetaAsyncLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    async def test_str_replace_rejects_overlapping_matches(
+        self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
+    ) -> None:
+        path = Path(str(async_local_filesystem_tool.memory_root)) / "overlap.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"A\nA\nA")
+
+        with pytest.raises(ToolError, match="in lines: 1, 2"):
+            await async_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/overlap.txt", old_str="A\nA", new_str="B"
+                )
+            )
+        assert path.read_bytes() == b"A\nA\nA"
 
     async def test_str_replace_error_for_non_existent_file(
         self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
