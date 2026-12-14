@@ -15,7 +15,6 @@ from ...._response import (
     async_to_streamed_response_wrapper,
 )
 from ...._base_client import make_request_options
-from ....types.beta.organization import BetaComplianceSettingsStateParam
 from ....types.anthropic_beta_param import AnthropicBetaParam
 from ....types.beta.organization.beta_compliance_settings import BetaComplianceSettings
 from ....types.beta.organization.beta_compliance_settings_state_param import BetaComplianceSettingsStateParam

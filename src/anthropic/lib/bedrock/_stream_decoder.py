@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import sys
 import json
 from typing import TYPE_CHECKING, Any, Dict, Iterator, AsyncIterator, cast
+from datetime import timedelta
+from typing_extensions import override
+
+import httpx2
 
 from ..._utils import lru_cache
 from ..._streaming import ServerSentEvent
@@ -9,6 +14,61 @@ from ..._streaming import ServerSentEvent
 if TYPE_CHECKING:
     from botocore.model import Shape
     from botocore.eventstream import EventStreamMessage
+
+
+def to_sse_response(response: httpx2.Response) -> httpx2.Response:
+    headers = response.headers.copy()
+    headers.pop("content-encoding", None)
+    headers.pop("content-length", None)
+    headers["content-type"] = "text/event-stream"
+    return httpx2.Response(
+        status_code=response.status_code,
+        headers=headers,
+        stream=SSEBody(response),
+        request=response.request,
+        extensions=response.extensions,
+        history=response.history,
+    )
+
+
+class SSEBody(httpx2.SyncByteStream, httpx2.AsyncByteStream):
+    def __init__(self, response: httpx2.Response) -> None:
+        self._response = response
+
+    @property
+    def elapsed(self) -> timedelta:
+        """`httpx2.Response.elapsed` reads this from `response.stream`."""
+        return self._response.elapsed
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        # Named so that it outlives the `finally`, as dropping it closes the response.
+        events = AWSEventStreamDecoder().iter_bytes(self._response.iter_bytes())
+        try:
+            for sse in events:
+                yield encode_sse(sse)
+        finally:
+            # As in `Stream`: closing a connection while Python exits can crash it.
+            if sys.is_finalizing():
+                self._response.is_closed = True
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for sse in AWSEventStreamDecoder().aiter_bytes(self._response.aiter_bytes()):
+            yield encode_sse(sse)
+
+    @override
+    def close(self) -> None:
+        self._response.close()
+
+    @override
+    async def aclose(self) -> None:
+        await self._response.aclose()
+
+
+def encode_sse(sse: ServerSentEvent) -> bytes:
+    data = sse.data.replace("\n", "\ndata: ")
+    return f"event: {sse.event}\ndata: {data}\n\n".encode()
 
 
 @lru_cache(maxsize=None)

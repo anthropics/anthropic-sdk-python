@@ -26,7 +26,7 @@ import pytest
 from respx import MockRouter
 from pydantic import ValidationError
 
-from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
+from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient
 from anthropic._types import Omit, Headers, Timeout, NotGiven, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions

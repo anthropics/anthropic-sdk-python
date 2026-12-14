@@ -10,7 +10,7 @@ Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runner
 
 ### Who owns which files
 
-- **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them.
+- **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them, except the files of the Amazon Bedrock client: `lib/bedrock/` (apart from `_mantle.py` and `_stream.py`), `lib/_env.py`, `lib/_platform_client.py`, `lib/aws/_auth.py`, and `tests/lib/test_bedrock.py`.
 - **Everything else comes from the generator, with custom code mixed in.** Generated files carry no marker comment. Hand-written methods, imports, and whole blocks sit inside many of them, including core modules such as `_client.py` and `_base_client.py`. So a file's location doesn't tell you who owns a given line. The next section says how to tell.
 - **`.stats.yml` and `.github/workflows` are generator-owned too.** Avoid editing them, because the next codegen push rewrites them and a change tends to conflict.
 - **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it. Each package's `NOTICE.md` lists any local changes, so carry those over when you re-copy.

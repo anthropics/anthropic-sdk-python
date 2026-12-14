@@ -307,30 +307,30 @@ class TestResolveApiKey:
 
 class TestResolveRegion:
     def test_returns_arg_when_provided(self) -> None:
-        assert resolve_region("us-west-2") == "us-west-2"
+        assert resolve_region("us-west-2", aws_profile=None, required=True) == "us-west-2"
 
     def test_returns_aws_region_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AWS_REGION", "eu-west-1")
-        assert resolve_region(None) == "eu-west-1"
+        assert resolve_region(None, aws_profile=None, required=True) == "eu-west-1"
 
     def test_returns_aws_default_region_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AWS_REGION", raising=False)
         monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-southeast-1")
-        assert resolve_region(None) == "ap-southeast-1"
+        assert resolve_region(None, aws_profile=None, required=True) == "ap-southeast-1"
 
     def test_aws_region_takes_precedence_over_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AWS_REGION", "us-east-1")
         monkeypatch.setenv("AWS_DEFAULT_REGION", "us-west-2")
-        assert resolve_region(None) == "us-east-1"
+        assert resolve_region(None, aws_profile=None, required=True) == "us-east-1"
 
     def test_arg_takes_precedence_over_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AWS_REGION", "us-east-1")
-        assert resolve_region("eu-central-1") == "eu-central-1"
+        assert resolve_region("eu-central-1", aws_profile=None, required=True) == "eu-central-1"
 
     def test_returns_none_when_no_source(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AWS_REGION", raising=False)
         monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
-        assert resolve_region(None) is None
+        assert resolve_region(None, aws_profile=None, required=True) is None
 
 
 # --- resolve_workspace_id ---

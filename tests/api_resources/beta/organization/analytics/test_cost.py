@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncReportPageCursor, AsyncReportPageCursor
-from anthropic.types.beta.organization.analytics import (
-    BetaAnalyticsCostItem,
-)
+from anthropic.types.beta.organization.analytics import BetaAnalyticsCostItem
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -57,7 +55,10 @@ class TestCost:
             session_ids=["sesn_0187kPDyNCwibNNvfaPEApCJ"],
             slack_channel_ids=["C0123ABCDEF"],
             speeds=["fast"],
-            tags={"claude_project": {"foo": ["string"]}},
+            tags={
+                "claude_apps": {"foo": ["string"]},
+                "claude_project": {"foo": ["string"]},
+            },
             time_bucket_width="1d",
             user_profile_ids=["uprof_01M33NeYUQK2WV9PpYcsPHLi"],
             workspace_ids=["wrkspc_01AbCdEfGhJkLmNpQrStUvWx"],
@@ -136,7 +137,10 @@ class TestAsyncCost:
             session_ids=["sesn_0187kPDyNCwibNNvfaPEApCJ"],
             slack_channel_ids=["C0123ABCDEF"],
             speeds=["fast"],
-            tags={"claude_project": {"foo": ["string"]}},
+            tags={
+                "claude_apps": {"foo": ["string"]},
+                "claude_project": {"foo": ["string"]},
+            },
             time_bucket_width="1d",
             user_profile_ids=["uprof_01M33NeYUQK2WV9PpYcsPHLi"],
             workspace_ids=["wrkspc_01AbCdEfGhJkLmNpQrStUvWx"],

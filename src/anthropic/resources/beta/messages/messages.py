@@ -525,6 +525,8 @@ class Messages(SyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          BetaMCPServerNameInvalidError:
+
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
@@ -986,6 +988,8 @@ class Messages(SyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          BetaMCPServerNameInvalidError:
+
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
@@ -1446,6 +1450,8 @@ class Messages(SyncAPIResource):
           ImageDimensionsTooLargeError:
 
           InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
 
           MediaDownloadFailedError:
 
@@ -2441,6 +2447,8 @@ class Messages(SyncAPIResource):
 
           DocumentTextLimitExceededError:
 
+          BetaMCPServerNameInvalidError:
+
           MediaProcessingFailedError:
 
           OrganizationOnHoldError:
@@ -2934,6 +2942,8 @@ class AsyncMessages(AsyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          BetaMCPServerNameInvalidError:
+
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
@@ -3395,6 +3405,8 @@ class AsyncMessages(AsyncAPIResource):
 
           InferenceGeoRequiredError:
 
+          BetaMCPServerNameInvalidError:
+
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
@@ -3855,6 +3867,8 @@ class AsyncMessages(AsyncAPIResource):
           ImageDimensionsTooLargeError:
 
           InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
 
           MediaDownloadFailedError:
 
@@ -4849,6 +4863,8 @@ class AsyncMessages(AsyncAPIResource):
           CompactionToolChangesMismatchError:
 
           DocumentTextLimitExceededError:
+
+          BetaMCPServerNameInvalidError:
 
           MediaProcessingFailedError:
 

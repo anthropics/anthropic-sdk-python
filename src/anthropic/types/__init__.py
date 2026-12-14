@@ -19,6 +19,7 @@ from .shared import (
     GatewayTimeoutError as GatewayTimeoutError,
     InvalidRequestError as InvalidRequestError,
     NotFoundErrorObject as NotFoundErrorObject,
+    SkillNameTakenError as SkillNameTakenError,
     CMEKKeyDisabledError as CMEKKeyDisabledError,
     RateLimitErrorObject as RateLimitErrorObject,
     StorageNotReadyError as StorageNotReadyError,
@@ -27,12 +28,14 @@ from .shared import (
     RampLimitExceededError as RampLimitExceededError,
     CMEKKeyUnreachableError as CMEKKeyUnreachableError,
     OrganizationOnHoldError as OrganizationOnHoldError,
+    UnsupportedCharsetError as UnsupportedCharsetError,
     AuthenticationErrorObject as AuthenticationErrorObject,
     GatewayTimeoutErrorObject as GatewayTimeoutErrorObject,
     InferenceGeoRequiredError as InferenceGeoRequiredError,
     InvalidRequestErrorObject as InvalidRequestErrorObject,
     CMEKKeyNetworkBlockedError as CMEKKeyNetworkBlockedError,
     LinkedBillingRequiredError as LinkedBillingRequiredError,
+    SkillNameTakenErrorDetails as SkillNameTakenErrorDetails,
     CMEKContextUnavailableError as CMEKContextUnavailableError,
     CMEKKeyDisabledErrorDetails as CMEKKeyDisabledErrorDetails,
     StorageNotReadyErrorDetails as StorageNotReadyErrorDetails,
@@ -43,6 +46,7 @@ from .shared import (
     ContractSpendLimitReachedError as ContractSpendLimitReachedError,
     EnforcedSpendLimitReachedError as EnforcedSpendLimitReachedError,
     OrganizationOnHoldErrorDetails as OrganizationOnHoldErrorDetails,
+    UnsupportedCharsetErrorDetails as UnsupportedCharsetErrorDetails,
     ParentOrganizationRequiredError as ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError as RequestBodyEncodingInvalidError,
     InferenceGeoRequiredErrorDetails as InferenceGeoRequiredErrorDetails,
@@ -374,7 +378,6 @@ from .web_fetch_tool_20260209_param import WebFetchTool20260209Param as WebFetch
 from .web_fetch_tool_20260309_param import WebFetchTool20260309Param as WebFetchTool20260309Param
 from .web_fetch_tool_20260318_param import WebFetchTool20260318Param as WebFetchTool20260318Param
 from .web_search_result_block_param import WebSearchResultBlockParam as WebSearchResultBlockParam
-from .beta_unsupported_charset_error import BetaUnsupportedCharsetError as BetaUnsupportedCharsetError
 from .browser_close_tab_config_param import BrowserCloseTabConfigParam as BrowserCloseTabConfigParam
 from .browser_list_tabs_config_param import BrowserListTabsConfigParam as BrowserListTabsConfigParam
 from .browser_new_tab_tool_use_block import BrowserNewTabToolUseBlock as BrowserNewTabToolUseBlock
@@ -472,6 +475,7 @@ from .web_fetch_tool_result_error_block import WebFetchToolResultErrorBlock as W
 from .web_fetch_url_source_except_param import WebFetchURLSourceExceptParam as WebFetchURLSourceExceptParam
 from .web_search_tool_result_error_code import WebSearchToolResultErrorCode as WebSearchToolResultErrorCode
 from .beta_ip_not_in_allowed_range_error import BetaIPNotInAllowedRangeError as BetaIPNotInAllowedRangeError
+from .beta_mcp_server_name_invalid_error import BetaMCPServerNameInvalidError as BetaMCPServerNameInvalidError
 from .browser_file_upload_tool_use_block import BrowserFileUploadToolUseBlock as BrowserFileUploadToolUseBlock
 from .browser_get_page_text_config_param import BrowserGetPageTextConfigParam as BrowserGetPageTextConfigParam
 from .browser_left_mouse_up_config_param import BrowserLeftMouseUpConfigParam as BrowserLeftMouseUpConfigParam
@@ -582,9 +586,6 @@ from .bash_code_execution_result_block_param import (
 )
 from .beta_remote_sessions_not_enabled_error import (
     BetaRemoteSessionsNotEnabledError as BetaRemoteSessionsNotEnabledError,
-)
-from .beta_unsupported_charset_error_details import (
-    BetaUnsupportedCharsetErrorDetails as BetaUnsupportedCharsetErrorDetails,
 )
 from .browser_javascript_exec_tool_use_block import (
     BrowserJavascriptExecToolUseBlock as BrowserJavascriptExecToolUseBlock,
@@ -734,6 +735,9 @@ from .bash_code_execution_tool_result_error_code import (
 )
 from .beta_ip_not_in_allowed_range_error_details import (
     BetaIPNotInAllowedRangeErrorDetails as BetaIPNotInAllowedRangeErrorDetails,
+)
+from .beta_mcp_server_name_invalid_error_details import (
+    BetaMCPServerNameInvalidErrorDetails as BetaMCPServerNameInvalidErrorDetails,
 )
 from .browser_state_change_download_failed_param import (
     BrowserStateChangeDownloadFailedParam as BrowserStateChangeDownloadFailedParam,

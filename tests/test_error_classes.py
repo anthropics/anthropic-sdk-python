@@ -186,10 +186,8 @@ async def test_message_has_the_path_as_sent(
         else:
             await async_client.get(path, cast_to=httpx2.Response)
 
-    assert (
-        error.value.message
-        == '400 Something went wrong. (error_code: example_error_code_in_body, request_id: example_request_id_in_header, path: /foo/a%20b%2Fc%0Ad, type: example_type_in_body)\n\n{\n  "error_code": "example_error_code_in_body",\n  "retry_after": 3\n}'
-    )
+    message = '400 Something went wrong. (error_code: example_error_code_in_body, request_id: example_request_id_in_header, path: /foo/a%20b%2Fc%0Ad, type: example_type_in_body)\n\n{\n  "error_code": "example_error_code_in_body",\n  "retry_after": 3\n}'
+    assert error.value.message == message
 
 
 @pytest.mark.respx(base_url=base_url)
@@ -213,7 +211,5 @@ async def test_message_of_an_error_event_has_no_status_code(
             async for _ in await async_client.get("/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]):
                 pass
 
-    assert (
-        error.value.message
-        == 'Something went wrong. (error_code: example_error_code_in_body, request_id: example_request_id_in_header, path: /foo, type: example_type_in_body)\n\n{\n  "error_code": "example_error_code_in_body",\n  "retry_after": 3\n}'
-    )
+    message = 'Something went wrong. (error_code: example_error_code_in_body, request_id: example_request_id_in_header, path: /foo, type: example_type_in_body)\n\n{\n  "error_code": "example_error_code_in_body",\n  "retry_after": 3\n}'
+    assert error.value.message == message

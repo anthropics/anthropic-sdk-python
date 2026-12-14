@@ -1,11 +1,15 @@
+import os
 import re
+import sys
 import threading
 from typing import Dict, List, Type, Union, Optional, cast
+from pathlib import Path
 from typing_extensions import Protocol
 
 import httpx2
 import pytest
 from respx import MockRouter
+from botocore.exceptions import ProfileNotFound, ConfigParseError
 
 from anthropic import AnthropicAWS, AsyncAnthropicAWS, omit
 from anthropic._exceptions import AnthropicError
@@ -367,6 +371,121 @@ def test_region_constructor_overrides_env(monkeypatch: pytest.MonkeyPatch) -> No
     client = AnthropicAWS(api_key="test-key", aws_region="eu-west-1", workspace_id="ws-123")
     assert client.aws_region == "eu-west-1"
     assert str(client.base_url).rstrip("/") == "https://aws-external-anthropic.eu-west-1.api.aws"
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    "aws_profile, region", [(None, "us-east-2"), ("custom", "us-west-1")], ids=["default profile", "aws_profile"]
+)
+async def test_region_from_profile_request(
+    sync: bool,
+    aws_profile: Optional[str],
+    region: str,
+    aws_config_file: None,  # noqa: ARG001
+    respx_mock: MockRouter,
+) -> None:
+    respx_mock.post(path="/v1/messages").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    if sync:
+        AnthropicAWS(
+            aws_access_key="AKID", aws_secret_key="secret", aws_profile=aws_profile, workspace_id="ws-123"
+        ).messages.create(max_tokens=1024, messages=[{"role": "user", "content": "Hello"}], model="claude-haiku-4-5")
+    else:
+        await AsyncAnthropicAWS(
+            aws_access_key="AKID", aws_secret_key="secret", aws_profile=aws_profile, workspace_id="ws-123"
+        ).messages.create(max_tokens=1024, messages=[{"role": "user", "content": "Hello"}], model="claude-haiku-4-5")
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert call.request.url.host == f"aws-external-anthropic.{region}.api.aws"
+    assert f"/{region}/aws-external-anthropic/aws4_request" in call.request.headers["Authorization"]
+
+
+@_aws_client_classes
+def test_region_precedence(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert client_cls(api_key="test-key", workspace_id="ws-123").aws_region == "us-east-2"
+
+    monkeypatch.setenv("AWS_PROFILE", "custom")
+    assert client_cls(api_key="test-key", workspace_id="ws-123").aws_region == "us-west-1"
+    assert client_cls(skip_auth=True, aws_profile="default").aws_region == "us-east-2"
+
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-1")
+    assert client_cls(api_key="test-key", workspace_id="ws-123").aws_region == "eu-west-1"
+    assert client_cls(aws_profile="custom", workspace_id="ws-123").aws_region == "eu-west-1"
+
+    client = client_cls(aws_profile="custom", aws_region="ap-northeast-1", workspace_id="ws-123")
+    assert client.aws_region == "ap-northeast-1"
+    assert str(client.base_url).rstrip("/") == "https://aws-external-anthropic.ap-northeast-1.api.aws"
+
+
+@_aws_client_classes
+def test_region_from_missing_profile(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+) -> None:
+    with pytest.raises(AnthropicError, match=r"No AWS region was provided.*The config profile \(missing\)") as exc_info:
+        client_cls(aws_profile="missing", workspace_id="ws-123")
+
+    assert isinstance(exc_info.value.__cause__, ProfileNotFound)
+
+
+@_aws_client_classes
+def test_region_from_malformed_config_file(
+    client_cls: _AWSClientClass, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "config").write_text("[default\n")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+
+    with pytest.raises(AnthropicError, match="No AWS region was provided.*Unable to parse config file") as exc_info:
+        client_cls(workspace_id="ws-123")
+
+    assert isinstance(exc_info.value.__cause__, ConfigParseError)
+
+
+@_aws_client_classes
+def test_empty_region_variable(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AWS_REGION", "")
+    assert client_cls(api_key="test-key", workspace_id="ws-123").aws_region == "us-east-2"
+
+    # `botocore` reads this one itself, ahead of the profile.
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "")
+    with pytest.raises(AnthropicError, match="No AWS region was provided and no base_url"):
+        client_cls(api_key="test-key", workspace_id="ws-123")
+
+
+@_aws_client_classes
+def test_profile_is_not_read_when_no_region_is_needed(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AWS_PROFILE", "missing")
+
+    assert client_cls(api_key="test-key", base_url="https://example.com", workspace_id="ws-123").aws_region is None
+    assert client_cls(skip_auth=True, base_url="https://example.com").aws_region is None
+
+    monkeypatch.setenv("ANTHROPIC_AWS_BASE_URL", "https://example.com")
+    assert client_cls(api_key="test-key", workspace_id="ws-123").aws_region is None
+
+
+@_aws_client_classes
+def test_profile_is_not_read_without_boto3(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "boto3", None)
+
+    with pytest.raises(AnthropicError, match="No AWS region was provided and no base_url"):
+        client_cls(api_key="test-key", workspace_id="ws-123")
 
 
 def test_base_url_override() -> None:
@@ -772,6 +891,24 @@ def test_copy_region_change_rederives_base_url(client_cls: _AWSClientClass, monk
 
     chained = copied.with_options(aws_region="ap-northeast-1")
     assert str(chained.base_url).rstrip("/") == "https://aws-external-anthropic.ap-northeast-1.api.aws"
+
+
+@_aws_client_classes
+def test_copy_keeps_region_from_profile(
+    client_cls: _AWSClientClass,
+    aws_config_file: None,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = client_cls(aws_access_key="AKID", aws_secret_key="secret", workspace_id="ws-123")
+    monkeypatch.setenv("AWS_CONFIG_FILE", os.devnull)
+
+    copied = client.with_options(max_retries=0)
+    assert copied.aws_region == "us-east-2"
+    assert str(copied.base_url).rstrip("/") == "https://aws-external-anthropic.us-east-2.api.aws"
+
+    moved = client.with_options(aws_region="ap-northeast-1")
+    assert moved.aws_region == "ap-northeast-1"
+    assert str(moved.base_url).rstrip("/") == "https://aws-external-anthropic.ap-northeast-1.api.aws"
 
 
 @_aws_client_classes

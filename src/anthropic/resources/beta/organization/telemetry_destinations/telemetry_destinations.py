@@ -25,11 +25,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import (
-    BetaTelemetryDestinationStateParams,
-    BetaTelemetryDestinationTracesParams,
-    BetaTelemetryDestinationWorkspacesParams,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_telemetry_destination import BetaTelemetryDestination
 from .....types.beta.organization.beta_deleted_telemetry_destination import BetaDeletedTelemetryDestination
@@ -74,7 +69,7 @@ class TelemetryDestinations(SyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -597,7 +592,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
