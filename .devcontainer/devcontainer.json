@@ -7,9 +7,6 @@
     "context": ".."
   },
 
-  "containerEnv": {
-    "NODE_OPTIONS": "--import=data:text/javascript,import%20tls%20from'node:tls';tls.DEFAULT_CIPHERS+=':!kDHE'"
-  },
   "onCreateCommand": "tr -d '\\r' < .devcontainer/tls.sh | bash || true",
   "postStartCommand": "uv sync --all-extras",
 

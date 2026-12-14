@@ -1,4 +1,4 @@
-# Gives the programs in this dev container the same TLS settings as in CI. ssh and curl's SFTP need their own.
+# Gives the programs in this dev container the same TLS settings as in CI. Node.js, ssh and curl's SFTP need their own.
 sudo tee -a /etc/ssl/openssl.cnf <<'EOF'
 [default]
 config_diagnostics = 0
@@ -23,5 +23,7 @@ printf '%s\n' '[overrides]' 'tls-disabled-kx = dhe-rsa' 'tls-disabled-group = gr
 sudo find /usr/lib/jvm -name java.security -exec sed -i 's/^jdk.tls.disabledAlgorithms=/&DiffieHellman, DSA, /' {} +
 if wget --version | grep -q ssl/openssl; then echo 'ciphers = DEFAULT:!kDHE:!kRSA' | sudo tee -a /etc/wgetrc; fi
 
+# Takes finite-field Diffie-Hellman out of Node.js's own list of ciphers. -z and $ leave alone the copy in its snapshot, which has a checksum.
+sudo find /usr/local -path '*/bin/node' -type f -exec sed -zi 's/:!eNULL:!EXPORT\(:.*CAMELLIA\)$/:!NULL:!EXP:!DH\1/' {} +
 printf '%s\n' 'Host *' '    KexAlgorithms -diffie-hellman-*' | sudo tee -a /etc/ssh/ssh_config
 mkdir -p ~/.config && sudo mkdir -p /root/.config && echo 'proto = "-sftp,-scp,-rtmpe,-rtmpte"' | sudo tee -a /root/.config/curlrc >> ~/.config/curlrc
