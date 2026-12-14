@@ -27,3 +27,4 @@ if wget --version | grep -q ssl/openssl; then echo 'ciphers = DEFAULT:!kDHE:!kRS
 sudo find /usr/local -path '*/bin/node' -type f -exec sed -zi 's/:!eNULL:!EXPORT\(:.*CAMELLIA\)$/:!NULL:!EXP:!DH\1/' {} +
 printf '%s\n' 'Host *' '    KexAlgorithms -diffie-hellman-*' | sudo tee -a /etc/ssh/ssh_config
 mkdir -p ~/.config && sudo mkdir -p /root/.config && echo 'proto = "-sftp,-scp,-rtmpe,-rtmpte"' | sudo tee -a /root/.config/curlrc >> ~/.config/curlrc
+sudo dpkg --purge sq # an OpenPGP program that takes no TLS settings
