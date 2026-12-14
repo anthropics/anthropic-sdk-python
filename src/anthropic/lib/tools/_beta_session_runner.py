@@ -340,6 +340,7 @@ class SessionToolRunner:
         tools: Sequence[BetaAnyRunnableTool],
         max_idle: float | None = DEFAULT_MAX_IDLE,
         max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
+        tool_timeout: float | None = None,
         environment_key: str | None = None,
         extra_headers: Headers | None = None,
     ) -> None:
@@ -354,6 +355,9 @@ class SessionToolRunner:
             of one session thread run one at a time, unless the session has async tools. Then only its calls of
             the same agent toolset tool do, and `write` and `edit` count as one tool. `None` sets no limit. A
             value below 1 raises `ValueError`.
+          tool_timeout: Seconds before a running tool call is cancelled and the runner posts a timeout error
+            result. Defaults to `TOOL_TIMEOUT` (325 s). Set to a larger value for tools that perform
+            long-running work such as extended builds or large file operations.
           environment_key: The Bearer credential of the runner's requests, in place of the client's own.
           extra_headers: Headers to send with each of the runner's requests.
         """
@@ -361,6 +365,7 @@ class SessionToolRunner:
         self.session_id = session_id
         self.tools: Sequence[BetaAnyRunnableTool] = tools
         self.max_idle = max_idle
+        self.tool_timeout: float = tool_timeout if tool_timeout is not None else TOOL_TIMEOUT
         self._max_concurrent_calls = max_concurrent_calls
         self._scoped = _scoped_client(client, environment_key)
         self._sessions = rejecting_non_json(self._scoped.beta.sessions)
@@ -456,6 +461,7 @@ class SessionRun:
             tasks=tasks,
             concurrency_group_of=lambda call: self._view.concurrency_group_of(call),
             after_each=self._act_on_view,
+            tool_timeout=runner.tool_timeout,
         )
         self._countdown = IdleCountdown(runner.max_idle)
         self._reconnect_delay = STREAM_BACKOFF_START
@@ -918,10 +924,10 @@ ConcurrencyGroup = tuple[str | None, str | None]
 
 
 class RunningCall:
-    def __init__(self, event: DispatchedToolUseEvent) -> None:
+    def __init__(self, event: DispatchedToolUseEvent, *, tool_timeout: float) -> None:
         self.event = event
         self.tool_scope = anyio.CancelScope()
-        self.timeout = anyio.move_on_after(TOOL_TIMEOUT)
+        self.timeout = anyio.move_on_after(tool_timeout)
         self.post_scope = anyio.CancelScope()
         self.post_timeout = math.inf
 
@@ -936,11 +942,13 @@ class RunningCalls:
         tasks: TaskGroup,
         concurrency_group_of: Callable[[DispatchedToolUseEvent], ConcurrencyGroup],
         after_each: Callable[[], None],
+        tool_timeout: float,
     ) -> None:
         self._limit = math.inf if limit is None else limit
         self._tasks = tasks
         self._concurrency_group_of = concurrency_group_of
         self._after_each = after_each
+        self._tool_timeout = tool_timeout
         self._finished = anyio.Event()
         self._calls: list[RunningCall] = []
 
@@ -955,7 +963,7 @@ class RunningCalls:
         if any(self._concurrency_group_of(running.event) == concurrency_group for running in self._calls):
             return
 
-        running = RunningCall(call)
+        running = RunningCall(call, tool_timeout=self._tool_timeout)
         self._calls.append(running)
         self._tasks.start_soon(self._run, running, run)
 
@@ -1113,6 +1121,7 @@ async def _run_session_tools(
     tools: Sequence[BetaAnyRunnableTool],
     max_idle: float | None = DEFAULT_MAX_IDLE,
     max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
+    tool_timeout: float | None = None,
     environment_key: str | None = None,
     extra_headers: Headers | None = None,
     send_retry_window: Callable[[], float] = lambda: SEND_RETRY_WINDOW,
@@ -1132,6 +1141,7 @@ async def _run_session_tools(
         tools=tools,
         max_idle=max_idle,
         max_concurrent_calls=max_concurrent_calls,
+        tool_timeout=tool_timeout,
         environment_key=environment_key,
         extra_headers=extra_headers,
     )
