@@ -25,12 +25,10 @@ class BedrockAgentCreateParams(TypedDict, total=False):
     create-session request names no role (see the text of `execution_identity` on
     create session), as an object: `{"type": "aws_role", "role_arn": "<role ARN>"}`.
     This field is required: if a create-agent request names no role, or an empty
-    one, Amazon Bedrock refuses it with a 400 error. The role cannot be set, changed
-    or removed after the agent is created: a different role needs a new agent. This
-    field does not limit the roles of the agent's sessions: a create-session request
-    can name another role. It is not the execution role of the session's sandbox.
-    Only a caller that signs in as an IAM role can send a role, so only such a
-    caller can create an agent.
+    one, Amazon Bedrock refuses it with a 400 error. This field does not limit the
+    roles of the agent's sessions: a create-session request can name another role.
+    It is not the execution role of the session's sandbox. Only a caller that signs
+    in as an IAM role can send a role, so only such a caller can create an agent.
     """
 
     model: Required[Model]
@@ -83,7 +81,7 @@ class BedrockAgentCreateParams(TypedDict, total=False):
     tools: Optional[Iterable[BetaManagedAgentsBedrockAgentToolParams]]
     """Tool configurations available to the agent.
 
-    Maximum 128. Null is treated as an empty array. `web_fetch` and `web_search` are
+    Maximum 256. Null is treated as an empty array. `web_fetch` and `web_search` are
     not supported on Amazon Bedrock: a `configs` entry that names either fails with
     a 400 error.
     """
