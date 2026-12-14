@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import json
 import time
@@ -73,6 +74,7 @@ from ._types import (
     not_given,
 )
 from ._utils import (
+    SENSITIVE_HEADERS,
     SensitiveHeadersFilter,
     is_dict,
     is_list,
@@ -559,6 +561,19 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         response: httpx2.Response,
     ) -> _exceptions.APIStatusError:
         return make_status_error(err_msg, body=body, response=response)
+
+    def _clean_credential_headers(self, request: httpx2.Request) -> None:
+        # no local variable holds a value, as error trackers record the variables of a traceback's frames
+        for name in SENSITIVE_HEADERS.intersection(request.headers):
+            if request.headers[name] != trim_credential(request.headers[name]):
+                request.headers[name] = trim_credential(request.headers[name])
+
+            # h11 rejects these too, but its error quotes the value
+            if re.search(r"[\0\n\r\f\v]", request.headers[name]):
+                raise APIConnectionError(
+                    message=f"The credential for the `{name}` header contains a line break or control character.",
+                    request=request,
+                )
 
     def _make_connection_error(self, request: httpx2.Request, cause: Exception) -> APIConnectionError:
         if not isinstance(cause, httpx2.RequestError):
@@ -1554,6 +1569,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             # `_prepare_request` may sign the headers, and `inject_trace_headers` sets these after it.
             remove_trace_headers(call.span, request.headers)
         self._prepare_request(request)
+        self._clean_credential_headers(request)
 
         kwargs: HttpxSendArgs = {}
         if self.custom_auth is not None:
@@ -2371,6 +2387,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             # `_prepare_request` may sign the headers, and `inject_trace_headers` sets these after it.
             remove_trace_headers(call.span, request.headers)
         await self._prepare_request(request)
+        self._clean_credential_headers(request)
 
         kwargs: HttpxSendArgs = {}
         if self.custom_auth is not None:
@@ -2981,6 +2998,14 @@ def build_headers(*layers: Mapping[str, Union[str, Omit]]) -> tuple[httpx2.Heade
                 headers[name] = value
                 omitted.discard(name.lower())
     return headers, frozenset(omitted)
+
+
+def trim_credential(value: str) -> str:
+    """`value` without whitespace at its ends, and without a line break after a scheme such as `Bearer`.
+
+    A credential that is read from a file often ends in a line break.
+    """
+    return re.sub(r"^([A-Za-z]+ )\s*[\r\n]\s*", r"\1", value.strip(" \t\n\r\f\v"))
 
 
 def merge_headers(*layers: Mapping[str, Union[str, Omit]]) -> Dict[str, str]:
