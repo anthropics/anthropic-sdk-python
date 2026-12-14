@@ -21,6 +21,7 @@ def set_time_to_first_chunk(span: AnthropicSpan, start_time: int) -> None:
 
 FINAL_FROM_MESSAGE_DELTA: tuple[tuple[str, ...], ...] = (
     ("stop_reason",),
+    ("stop_details",),
     ("usage", "output_tokens"),
     ("usage", "output_tokens_details"),
 )

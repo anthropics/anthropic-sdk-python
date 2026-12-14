@@ -127,6 +127,7 @@ SPAN_ATTRIBUTES: Mapping[str, SpanAttributes] = {
             "gen_ai.usage.output_tokens": (("usage", "output_tokens"), "integer"),
             "gen_ai.usage.reasoning.output_tokens": (("usage", "output_tokens_details", "thinking_tokens"), "integer"),
             "anthropic.message.stop_reason": (("stop_reason",), "string"),
+            "anthropic.message.stop_details.category": (("stop_details", "category"), "string"),
         },
         "stream": "gen_ai.request.stream",
     },
