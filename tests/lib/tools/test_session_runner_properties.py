@@ -42,8 +42,12 @@ from ._fake_sessions_api import (
     requiring_action,
 )
 
-RECOVERY_TIME = 3000.0
-"""Long enough after the last step for inactive streams to close, faults to end and every call to finish."""
+RECOVERY_TIME = 6500.0
+"""How long the final checks wait after the last step for inactive streams to close, faults to end and calls to finish.
+
+It is a margin well above what generated schedules tend to need, not a bound: enough slow calls and failed posts take
+longer.
+"""
 
 quick = settings(
     deadline=None,
@@ -219,15 +223,26 @@ class Oracle(Observer):
             return True
         events = [event for event in [*session.log, *session.pending] if event["id"] in session.view.delivered]
         first_input = next((event for event in events if target(event) == state.call.id), None)
-        statuses = [
-            event["type"]
-            for event in events
-            if event["type"].startswith("session.thread_status_") and event["session_thread_id"] == state.call.thread
-        ]
         before_result = (
             state.shown_permission == "deny" or first_input is None or first_input["id"] not in state.results
         )
-        return before_result and statuses[-1:] != ["session.thread_status_terminated"]
+        return before_result and not self.seems_terminated(session, state.call.thread)
+
+    def seems_terminated(self, session: FakeSession, thread: str) -> bool:
+        """Whether the thread's newest status is a termination, going by the events that the runner was given.
+
+        Any of its statuses counts if the runner was given events out of order.
+        """
+        assert session.view is not None
+        statuses = [
+            event["type"]
+            for event in session.log
+            if event["id"] in session.view.delivered
+            and event["type"].startswith("session.thread_status_")
+            and event["session_thread_id"] == thread
+        ]
+        terminated = "session.thread_status_terminated"
+        return statuses[-1:] == [terminated] if session.view.in_order else terminated in statuses
 
     def was_terminated(self, session: FakeSession, id: str) -> bool:
         thread = session.calls[id].call.thread
@@ -312,7 +327,14 @@ class Oracle(Observer):
 
     def unposted(self, session: FakeSession) -> set[str]:
         last = {target(post.events[0]): post.status for post in session.trace.posts}
-        return self.unyielded(session) - {id for id, status in last.items() if status == 200 or is_fatal(status)}
+        posted = {id for id, status in last.items() if status == 200 or is_fatal(status)}
+        # The runner posts no result to a terminated thread, so a call of one is over as soon as its tool ends.
+        never_posted = {
+            id
+            for id in session.trace.tool_ends
+            if id not in last and self.seems_terminated(session, session.calls[id].call.thread)
+        }
+        return self.unyielded(session) - posted - never_posted
 
     def unyielded(self, session: FakeSession) -> set[str]:
         return set(session.trace.started) - {call.tool_use_id for call in session.trace.calls}
@@ -622,9 +644,9 @@ def yielding(*copies: dict[str, Any], delay: float = 0) -> dict[str, Any]:
     return {"runner": runner, "max_idle": 20}
 
 
-def violations(steps: list[Step], max_calls: int = 1, **options: Any) -> str:
-    oracle = Oracle(max_idle=20, until=100, max_calls=max_calls)
-    run(steps, until=100, observer=oracle, **options)
+def violations(steps: list[Step], max_calls: int = 1, *, until: float = 100, **options: Any) -> str:
+    oracle = Oracle(max_idle=20, until=until, max_calls=max_calls)
+    run(steps, until=until, observer=oracle, **options)
     return "\n".join(oracle.violations)
 
 
@@ -648,6 +670,17 @@ UNCHANGED: dict[str, Any] = {}
         ([*requiring_action(A), (0, "interrupt")], [CONNECT, CALL_A], "ran a, which is not waited on"),
         ([*requiring_action(CHILD_A), (0, "terminate_thread")], [CONNECT, CALL_A], "ran a, which is not waited on"),
         (requiring_action(A, B), [CONNECT, CALL_A, CALL_B], "ran b over a limit on concurrent calls"),
+        (
+            [
+                *running(CHILD),
+                (0, "terminate_thread"),
+                (0, "resume_terminated_thread"),
+                (0, "emit_calls", CHILD_A, replace(B, thread=CHILD)),
+                (0, "require_action", CHILD),
+            ],
+            [CONNECT, CALL_A, CALL_B],
+            "ran b over a limit on concurrent calls",
+        ),
         ([*requiring_action(A), (0, "archive")], [CONNECT, CALL_A], "ran a while stopping"),
         (requiring_action(A, B), [CONNECT, CALL_B], "ran b before an older call"),
         (requiring_action(ASK_A, B), [CONNECT, CALL_B], "ran b, which is not waited on"),
@@ -789,6 +822,25 @@ def test_oracle_lets_a_tool_run_at_the_instant_at_which_the_consumer_is_cancelle
     steps = [*requiring_action(Call("a", seconds=10)), (1, "cancel_consumer"), (1, "send_message")]
 
     assert violations(steps, max_idle=20) == ""
+
+
+def waiting_on_both_threads(calls: int, **fields: Any) -> list[Step]:
+    of_child, of_primary = (
+        [Call(f"{n}_{thread}", thread=thread, **fields) for n in range(calls)] for thread in (CHILD, PRIMARY)
+    )
+    return [*requiring_action(*of_child), (0, "emit_calls", *of_primary), (0, "require_action")]
+
+
+def test_oracle_lets_calls_start_once_the_tools_of_a_terminated_thread_have_ended() -> None:
+    steps = [*waiting_on_both_threads(2, name="lookup", custom=True, seconds=10), (1, "terminate_thread")]
+
+    assert violations(steps, 2, max_idle=20, max_concurrent_calls=2, async_tools="enabled") == ""
+
+
+def test_recovery_time_is_enough_for_queues_of_slow_calls_and_many_failed_posts() -> None:
+    steps = [*waiting_on_both_threads(4, seconds=400), *[(1, "fail", "send", 503, 15)] * 2]
+
+    assert violations(steps, until=1 + RECOVERY_TIME, max_idle=20) == ""
 
 
 def test_oracle_expects_no_call_to_run_once_events_are_reordered_after_the_last_read() -> None:
