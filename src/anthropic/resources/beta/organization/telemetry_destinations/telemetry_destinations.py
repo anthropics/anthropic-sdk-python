@@ -25,11 +25,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import (
-    BetaTelemetryDestinationStateParams,
-    BetaTelemetryDestinationTracesParams,
-    BetaTelemetryDestinationWorkspacesParams,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_telemetry_destination import BetaTelemetryDestination
 from .....types.beta.organization.beta_deleted_telemetry_destination import BetaDeletedTelemetryDestination
@@ -74,7 +69,7 @@ class TelemetryDestinations(SyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -90,7 +85,7 @@ class TelemetryDestinations(SyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -185,7 +180,7 @@ class TelemetryDestinations(SyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
@@ -262,7 +257,7 @@ class TelemetryDestinations(SyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -306,8 +301,7 @@ class TelemetryDestinations(SyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
           betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
               in this header.
@@ -375,7 +369,7 @@ class TelemetryDestinations(SyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -455,7 +449,7 @@ class TelemetryDestinations(SyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:
@@ -598,7 +592,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -614,7 +608,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -709,7 +703,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
@@ -786,7 +780,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -830,8 +824,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
           betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
               in this header.
@@ -899,7 +892,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -979,7 +972,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:

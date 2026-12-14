@@ -1956,7 +1956,7 @@ async def test_a_call_already_in_the_turn_gets_the_input_error_of_the_tool_added
                 {
                     "type": "tool_result",
                     "tool_use_id": "toolu_weather",
-                    "content": "ValueError('Invalid arguments for function get_weather')",
+                    "content": "ValueError('Invalid arguments for function get_weather: city: Missing required argument')",
                     "is_error": True,
                 }
             ],
@@ -2262,6 +2262,47 @@ async def _run_tool_use(
             if response is not None:
                 responses.append(response)
     return responses
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+@_sync_and_async
+@pytest.mark.respx(base_url=base_url)
+async def test_invalid_tool_input_tells_the_model_which_arguments_to_correct(
+    sync: bool, client: Anthropic, async_client: AsyncAnthropic, respx_mock: MockRouter
+) -> None:
+    respx_mock.post("/v1/messages").mock(
+        side_effect=[
+            _tool_use_response("get_weather", "toolu_invalid", input={"units": "kelvin"}),
+            _end_turn_response(),
+        ]
+    )
+    calls: list[str] = []
+
+    def run(location: str, units: Literal["c", "f"]) -> BetaFunctionToolResultType:
+        calls.append(f"{location} in {units}")
+        return "Sunny"
+
+    await _run_tool_use(
+        client if sync else async_client,
+        tools=[_weather_tool(sync, run)],
+        messages=[{"role": "user", "content": "What is the weather in SF?"}],
+    )
+
+    assert calls == []
+    assert _sent_request_bodies(respx_mock)[1]["messages"][-1] == {
+        "role": "user",
+        "content": [
+            {
+                "type": "tool_result",
+                "tool_use_id": "toolu_invalid",
+                "content": (
+                    'ValueError("Invalid arguments for function get_weather: '
+                    "location: Missing required argument; units: Input should be 'c' or 'f'\")"
+                ),
+                "is_error": True,
+            }
+        ],
+    }
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")

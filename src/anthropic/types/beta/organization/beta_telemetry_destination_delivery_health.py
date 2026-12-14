@@ -2,6 +2,7 @@ from typing import Optional
 from datetime import datetime
 
 from ...._models import BaseModel
+from .beta_telemetry_destination_signal_delivery_health import BetaTelemetryDestinationSignalDeliveryHealth
 
 __all__ = ["BetaTelemetryDestinationDeliveryHealth"]
 
@@ -12,11 +13,12 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
 
     Changes to the destination's configuration or state don't reset these fields. Changes to these fields don't change `updated_at`. The values can lag behind the latest deliveries.
 
-    See the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health) to learn how the API delivers spans and when it disables a destination.
+    See the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health) to learn how the API delivers spans and when it disables a destination.
     """
 
     last_error: Optional[str] = None
-    """
+    """Deprecated: Read `delivery_health.traces.last_error` instead.
+
     A message that describes the most recent failed delivery to the destination, or
     `null` if no delivery has failed yet.
 
@@ -32,18 +34,23 @@ class BetaTelemetryDestinationDeliveryHealth(BaseModel):
     a delivery has succeeded since this failure.
 
     See the
-    [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-errors)
+    [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-errors)
     to learn the likely cause of each error.
     """
 
     last_error_at: Optional[datetime] = None
-    """Time of the failure that `last_error` describes.
+    """Deprecated: Read `delivery_health.traces.last_error_at` instead.
 
-    Changes together with `last_error`. Null until a delivery first fails.
+    Time of the failure that `last_error` describes. Changes together with
+    `last_error`. Null until a delivery first fails.
     """
 
     last_success_at: Optional[datetime] = None
-    """
+    """Deprecated: Read `delivery_health.traces.last_success_at` instead.
+
     Time of the most recent successful delivery to the destination, or `null` if no
     delivery has succeeded yet.
     """
+
+    traces: BetaTelemetryDestinationSignalDeliveryHealth
+    """The most recent results of the deliveries of spans to this destination."""

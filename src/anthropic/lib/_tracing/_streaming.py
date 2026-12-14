@@ -119,6 +119,8 @@ class StreamedMessage:
             # The server cut the stream short. The application sees no error, so only the span fails.
             set_error_status(self._span, AnthropicError("The stream ended before its end event."), "api_error")
         self._span.end()
+        # The reader is a bound method of the stream helper, whose stream leads back here: a reference cycle if kept.
+        self._shared_snapshot = None
 
     def share_snapshot(self, reader: SnapshotReader) -> None:
         self._shared_snapshot = reader

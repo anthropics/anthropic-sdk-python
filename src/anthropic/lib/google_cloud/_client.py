@@ -41,7 +41,7 @@ DEFAULT_URL_TEMPLATE = _ORIGIN + _WORKSPACE_PATH_TEMPLATE
 ORGANIZATION_URL_TEMPLATE = _ORIGIN + _ORGANIZATION_PATH_TEMPLATE
 
 USER_PROFILES_PATH = "/v1/user_profiles"
-_ORGANIZATION_PATH_PREFIXES = ("/v1/organizations/", USER_PROFILES_PATH + "/")
+_ORGANIZATION_PATH_PREFIXES = ("/v1/organizations/", "/v1/compliance/", USER_PROFILES_PATH + "/")
 
 _MISSING_PROJECT_MESSAGE = (
     "No `project` was provided and one could not be resolved from Google credentials. "
@@ -285,8 +285,8 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
                 addressed through.
             workspace_id: The Anthropic workspace ID (or `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID`).
                 When the URL is derived, required for every route outside
-                `/v1/organizations` and `/v1/user_profiles`; those are sent to the
-                project's organization endpoint instead.
+                `/v1/organizations`, `/v1/user_profiles` and `/v1/compliance`; those
+                are sent to the project's organization endpoint instead.
             skip_auth: For pre-authenticated proxies — skips token attachment.
                 Mutually exclusive with the credential arguments.
             base_url: Overrides the derived gateway URL for every route.

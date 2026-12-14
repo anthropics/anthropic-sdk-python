@@ -1344,6 +1344,11 @@ def _apply_delta(blocks: list[tuple[int, dict[str, Any]]], index: int, delta: di
         block["thinking"] = str(block.get("thinking") or "") + str(delta.get("thinking") or "")
     elif delta_type == "signature_delta":
         block["signature"] = delta.get("signature")
+    elif delta_type == "compaction_delta":
+        # a single delta carries the block's final values
+        for key in ("content", "encrypted_content"):
+            if key in delta:
+                block[key] = delta[key]
 
 
 def _to_prefill_blocks(response_blocks: list[dict[str, Any]]) -> list[Any]:

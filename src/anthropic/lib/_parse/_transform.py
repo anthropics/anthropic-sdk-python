@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any, Union, Literal, Mapping, TypeVar, Optional, cast
-from typing_extensions import assert_never
+from typing import Any, Union, Literal, Mapping, TypeVar, cast
 
 import pydantic
 
@@ -28,17 +27,17 @@ def validate_output_config_conflict(output_config: Union[BetaOutputConfigParam, 
 
 def to_json_output_format(output_format: type[_T]) -> BetaJSONOutputFormatParam:
     """The `output_config.format` param that asks for replies matching `output_format`'s JSON schema."""
-    if isinstance(output_format, Mapping):
+    if isinstance(output_format, (str, Mapping)):
         raise TypeError("`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead")
     adapted_type: TypeAdapter[_T] = TypeAdapter(output_format)
     try:
-        schema = cached_json_schema(adapted_type)
+        schema = transformed_json_schema(adapted_type)
     except pydantic.errors.PydanticSchemaGenerationError as e:
         raise TypeError(
             "Could not generate JSON schema for the given `output_format` type. "
             "Use a type that works with `pydantic.TypeAdapter`"
         ) from e
-    return {"type": "json_schema", "schema": transform_schema(schema)}
+    return {"type": "json_schema", "schema": schema}
 
 
 def merge_output_config(
@@ -101,11 +100,40 @@ def cached_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
     return adapter.json_schema()
 
 
+@lru_cache(maxsize=512)
+def cached_transformed_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
+    """`transform_schema(cached_json_schema(adapter))`, cached. Only `transformed_json_schema()` may hold the dict."""
+    return transform_schema(cached_json_schema(adapter))
+
+
+def transformed_json_schema(adapter: pydantic.TypeAdapter[Any]) -> dict[str, Any]:
+    """The caller's own copy of `transform_schema(adapter.json_schema())`, which runs once per adapter."""
+    return copy_containers(cached_transformed_json_schema(adapter))
+
+
+def copy_containers(value: Any) -> Any:
+    """`value` with every dict and list in it copied. Any other value is shared."""
+    if value.__class__ is dict:
+        return {key: copy_containers(item) for key, item in value.items()}
+    if value.__class__ is list:
+        return [copy_containers(item) for item in value]
+    return value
+
+
+@lru_cache(maxsize=512)
+def cached_model_json_schema(model: type[pydantic.BaseModel]) -> dict[str, Any]:
+    """`model.model_json_schema()`, cached and shared like `cached_json_schema()`."""
+    return model.model_json_schema()
+
+
 def transform_schema(
     json_schema: type[pydantic.BaseModel] | dict[str, Any],
 ) -> dict[str, Any]:
     """
     Transforms a JSON schema to ensure it conforms to the API's expectations.
+
+    A pydantic model's JSON schema is generated the first time the model is passed and reused after that.
+    Pass `Model.model_json_schema()` instead to generate it on every call.
 
     Args:
         json_schema (Dict[str, Any]): The original JSON schema.
@@ -125,7 +153,7 @@ def transform_schema(
         {'type': 'integer', 'description': 'A number\n\n{minimum: 1, maximum: 10}'}
     """
     if inspect.isclass(json_schema) and issubclass(json_schema, pydantic.BaseModel):  # pyright: ignore[reportUnnecessaryIsInstance]
-        json_schema = json_schema.model_json_schema()
+        json_schema = cached_model_json_schema(json_schema)
 
     strict_schema: dict[str, Any] = {}
     json_schema = {**json_schema}
@@ -144,9 +172,12 @@ def transform_schema(
     ref = json_schema.pop("$ref", None)
     if ref is not None:
         strict_schema["$ref"] = ref
+        description = json_schema.pop("description", None)
+        if description is not None:
+            strict_schema["description"] = description
         return strict_schema
 
-    type_: Optional[SupportedTypes] = json_schema.pop("type", None)
+    type_: SupportedTypes | list[SupportedTypes] | None = json_schema.pop("type", None)
     any_of = json_schema.pop("anyOf", None)
     one_of = json_schema.pop("oneOf", None)
     all_of = json_schema.pop("allOf", None)
@@ -175,7 +206,7 @@ def transform_schema(
                 "or a 'const' or non-empty 'enum' of strings, numbers, booleans, or null."
             )
 
-        strict_schema["type"] = type_
+        strict_schema["type"] = list(type_) if is_list(type_) else type_
 
     description = json_schema.pop("description", None)
     if description is not None:
@@ -185,7 +216,9 @@ def transform_schema(
     if title is not None:
         strict_schema["title"] = title
 
-    if type_ == "object":
+    types = type_ if is_list(type_) else [type_]
+
+    if "object" in types:
         strict_schema["properties"] = {
             key: transform_schema(prop_schema) for key, prop_schema in json_schema.pop("properties", {}).items()
         }
@@ -196,14 +229,15 @@ def transform_schema(
         if required is not None:
             strict_schema["required"] = list(required) if is_list(required) else required
 
-    elif type_ == "string":
+    if "string" in types:
         format = json_schema.pop("format", None)
         if format and format in SupportedStringFormats:
             strict_schema["format"] = format
         elif format:
             # add it back so its treated as an extra property and appended to the description
             json_schema["format"] = format
-    elif type_ == "array":
+
+    if "array" in types:
         items = json_schema.pop("items", None)
         if items is not None:
             strict_schema["items"] = transform_schema(items)
@@ -214,11 +248,6 @@ def transform_schema(
         elif min_items is not None:
             # add it back so its treated as an extra property and appended to the description
             json_schema["minItems"] = min_items
-
-    elif type_ == "boolean" or type_ == "integer" or type_ == "number" or type_ == "null" or type_ is None:
-        pass
-    else:
-        assert_never(type_)
 
     # if there are any propes leftover then they aren't supported, so we add them to the description
     # so that the model *might* follow them.

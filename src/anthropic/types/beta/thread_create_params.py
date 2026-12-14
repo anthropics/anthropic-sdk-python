@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import List, Union, Iterable, Optional
 from typing_extensions import Literal, TypedDict
 
+from . import message_create_params
 from ..._types import Omit, SequenceNotStr
-from ...types.beta import message_create_params
 from .beta_metadata_param import BetaMetadataParam
 from .beta_fallbacks_param import BetaFallbacksParam
 from ..anthropic_beta_param import AnthropicBetaParam
@@ -143,8 +143,8 @@ class ThreadCreateParams(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """

@@ -11,7 +11,6 @@ from ._auth import load_auth, refresh_auth
 from ._beta import Beta, AsyncBeta
 from ..._types import Omit, NotGiven, OpenTelemetryClientOption, not_given
 from ..._utils import is_dict, asyncify, is_given, path_template, get_async_library
-from ..._client import _keep_client_header_params
 from ..._compat import model_copy, typed_cached_property
 from ..._models import FinalRequestOptions
 from ..._version import __version__
@@ -36,8 +35,19 @@ _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStrea
 
 
 class BaseVertexClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
+    _base_url_overridden: bool
     _gen_ai_provider_name = "gcp.vertex_ai"
     _otel_platform = "vertex"
+
+    @property
+    @override
+    def base_url(self) -> httpx2.URL:
+        return self._base_url
+
+    @base_url.setter
+    def base_url(self, url: httpx2.URL | str) -> None:
+        self._base_url_overridden = True
+        self._base_url = self._enforce_trailing_slash(url if isinstance(url, httpx2.URL) else httpx2.URL(url))
 
     @typed_cached_property
     def region(self) -> str:
@@ -85,6 +95,7 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
         if region == "":
             raise ValueError(f"Expected a non-empty value for `region` but received {region!r}")
 
+        self._base_url_overridden = base_url is not None or os.environ.get("ANTHROPIC_VERTEX_BASE_URL") is not None
         if base_url is None:
             base_url = os.environ.get("ANTHROPIC_VERTEX_BASE_URL")
             if base_url is None:
@@ -189,7 +200,7 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
             project_id=project_id if is_given(project_id) else self.project_id or not_given,
             access_token=access_token or self.access_token,
             credentials=credentials or self.credentials,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -251,6 +262,7 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         if region == "":
             raise ValueError(f"Expected a non-empty value for `region` but received {region!r}")
 
+        self._base_url_overridden = base_url is not None or os.environ.get("ANTHROPIC_VERTEX_BASE_URL") is not None
         if base_url is None:
             base_url = os.environ.get("ANTHROPIC_VERTEX_BASE_URL")
             if base_url is None:
@@ -355,7 +367,7 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
             project_id=project_id if is_given(project_id) else self.project_id or not_given,
             access_token=access_token or self.access_token,
             credentials=credentials or self.credentials,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -385,7 +397,7 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
 
 
 def _prepare_options(input_options: FinalRequestOptions, *, project_id: str | None, region: str) -> FinalRequestOptions:
-    options = model_copy(_keep_client_header_params(input_options), deep=True)
+    options = model_copy(input_options, deep=True)
 
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)

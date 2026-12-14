@@ -219,6 +219,24 @@ class Body(httpx2.SyncByteStream, httpx2.AsyncByteStream):
                 await anyio.sleep(0)
 
 
+class FailingBody(Body):
+    """A response body that fails with `error` after its first chunk."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield self.chunks[0]
+        raise self.error
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.chunks[0]
+        raise self.error
+
+
 Request = Callable[..., Stream[object]]
 AsyncRequest = Callable[..., Awaitable[AsyncStream[object]]]
 

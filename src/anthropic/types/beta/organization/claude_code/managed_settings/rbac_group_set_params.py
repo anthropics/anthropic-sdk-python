@@ -12,8 +12,8 @@ class RBACGroupSetParams(TypedDict, total=False):
     settings: Required[Dict[str, object]]
     """The whole settings document, a JSON object of Claude Code managed settings.
 
-    It replaces any stored document. At most 1 MiB as the server stores it, which
-    can be larger than the request body.
+    It replaces any stored document. At most 1 MiB, measured as compact JSON with
+    non-ASCII characters written as Unicode escapes.
     """
 
     betas: List[AnthropicBetaParam]

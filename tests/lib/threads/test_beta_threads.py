@@ -5,7 +5,7 @@ import json
 import asyncio
 import inspect
 import logging
-import operator
+from types import MappingProxyType
 from typing import Any, Callable
 from functools import reduce
 from contextlib import nullcontext
@@ -22,6 +22,7 @@ from anthropic import (
     AnthropicError,
     AsyncAnthropic,
     BadRequestError,
+    APIConnectionError,
     InternalServerError,
     omit,
 )
@@ -57,6 +58,7 @@ from .helpers import (
     CONTINUE_IN_FLIGHT,
     FALLBACK_ITERATIONS,
     FINGERPRINT_MISMATCH,
+    TURNS_AFTER_A_REPLAY,
     ANSWERED_TURN_METHODS,
     OWN_CREATE_ONLY_FIELDS,
     CHANGES_DURING_THE_TURN,
@@ -66,6 +68,7 @@ from .helpers import (
     ONE_TURN_CREATE_ONLY_FIELDS,
     CHANGES_OF_ANOTHER_FIELD_DURING_THE_TURN,
     Forecast,
+    DictProxy,
     InPlaceEdit,
     user,
     roles,
@@ -611,6 +614,126 @@ class TestMessageThread:
             continue_from("msg_d"),
             None,
         ]
+
+    def test_continue_unthreaded_compares_the_request_fields_with_the_replay_that_was_answered(
+        self, respx_mock: MockRouter
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            server_error(),
+            message_response("msg_d"),
+            THREAD_NOT_FOUND,
+            message_response("msg_f"),
+        )
+        thread = make_thread(unsupported_request_behavior="continue_unthreaded")
+        thread.send(user("One"))
+        with pytest.raises(InternalServerError):
+            thread.send(user("Two"), max_tokens=2048)
+
+        thread.send(user("Two"))
+        thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [CREATE, continue_from("msg_d"), None]
+
+    @TURNS_AFTER_A_REPLAY
+    def test_continue_unthreaded_replays_a_thread_lost_again_only_if_the_request_fields_changed(
+        self,
+        respx_mock: MockRouter,
+        replay_overrides: dict[str, Any],
+        change: Callable[[Any], object],
+        overrides: dict[str, Any],
+        resent_with: object,
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        thread = make_thread(unsupported_request_behavior="continue_unthreaded")
+        thread.send(user("One"))
+        thread.send(user("Two"), **replay_overrides)
+
+        change(thread)
+        thread.send(user("Three"), **overrides)
+
+        assert request_threads(respx_mock)[2:] == [CREATE, continue_from("msg_c"), resent_with]
+
+    @ANSWERED_TURN_METHODS
+    def test_continue_unthreaded_stops_threading_once_the_request_fields_stay_the_same(
+        self, respx_mock: MockRouter, method: str
+    ) -> None:
+        respond = stream_response if method == "stream" else message_response
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e"),
+            THREAD_NOT_FOUND,
+            message_response("msg_g"),
+            THREAD_NOT_FOUND,
+            message_response("msg_i"),
+        )
+        thread = make_thread(unsupported_request_behavior="continue_unthreaded")
+        thread.send(user("One"))
+        thread.send(user("Two"))
+
+        run_turn(thread, method, user("Three"), max_tokens=2048)
+        thread.send(user("Four"))
+        thread.send(user("Five"))
+
+        assert request_threads(respx_mock)[3:] == [
+            continue_from("msg_c"),
+            CREATE,
+            continue_from("msg_e"),
+            CREATE,
+            continue_from("msg_g"),
+            None,
+        ]
+
+    def test_continue_unthreaded_sees_an_update_made_while_the_replay_streams(self, respx_mock: MockRouter) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            stream_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        thread = make_thread(unsupported_request_behavior="continue_unthreaded")
+        thread.send(user("One"))
+
+        with thread.stream(user("Two")) as stream:
+            thread.update(max_tokens=2048)
+            stream.until_done()
+        thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [continue_from("msg_c"), CREATE]
+
+    def test_continue_unthreaded_sees_a_request_field_edited_in_place(self, respx_mock: MockRouter) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_c"),
+            THREAD_NOT_FOUND,
+            message_response("msg_e"),
+        )
+        metadata = {"user_id": "user_a"}
+        thread = make_thread(metadata=metadata, unsupported_request_behavior="continue_unthreaded")
+        thread.send(user("One"))
+        thread.send(user("Two"))
+
+        metadata["user_id"] = "user_b"
+        thread.send(user("Three"))
+
+        assert request_threads(respx_mock)[3:] == [continue_from("msg_c"), CREATE]
 
     def test_a_thread_lost_again_right_after_a_replay_is_replayed_again_by_default(
         self, respx_mock: MockRouter
@@ -1858,7 +1981,7 @@ class TestMessageThread:
         thread = make_thread()
 
         with thread.stream(user("Count")) as stream:
-            with pytest.raises(error) if error else nullcontext():
+            with pytest.raises(APIConnectionError) if error else nullcontext():
                 stream.until_done()
             thread.send(user("Just the total"))
 
@@ -2117,12 +2240,19 @@ class TestMessageThread:
         assert (recreated["thread"], roles(recreated["messages"])) == (CREATE, ["user", "assistant", "user"])
         assert (recreated["system"], recreated["tools"]) == (system, [tool])
 
-    def test_an_equal_copy_of_system_and_tools_continues_the_thread(self, respx_mock: MockRouter) -> None:
+    @pytest.mark.parametrize(
+        "make_copy", [dict, MappingProxyType, DictProxy], ids=["dict", "read_only_mapping", "proxy_reporting_dict"]
+    )
+    def test_an_equal_copy_of_system_and_tools_continues_the_thread(
+        self, respx_mock: MockRouter, make_copy: Callable[[Any], Any]
+    ) -> None:
         queue_responses(respx_mock, message_response("msg_a"), message_response("msg_b"))
         thread = make_thread(system=[{"type": "text", "text": "Be brief."}], tools=[NOOP_TOOL])
         thread.send(user("Hello"))
 
-        thread.send(user("Again"), system=({"type": "text", "text": "Be brief."},), tools=({**NOOP_TOOL},))
+        thread.send(
+            user("Again"), system=(make_copy({"type": "text", "text": "Be brief."}),), tools=(make_copy(NOOP_TOOL),)
+        )
 
         assert request_threads(respx_mock) == [CREATE, continue_from("msg_a")]
 
@@ -2286,7 +2416,7 @@ def without_omit(hints: dict[str, Any]) -> dict[str, Any]:
     """`hints` with the `| Omit` that every optional field of a thread params type adds to the type `create()` gives it."""
     assert all(Omit in get_args(hint) for hint in hints.values())
     return {
-        field: reduce(operator.or_, (member for member in get_args(hint) if member is not Omit))
+        field: reduce(lambda a, b: a | b, (member for member in get_args(hint) if member is not Omit))
         for field, hint in hints.items()
     }
 

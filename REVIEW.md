@@ -4,6 +4,11 @@
 
 - A violation of this repository's `CLAUDE.md`. Quote the rule
 - A new public name, parameter or option that the PR description does not list
+- A new hand-written public name, parameter or option with a word in the wrong
+  case, unless it overrides or implements an existing one, or is the same option
+  on another client. In PascalCase and camelCase:
+  - An initialism must be in capitals (`APIKey`, `UserID`), unless it starts a camelCase name
+  - A product name that isn't an initialism must keep its capitals (`GitLab`)
 - A behavior change that still applies with the PR's feature switched off
 - A client-side copy of validation that the API does
 - A new runtime check of an API response, including a model's tool input, or a

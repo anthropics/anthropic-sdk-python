@@ -5,6 +5,7 @@ from .beta_mcp_toolset import BetaMCPToolset
 from .beta_response_tool import BetaResponseTool
 from .beta_tool_bash_20241022 import BetaToolBash20241022
 from .beta_tool_bash_20250124 import BetaToolBash20250124
+from .beta_wait_tool_20261101 import BetaWaitTool20261101
 from .beta_memory_tool_20250818 import BetaMemoryTool20250818
 from .beta_advisor_tool_20260301 import BetaAdvisorTool20260301
 from .beta_web_fetch_tool_20250910 import BetaWebFetchTool20250910
@@ -61,4 +62,5 @@ BetaResponseToolUnion: TypeAlias = Union[
     BetaToolSearchToolBm25_20251119,
     BetaToolSearchToolRegex20251119,
     BetaMCPToolset,
+    BetaWaitTool20261101,
 ]

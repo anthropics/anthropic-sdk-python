@@ -52,6 +52,14 @@ from .external_keys import (
     AsyncExternalKeysWithStreamingResponse,
 )
 from ..._base_client import make_request_options
+from .plugins.plugins import (
+    Plugins,
+    AsyncPlugins,
+    PluginsWithRawResponse,
+    AsyncPluginsWithRawResponse,
+    PluginsWithStreamingResponse,
+    AsyncPluginsWithStreamingResponse,
+)
 from .analytics.analytics import (
     Analytics,
     AsyncAnalytics,
@@ -67,6 +75,14 @@ from .compliance_settings import (
     AsyncComplianceSettingsWithRawResponse,
     ComplianceSettingsWithStreamingResponse,
     AsyncComplianceSettingsWithStreamingResponse,
+)
+from .plugin_marketplaces import (
+    PluginMarketplaces,
+    AsyncPluginMarketplaces,
+    PluginMarketplacesWithRawResponse,
+    AsyncPluginMarketplacesWithRawResponse,
+    PluginMarketplacesWithStreamingResponse,
+    AsyncPluginMarketplacesWithStreamingResponse,
 )
 from .federation.federation import (
     Federation,
@@ -175,6 +191,14 @@ class Organization(SyncAPIResource):
         return RBACRoles(self._client)
 
     @cached_property
+    def plugins(self) -> Plugins:
+        return Plugins(self._client)
+
+    @cached_property
+    def plugin_marketplaces(self) -> PluginMarketplaces:
+        return PluginMarketplaces(self._client)
+
+    @cached_property
     def with_raw_response(self) -> OrganizationWithRawResponse:
         """
         This property can be used as a prefix for any HTTP method call to return
@@ -273,6 +297,14 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def rbac_roles(self) -> AsyncRBACRoles:
         return AsyncRBACRoles(self._client)
+
+    @cached_property
+    def plugins(self) -> AsyncPlugins:
+        return AsyncPlugins(self._client)
+
+    @cached_property
+    def plugin_marketplaces(self) -> AsyncPluginMarketplaces:
+        return AsyncPluginMarketplaces(self._client)
 
     @cached_property
     def with_raw_response(self) -> AsyncOrganizationWithRawResponse:
@@ -381,6 +413,14 @@ class OrganizationWithRawResponse:
     def rbac_roles(self) -> RBACRolesWithRawResponse:
         return RBACRolesWithRawResponse(self._organization.rbac_roles)
 
+    @cached_property
+    def plugins(self) -> PluginsWithRawResponse:
+        return PluginsWithRawResponse(self._organization.plugins)
+
+    @cached_property
+    def plugin_marketplaces(self) -> PluginMarketplacesWithRawResponse:
+        return PluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
+
 
 class AsyncOrganizationWithRawResponse:
     def __init__(self, organization: AsyncOrganization) -> None:
@@ -441,6 +481,14 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def rbac_roles(self) -> AsyncRBACRolesWithRawResponse:
         return AsyncRBACRolesWithRawResponse(self._organization.rbac_roles)
+
+    @cached_property
+    def plugins(self) -> AsyncPluginsWithRawResponse:
+        return AsyncPluginsWithRawResponse(self._organization.plugins)
+
+    @cached_property
+    def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithRawResponse:
+        return AsyncPluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
 
 
 class OrganizationWithStreamingResponse:
@@ -503,6 +551,14 @@ class OrganizationWithStreamingResponse:
     def rbac_roles(self) -> RBACRolesWithStreamingResponse:
         return RBACRolesWithStreamingResponse(self._organization.rbac_roles)
 
+    @cached_property
+    def plugins(self) -> PluginsWithStreamingResponse:
+        return PluginsWithStreamingResponse(self._organization.plugins)
+
+    @cached_property
+    def plugin_marketplaces(self) -> PluginMarketplacesWithStreamingResponse:
+        return PluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
+
 
 class AsyncOrganizationWithStreamingResponse:
     def __init__(self, organization: AsyncOrganization) -> None:
@@ -563,3 +619,11 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def rbac_roles(self) -> AsyncRBACRolesWithStreamingResponse:
         return AsyncRBACRolesWithStreamingResponse(self._organization.rbac_roles)
+
+    @cached_property
+    def plugins(self) -> AsyncPluginsWithStreamingResponse:
+        return AsyncPluginsWithStreamingResponse(self._organization.plugins)
+
+    @cached_property
+    def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithStreamingResponse:
+        return AsyncPluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)

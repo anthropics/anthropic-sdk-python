@@ -10,13 +10,12 @@ import httpx2
 from .._env import with_environment_headers
 from ._beta import Beta, AsyncBeta
 from ..._types import Omit, Headers, Timeout, NotGiven, OpenTelemetryClientOption, omit, not_given
-from ..._utils import is_dict, asyncify, is_given, get_async_library
-from ..._client import _keep_client_header_params
+from ..._utils import is_dict, is_list, asyncify, is_given, get_async_library
 from ..._compat import model_copy
 from ..._version import __version__
 from ..aws._auth import get_auth_headers
 from ..._constants import ANTHROPIC_API_VERSION
-from ..._streaming import Stream, AsyncStream
+from ..._streaming import Stream, SSEDecoder, AsyncStream
 from ..._exceptions import AnthropicError
 from ..._middleware import MiddlewareInput
 from ..._base_client import (
@@ -28,7 +27,7 @@ from ..._base_client import (
     build_headers,
     merge_headers,
 )
-from ._stream_decoder import AWSEventStreamDecoder
+from ._stream_decoder import AWSEventStreamDecoder, to_sse_response
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
 
@@ -39,7 +38,7 @@ _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStrea
 
 
 def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping[str, str]) -> FinalRequestOptions:
-    options = model_copy(_keep_client_header_params(input_options), deep=True)
+    options = model_copy(input_options, deep=True)
 
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
@@ -47,7 +46,7 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
         if is_given(options.headers):
             betas = build_headers(options.headers)[0].get("anthropic-beta")
             if betas:
-                options.json_data.setdefault("anthropic_beta", betas.split(","))
+                options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
 
     if options.url in {"/v1/messages", "/v1/messages?beta=true"} and options.method == "post":
         if not is_dict(options.json_data):
@@ -109,9 +108,51 @@ def _infer_region(aws_profile: str | None) -> str:
     return aws_region
 
 
+def uses_control_plane(options: FinalRequestOptions) -> bool:
+    return "bedrock" in (options.qualifiers or {})
+
+
 class BaseBedrockClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
+    aws_region: str
+    _base_url_overridden: bool
     _gen_ai_provider_name = "aws.bedrock"
     _otel_platform = "bedrock"
+
+    @property
+    @override
+    def base_url(self) -> httpx2.URL:
+        return self._base_url
+
+    @base_url.setter
+    def base_url(self, url: httpx2.URL | str) -> None:
+        self._base_url_overridden = True
+        self._base_url = self._enforce_trailing_slash(url if isinstance(url, httpx2.URL) else httpx2.URL(url))
+
+    def _prepare_bedrock_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        if not uses_control_plane(options):
+            return _prepare_options(options, self._custom_headers)
+
+        if not self._base_url_overridden:
+            options.url = f"https://bedrock.{self.aws_region}.amazonaws.com/anthropic{options.url}"
+        options.headers = merge_headers(
+            {"anthropic-version": ANTHROPIC_API_VERSION}, self._custom_headers, options.headers or {}
+        )
+        # The spec names a list in the query `name[]`. Overriding `qs` would change the other requests too.
+        options.params = {f"{name}[]" if is_list(value) else name: value for name, value in options.params.items()}
+        return options
+
+    @override
+    def _prepare_stream_response(self, response: httpx2.Response, options: FinalRequestOptions) -> httpx2.Response:
+        # Only with middleware, as other callers may read AWS's frames from the raw response.
+        if self._middleware and not uses_control_plane(options):
+            return to_sse_response(response)
+        return response
+
+    @override
+    def _make_sse_decoder(self, options: FinalRequestOptions | None = None) -> SSEDecoder | AWSEventStreamDecoder:
+        if self._middleware or (options is not None and uses_control_plane(options)):
+            return SSEDecoder()
+        return AWSEventStreamDecoder()
 
 
 class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPIClient):
@@ -126,6 +167,8 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
         aws_profile: str | None = None,
         aws_session_token: str | None = None,
         api_key: str | None = None,
+        # Defaults to `ANTHROPIC_BEDROCK_BASE_URL`, otherwise `https://bedrock-runtime.{aws_region}.amazonaws.com`,
+        # or `https://bedrock.{aws_region}.amazonaws.com/anthropic` for the managed agents APIs.
         base_url: str | httpx2.URL | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
@@ -174,6 +217,7 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
 
         if base_url is None:
             base_url = os.environ.get("ANTHROPIC_BEDROCK_BASE_URL")
+        self._base_url_overridden = base_url is not None
         if base_url is None:
             base_url = f"https://bedrock-runtime.{self.aws_region}.amazonaws.com"
 
@@ -205,12 +249,8 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
         }
 
     @override
-    def _make_sse_decoder(self) -> AWSEventStreamDecoder:
-        return AWSEventStreamDecoder()
-
-    @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _prepare_options(options, self._custom_headers)
+        return self._prepare_bedrock_options(options)
 
     @override
     def _prepare_request(self, request: httpx2.Request) -> None:
@@ -266,7 +306,7 @@ class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPICli
             aws_profile=aws_profile or self.aws_profile,
             aws_session_token=aws_session_token or self.aws_session_token,
             api_key=api_key or self.api_key,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -307,6 +347,8 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
         aws_profile: str | None = None,
         aws_session_token: str | None = None,
         api_key: str | None = None,
+        # Defaults to `ANTHROPIC_BEDROCK_BASE_URL`, otherwise `https://bedrock-runtime.{aws_region}.amazonaws.com`,
+        # or `https://bedrock.{aws_region}.amazonaws.com/anthropic` for the managed agents APIs.
         base_url: str | httpx2.URL | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
@@ -355,6 +397,7 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
 
         if base_url is None:
             base_url = os.environ.get("ANTHROPIC_BEDROCK_BASE_URL")
+        self._base_url_overridden = base_url is not None
         if base_url is None:
             base_url = f"https://bedrock-runtime.{self.aws_region}.amazonaws.com"
 
@@ -386,12 +429,8 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
         }
 
     @override
-    def _make_sse_decoder(self) -> AWSEventStreamDecoder:
-        return AWSEventStreamDecoder()
-
-    @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _prepare_options(options, self._custom_headers)
+        return self._prepare_bedrock_options(options)
 
     @override
     async def _prepare_request(self, request: httpx2.Request) -> None:
@@ -447,7 +486,7 @@ class AsyncAnthropicBedrock(BaseBedrockClient[httpx2.AsyncClient, AsyncStream[An
             aws_profile=aws_profile or self.aws_profile,
             aws_session_token=aws_session_token or self.aws_session_token,
             api_key=api_key or self.api_key,
-            base_url=base_url or self.base_url,
+            base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
