@@ -37,7 +37,9 @@ from anthropic.types import (
     RequestBodyTooLargeAfterDecodingErrorDetails,
     RequestJSONValuesLimitExceededErrorDetails,
     SandboxEgressRestrictedErrorDetails,
+    SkillNameTakenErrorDetails,
     StorageNotReadyErrorDetails,
+    UnsupportedCharsetErrorDetails,
     WorkspaceHumanReviewDisabledErrorDetails,
     AuthenticationError,
     InvalidRequestError,
@@ -59,11 +61,13 @@ from anthropic.types import (
     RequestBodyEncodingInvalidError,
     RequestBodyEncodingUnsupportedError,
     RequestJSONValuesLimitExceededError,
+    UnsupportedCharsetError,
     WorkspaceHumanReviewDisabledError,
     LinkedOrganizationBillingUnavailableError,
     LinkedOrganizationSpendLimitReachedError,
     LinkedBillingRequiredError,
     SandboxEgressRestrictedError,
+    SkillNameTakenError,
     RequestBodyTooLargeAfterDecodingError,
     ContractSpendLimitReachedError,
     EnforcedSpendLimitReachedError,
@@ -1332,6 +1336,116 @@ Methods:
 
 - <code title="get /v1/organizations/rbac_roles/{rbac_role_id}/permissions">client.organization.rbac_roles.permissions.<a href="./src/anthropic/resources/organization/rbac_roles/permissions.py">list</a>(rbac_role_id, \*\*<a href="src/anthropic/types/organization/rbac_roles/permission_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/rbac_roles/rbac_role_permission.py">SyncPageCursor[RBACRolePermission]</a></code>
 
+## Plugins
+
+Types:
+
+```python
+from anthropic.types.organization import (
+    DeletedPlugin,
+    Plugin,
+    PluginActor,
+    PluginAPIActor,
+    PluginComponent,
+    PluginContentScan,
+    PluginInstallationPreference,
+    PluginInstallationTarget,
+    PluginNameTakenErrorDetails,
+    PluginOwner,
+    PluginOwnerOrganization,
+    PluginOwnerType,
+    PluginOwnerUser,
+    PluginReach,
+    PluginShareTarget,
+    PluginTargetOrganization,
+    PluginTargetOrganizationMember,
+    PluginTargetRBACGroup,
+    PluginUserActor,
+    RegistrationPendingErrorDetails,
+    ScanFailedErrorDetails,
+    ScanPendingErrorDetails,
+    ScanFailedError,
+    PluginNameTakenError,
+    ScanPendingError,
+    RegistrationPendingError,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/plugins">client.organization.plugins.<a href="./src/anthropic/resources/organization/plugins/plugins.py">create</a>(\*\*<a href="src/anthropic/types/organization/plugin_create_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin.py">Plugin</a></code>
+- <code title="get /v1/organizations/plugins/{plugin_id}">client.organization.plugins.<a href="./src/anthropic/resources/organization/plugins/plugins.py">retrieve</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugin_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin.py">Plugin</a></code>
+- <code title="post /v1/organizations/plugins/{plugin_id}">client.organization.plugins.<a href="./src/anthropic/resources/organization/plugins/plugins.py">update</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugin_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin.py">Plugin</a></code>
+- <code title="get /v1/organizations/plugins">client.organization.plugins.<a href="./src/anthropic/resources/organization/plugins/plugins.py">list</a>(\*\*<a href="src/anthropic/types/organization/plugin_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin.py">SyncPageCursor[Plugin]</a></code>
+- <code title="delete /v1/organizations/plugins/{plugin_id}">client.organization.plugins.<a href="./src/anthropic/resources/organization/plugins/plugins.py">delete</a>(plugin_id) -> <a href="./src/anthropic/types/organization/deleted_plugin.py">DeletedPlugin</a></code>
+
+### Versions
+
+Types:
+
+```python
+from anthropic.types.organization.plugins import PluginVersion
+```
+
+Methods:
+
+- <code title="post /v1/organizations/plugins/{plugin_id}/versions">client.organization.plugins.versions.<a href="./src/anthropic/resources/organization/plugins/versions.py">create</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/version_create_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_version.py">PluginVersion</a></code>
+- <code title="get /v1/organizations/plugins/{plugin_id}/versions/{version}">client.organization.plugins.versions.<a href="./src/anthropic/resources/organization/plugins/versions.py">retrieve</a>(version, \*, plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/version_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_version.py">PluginVersion</a></code>
+- <code title="get /v1/organizations/plugins/{plugin_id}/versions">client.organization.plugins.versions.<a href="./src/anthropic/resources/organization/plugins/versions.py">list</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/version_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_version.py">SyncPageCursor[PluginVersion]</a></code>
+- <code title="get /v1/organizations/plugins/{plugin_id}/versions/{version}/content">client.organization.plugins.versions.<a href="./src/anthropic/resources/organization/plugins/versions.py">download</a>(version, \*, plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/version_download_params.py">params</a>) -> BinaryAPIResponse</code>
+
+### InstallationSettings
+
+Types:
+
+```python
+from anthropic.types.organization.plugins import (
+    DeletedPluginInstallationSetting,
+    PluginInstallationSetting,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/plugins/{plugin_id}/installation_settings/{target}">client.organization.plugins.installation_settings.<a href="./src/anthropic/resources/organization/plugins/installation_settings.py">update</a>(target, \*, plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/installation_setting_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_installation_setting.py">PluginInstallationSetting</a></code>
+- <code title="get /v1/organizations/plugins/{plugin_id}/installation_settings">client.organization.plugins.installation_settings.<a href="./src/anthropic/resources/organization/plugins/installation_settings.py">list</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/installation_setting_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_installation_setting.py">SyncPageCursor[PluginInstallationSetting]</a></code>
+- <code title="delete /v1/organizations/plugins/{plugin_id}/installation_settings/{target}">client.organization.plugins.installation_settings.<a href="./src/anthropic/resources/organization/plugins/installation_settings.py">remove</a>(target, \*, plugin_id) -> <a href="./src/anthropic/types/organization/plugins/deleted_plugin_installation_setting.py">DeletedPluginInstallationSetting</a></code>
+
+### Shares
+
+Types:
+
+```python
+from anthropic.types.organization.plugins import PluginShare
+```
+
+Methods:
+
+- <code title="get /v1/organizations/plugins/{plugin_id}/shares">client.organization.plugins.shares.<a href="./src/anthropic/resources/organization/plugins/shares.py">list</a>(plugin_id, \*\*<a href="src/anthropic/types/organization/plugins/share_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugins/plugin_share.py">SyncPageCursor[PluginShare]</a></code>
+
+## PluginMarketplaces
+
+Types:
+
+```python
+from anthropic.types.organization import (
+    PluginMarketplace,
+    PluginMarketplaceSource,
+    PluginMarketplaceValidationPluginErrorObject,
+    PluginMarketplaceValidationPluginWarning,
+    PluginMarketplaceValidationPluginWarnings,
+    PluginMarketplaceValidationReport,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/plugin_marketplaces/{marketplace_id}">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">retrieve</a>(marketplace_id, \*\*<a href="src/anthropic/types/organization/plugin_marketplace_retrieve_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace.py">PluginMarketplace</a></code>
+- <code title="post /v1/organizations/plugin_marketplaces/{marketplace_id}">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">update</a>(marketplace_id, \*\*<a href="src/anthropic/types/organization/plugin_marketplace_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace.py">PluginMarketplace</a></code>
+- <code title="get /v1/organizations/plugin_marketplaces">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">list</a>(\*\*<a href="src/anthropic/types/organization/plugin_marketplace_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace.py">SyncPageCursor[PluginMarketplace]</a></code>
+- <code title="post /v1/organizations/plugin_marketplaces/validate_archive">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">validate_archive</a>(\*\*<a href="src/anthropic/types/organization/plugin_marketplace_validate_archive_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace_validation_report.py">PluginMarketplaceValidationReport</a></code>
+- <code title="post /v1/organizations/plugin_marketplaces/validate_repository">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">validate_repository</a>(\*\*<a href="src/anthropic/types/organization/plugin_marketplace_validate_repository_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace_validation_report.py">PluginMarketplaceValidationReport</a></code>
+
 # Beta
 
 Types:
@@ -1368,7 +1482,6 @@ from anthropic.types import (
     BetaRequestBodyTimeoutErrorDetails,
     BetaStorageInUseErrorDetails,
     BetaStorageNotApprovedErrorDetails,
-    BetaUnsupportedCharsetErrorDetails,
     BetaError,
     BetaAPIError,
     BetaAuthenticationError,
@@ -1390,7 +1503,6 @@ from anthropic.types import (
     BetaRegionNotSupportedError,
     BetaRequestBodyTimeoutError,
     BetaStorageNotApprovedError,
-    BetaUnsupportedCharsetError,
     BetaIPNotInAllowedRangeError,
     BetaRemoteSessionsNotEnabledError,
     BetaGCPProjectControlledByAnotherOrganizationError,
@@ -4073,25 +4185,22 @@ Types:
 from anthropic.types.beta.organization import (
     BetaDeletedPlugin,
     BetaPlugin,
+    BetaPluginActor,
     BetaPluginAPIActor,
     BetaPluginComponent,
     BetaPluginContentScan,
-    BetaPluginNameTakenErrorDetails,
+    BetaPluginInstallationPreference,
+    BetaPluginInstallationTarget,
+    BetaPluginOwner,
     BetaPluginOwnerOrganization,
+    BetaPluginOwnerType,
     BetaPluginOwnerUser,
+    BetaPluginReach,
+    BetaPluginShareTarget,
     BetaPluginTargetOrganization,
     BetaPluginTargetOrganizationMember,
     BetaPluginTargetRBACGroup,
     BetaPluginUserActor,
-    BetaRegistrationPendingErrorDetails,
-    BetaScanFailedErrorDetails,
-    BetaScanPendingErrorDetails,
-    BetaSkillNameTakenErrorDetails,
-    BetaScanFailedError,
-    BetaPluginNameTakenError,
-    BetaScanPendingError,
-    BetaSkillNameTakenError,
-    BetaRegistrationPendingError,
 )
 ```
 
@@ -4131,9 +4240,9 @@ from anthropic.types.beta.organization.plugins import (
 
 Methods:
 
+- <code title="post /v1/organizations/plugins/{plugin_id}/installation_settings/{target}">client.beta.organization.plugins.installation_settings.<a href="./src/anthropic/resources/beta/organization/plugins/installation_settings.py">update</a>(target, \*, plugin_id, \*\*<a href="src/anthropic/types/beta/organization/plugins/installation_setting_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/plugins/beta_plugin_installation_setting.py">BetaPluginInstallationSetting</a></code>
 - <code title="get /v1/organizations/plugins/{plugin_id}/installation_settings">client.beta.organization.plugins.installation_settings.<a href="./src/anthropic/resources/beta/organization/plugins/installation_settings.py">list</a>(plugin_id, \*\*<a href="src/anthropic/types/beta/organization/plugins/installation_setting_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/plugins/beta_plugin_installation_setting.py">SyncPageCursor[BetaPluginInstallationSetting]</a></code>
 - <code title="delete /v1/organizations/plugins/{plugin_id}/installation_settings/{target}">client.beta.organization.plugins.installation_settings.<a href="./src/anthropic/resources/beta/organization/plugins/installation_settings.py">remove</a>(target, \*, plugin_id) -> <a href="./src/anthropic/types/beta/organization/plugins/beta_deleted_plugin_installation_setting.py">BetaDeletedPluginInstallationSetting</a></code>
-- <code title="post /v1/organizations/plugins/{plugin_id}/installation_settings/{target}">client.beta.organization.plugins.installation_settings.<a href="./src/anthropic/resources/beta/organization/plugins/installation_settings.py">set</a>(target, \*, plugin_id, \*\*<a href="src/anthropic/types/beta/organization/plugins/installation_setting_set_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/plugins/beta_plugin_installation_setting.py">BetaPluginInstallationSetting</a></code>
 
 #### Shares
 
@@ -4154,6 +4263,7 @@ Types:
 ```python
 from anthropic.types.beta.organization import (
     BetaPluginMarketplace,
+    BetaPluginMarketplaceSource,
     BetaPluginMarketplaceValidationPluginErrorObject,
     BetaPluginMarketplaceValidationPluginWarning,
     BetaPluginMarketplaceValidationPluginWarnings,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .plugin import Plugin as Plugin
 from .api_key import APIKey as APIKey
 from .rbac_role import RBACRole as RBACRole
 from .workspace import Workspace as Workspace
@@ -7,27 +8,44 @@ from .rbac_group import RBACGroup as RBACGroup
 from .spend_limit import SpendLimit as SpendLimit
 from .api_key_type import APIKeyType as APIKeyType
 from .external_key import ExternalKey as ExternalKey
+from .plugin_actor import PluginActor as PluginActor
+from .plugin_owner import PluginOwner as PluginOwner
+from .plugin_reach import PluginReach as PluginReach
 from .spend_summary import SpendSummary as SpendSummary
 from .analytics_user import AnalyticsUser as AnalyticsUser
 from .data_residency import DataResidency as DataResidency
+from .deleted_plugin import DeletedPlugin as DeletedPlugin
 from .workspace_role import WorkspaceRole as WorkspaceRole
 from .analytics_order import AnalyticsOrder as AnalyticsOrder
 from .deleted_api_key import DeletedAPIKey as DeletedAPIKey
 from .service_account import ServiceAccount as ServiceAccount
+from .plugin_api_actor import PluginAPIActor as PluginAPIActor
+from .plugin_component import PluginComponent as PluginComponent
 from .rbac_role_source import RBACRoleSource as RBACRoleSource
 from .user_list_params import UserListParams as UserListParams
 from .workspace_member import WorkspaceMember as WorkspaceMember
 from .organization_user import OrganizationUser as OrganizationUser
+from .plugin_owner_type import PluginOwnerType as PluginOwnerType
+from .plugin_owner_user import PluginOwnerUser as PluginOwnerUser
+from .plugin_user_actor import PluginUserActor as PluginUserActor
+from .scan_failed_error import ScanFailedError as ScanFailedError
 from .api_key_created_by import APIKeyCreatedBy as APIKeyCreatedBy
 from .api_key_user_actor import APIKeyUserActor as APIKeyUserActor
 from .deleted_rbac_group import DeletedRBACGroup as DeletedRBACGroup
 from .invite_list_params import InviteListParams as InviteListParams
+from .plugin_list_params import PluginListParams as PluginListParams
+from .plugin_marketplace import PluginMarketplace as PluginMarketplace
+from .scan_pending_error import ScanPendingError as ScanPendingError
 from .spend_limit_period import SpendLimitPeriod as SpendLimitPeriod
 from .user_update_params import UserUpdateParams as UserUpdateParams
 from .api_key_list_params import APIKeyListParams as APIKeyListParams
 from .organization_invite import OrganizationInvite as OrganizationInvite
+from .plugin_content_scan import PluginContentScan as PluginContentScan
+from .plugin_share_target import PluginShareTarget as PluginShareTarget
 from .already_member_error import AlreadyMemberError as AlreadyMemberError
 from .invite_create_params import InviteCreateParams as InviteCreateParams
+from .plugin_create_params import PluginCreateParams as PluginCreateParams
+from .plugin_update_params import PluginUpdateParams as PluginUpdateParams
 from .user_remove_response import UserRemoveResponse as UserRemoveResponse
 from .allowed_inference_geo import AllowedInferenceGeo as AllowedInferenceGeo
 from .api_key_update_params import APIKeyUpdateParams as APIKeyUpdateParams
@@ -36,6 +54,7 @@ from .workspace_list_params import WorkspaceListParams as WorkspaceListParams
 from .analytics_chat_metrics import AnalyticsChatMetrics as AnalyticsChatMetrics
 from .analytics_tool_actions import AnalyticsToolActions as AnalyticsToolActions
 from .invite_delete_response import InviteDeleteResponse as InviteDeleteResponse
+from .plugin_retrieve_params import PluginRetrieveParams as PluginRetrieveParams
 from .rate_limit_list_params import RateLimitListParams as RateLimitListParams
 from .rbac_group_list_params import RBACGroupListParams as RBACGroupListParams
 from .spend_limit_auto_raise import SpendLimitAutoRaise as SpendLimitAutoRaise
@@ -49,6 +68,7 @@ from .api_key_workspace_scope import APIKeyWorkspaceScope as APIKeyWorkspaceScop
 from .aws_external_key_config import AWSExternalKeyConfig as AWSExternalKeyConfig
 from .gcp_external_key_config import GCPExternalKeyConfig as GCPExternalKeyConfig
 from .organization_rate_limit import OrganizationRateLimit as OrganizationRateLimit
+from .plugin_name_taken_error import PluginNameTakenError as PluginNameTakenError
 from .rbac_role_source_custom import RBACRoleSourceCustom as RBACRoleSourceCustom
 from .workspace_create_params import WorkspaceCreateParams as WorkspaceCreateParams
 from .workspace_update_params import WorkspaceUpdateParams as WorkspaceUpdateParams
@@ -58,6 +78,7 @@ from .analytics_office_metrics import AnalyticsOfficeMetrics as AnalyticsOfficeM
 from .analytics_skill_activity import AnalyticsSkillActivity as AnalyticsSkillActivity
 from .analytics_skill_group_by import AnalyticsSkillGroupBy as AnalyticsSkillGroupBy
 from .external_key_list_params import ExternalKeyListParams as ExternalKeyListParams
+from .plugin_target_rbac_group import PluginTargetRBACGroup as PluginTargetRBACGroup
 from .rbac_group_create_params import RBACGroupCreateParams as RBACGroupCreateParams
 from .rbac_group_update_params import RBACGroupUpdateParams as RBACGroupUpdateParams
 from .analytics_plugin_activity import AnalyticsPluginActivity as AnalyticsPluginActivity
@@ -66,7 +87,10 @@ from .analytics_science_metrics import AnalyticsScienceMetrics as AnalyticsScien
 from .azure_external_key_config import AzureExternalKeyConfig as AzureExternalKeyConfig
 from .compliance_settings_state import ComplianceSettingsState as ComplianceSettingsState
 from .no_billing_workspace_role import NoBillingWorkspaceRole as NoBillingWorkspaceRole
+from .plugin_marketplace_source import PluginMarketplaceSource as PluginMarketplaceSource
+from .plugin_owner_organization import PluginOwnerOrganization as PluginOwnerOrganization
 from .rbac_role_source_built_in import RBACRoleSourceBuiltIn as RBACRoleSourceBuiltIn
+from .scan_failed_error_details import ScanFailedErrorDetails as ScanFailedErrorDetails
 from .analytics_project_activity import AnalyticsProjectActivity as AnalyticsProjectActivity
 from .analytics_project_group_by import AnalyticsProjectGroupBy as AnalyticsProjectGroupBy
 from .api_key_organization_scope import APIKeyOrganizationScope as APIKeyOrganizationScope
@@ -74,6 +98,10 @@ from .external_key_changed_error import ExternalKeyChangedError as ExternalKeyCh
 from .external_key_create_params import ExternalKeyCreateParams as ExternalKeyCreateParams
 from .external_key_update_params import ExternalKeyUpdateParams as ExternalKeyUpdateParams
 from .key_profile_mismatch_error import KeyProfileMismatchError as KeyProfileMismatchError
+from .plugin_installation_target import PluginInstallationTarget as PluginInstallationTarget
+from .plugin_target_organization import PluginTargetOrganization as PluginTargetOrganization
+from .registration_pending_error import RegistrationPendingError as RegistrationPendingError
+from .scan_pending_error_details import ScanPendingErrorDetails as ScanPendingErrorDetails
 from .user_profile_cleared_error import UserProfileClearedError as UserProfileClearedError
 from .analytics_artifact_activity import AnalyticsArtifactActivity as AnalyticsArtifactActivity
 from .analytics_artifact_group_by import AnalyticsArtifactGroupBy as AnalyticsArtifactGroupBy
@@ -103,6 +131,8 @@ from .analytics_skill_cowork_metrics import AnalyticsSkillCoworkMetrics as Analy
 from .analytics_skill_office_metrics import AnalyticsSkillOfficeMetrics as AnalyticsSkillOfficeMetrics
 from .email_domain_not_allowed_error import EmailDomainNotAllowedError as EmailDomainNotAllowedError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
+from .plugin_installation_preference import PluginInstallationPreference as PluginInstallationPreference
+from .plugin_marketplace_list_params import PluginMarketplaceListParams as PluginMarketplaceListParams
 from .spend_limit_organization_scope import SpendLimitOrganizationScope as SpendLimitOrganizationScope
 from .storage_profile_mismatch_error import StorageProfileMismatchError as StorageProfileMismatchError
 from .analytics_plugin_cowork_metrics import AnalyticsPluginCoworkMetrics as AnalyticsPluginCoworkMetrics
@@ -110,16 +140,19 @@ from .azure_external_key_config_param import AzureExternalKeyConfigParam as Azur
 from .baa_confirmation_required_error import BAAConfirmationRequiredError as BAAConfirmationRequiredError
 from .cannot_remove_last_member_error import CannotRemoveLastMemberError as CannotRemoveLastMemberError
 from .compliance_settings_state_param import ComplianceSettingsStateParam as ComplianceSettingsStateParam
+from .plugin_name_taken_error_details import PluginNameTakenErrorDetails as PluginNameTakenErrorDetails
 from .analytics_connector_chat_metrics import AnalyticsConnectorChatMetrics as AnalyticsConnectorChatMetrics
 from .analytics_office_product_metrics import AnalyticsOfficeProductMetrics as AnalyticsOfficeProductMetrics
 from .compliance_setting_update_params import ComplianceSettingUpdateParams as ComplianceSettingUpdateParams
 from .external_key_attached_attachment import ExternalKeyAttachedAttachment as ExternalKeyAttachedAttachment
 from .org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError as OrgAPIKeyLimitExceededError
 from .organization_compliance_settings import OrganizationComplianceSettings as OrganizationComplianceSettings
+from .plugin_marketplace_update_params import PluginMarketplaceUpdateParams as PluginMarketplaceUpdateParams
 from .service_account_workspace_member import ServiceAccountWorkspaceMember as ServiceAccountWorkspaceMember
 from .spend_limit_scoped_api_key_actor import SpendLimitScopedAPIKeyActor as SpendLimitScopedAPIKeyActor
 from .workspace_policy_violation_error import WorkspacePolicyViolationError as WorkspacePolicyViolationError
 from .compliance_settings_state_enabled import ComplianceSettingsStateEnabled as ComplianceSettingsStateEnabled
+from .plugin_target_organization_member import PluginTargetOrganizationMember as PluginTargetOrganizationMember
 from .spend_limit_auto_raise_reverts_to import SpendLimitAutoRaiseRevertsTo as SpendLimitAutoRaiseRevertsTo
 from .analytics_connector_cowork_metrics import AnalyticsConnectorCoworkMetrics as AnalyticsConnectorCoworkMetrics
 from .analytics_connector_office_metrics import AnalyticsConnectorOfficeMetrics as AnalyticsConnectorOfficeMetrics
@@ -129,6 +162,8 @@ from .data_residency_update_config_param import DataResidencyUpdateConfigParam a
 from .external_key_changed_error_details import ExternalKeyChangedErrorDetails as ExternalKeyChangedErrorDetails
 from .external_key_unattached_attachment import ExternalKeyUnattachedAttachment as ExternalKeyUnattachedAttachment
 from .key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails as KeyProfileMismatchErrorDetails
+from .plugin_marketplace_retrieve_params import PluginMarketplaceRetrieveParams as PluginMarketplaceRetrieveParams
+from .registration_pending_error_details import RegistrationPendingErrorDetails as RegistrationPendingErrorDetails
 from .user_profile_cleared_error_details import UserProfileClearedErrorDetails as UserProfileClearedErrorDetails
 from .workspace_created_incomplete_error import WorkspaceCreatedIncompleteError as WorkspaceCreatedIncompleteError
 from .analytics_skill_claude_code_metrics import AnalyticsSkillClaudeCodeMetrics as AnalyticsSkillClaudeCodeMetrics
@@ -140,6 +175,7 @@ from .organization_rate_limit_model_group import OrganizationRateLimitModelGroup
 from .analytics_plugin_claude_code_metrics import AnalyticsPluginClaudeCodeMetrics as AnalyticsPluginClaudeCodeMetrics
 from .external_key_validation_failed_error import ExternalKeyValidationFailedError as ExternalKeyValidationFailedError
 from .organization_rate_limit_skills_group import OrganizationRateLimitSkillsGroup as OrganizationRateLimitSkillsGroup
+from .plugin_marketplace_validation_report import PluginMarketplaceValidationReport as PluginMarketplaceValidationReport
 from .rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError as RBACGroupGrantsOwnerAccessError
 from .analytics_chat_cowork_unified_metrics import (
     AnalyticsChatCoworkUnifiedMetrics as AnalyticsChatCoworkUnifiedMetrics,
@@ -213,6 +249,9 @@ from .analytics_chat_cowork_unified_chat_metrics import (
 from .analytics_connector_office_product_metrics import (
     AnalyticsConnectorOfficeProductMetrics as AnalyticsConnectorOfficeProductMetrics,
 )
+from .plugin_marketplace_validate_archive_params import (
+    PluginMarketplaceValidateArchiveParams as PluginMarketplaceValidateArchiveParams,
+)
 from .workspace_created_incomplete_error_details import (
     WorkspaceCreatedIncompleteErrorDetails as WorkspaceCreatedIncompleteErrorDetails,
 )
@@ -228,8 +267,17 @@ from .analytics_plugin_chat_cowork_unified_metrics import (
 from .external_key_validation_failed_error_details import (
     ExternalKeyValidationFailedErrorDetails as ExternalKeyValidationFailedErrorDetails,
 )
+from .plugin_marketplace_validation_plugin_warning import (
+    PluginMarketplaceValidationPluginWarning as PluginMarketplaceValidationPluginWarning,
+)
 from .rbac_group_grants_owner_access_error_details import (
     RBACGroupGrantsOwnerAccessErrorDetails as RBACGroupGrantsOwnerAccessErrorDetails,
+)
+from .plugin_marketplace_validate_repository_params import (
+    PluginMarketplaceValidateRepositoryParams as PluginMarketplaceValidateRepositoryParams,
+)
+from .plugin_marketplace_validation_plugin_warnings import (
+    PluginMarketplaceValidationPluginWarnings as PluginMarketplaceValidationPluginWarnings,
 )
 from .storage_attached_during_archive_error_details import (
     StorageAttachedDuringArchiveErrorDetails as StorageAttachedDuringArchiveErrorDetails,
@@ -254,6 +302,9 @@ from .external_key_validation_timed_out_error_details import (
 )
 from .analytics_skill_chat_cowork_unified_chat_metrics import (
     AnalyticsSkillChatCoworkUnifiedChatMetrics as AnalyticsSkillChatCoworkUnifiedChatMetrics,
+)
+from .plugin_marketplace_validation_plugin_error_object import (
+    PluginMarketplaceValidationPluginErrorObject as PluginMarketplaceValidationPluginErrorObject,
 )
 from .rbac_group_owner_access_unconfirmed_error_details import (
     RBACGroupOwnerAccessUnconfirmedErrorDetails as RBACGroupOwnerAccessUnconfirmedErrorDetails,

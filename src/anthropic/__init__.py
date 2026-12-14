@@ -64,11 +64,13 @@ from ._middleware import (
 from ._base_client import DefaultHttpxClient, DefaultAioHttpClient, DefaultAsyncHttpxClient
 from ._utils._logs import setup_logging as _setup_logging
 from .types.shared import (
+    SkillNameTakenError,
     CMEKKeyDisabledError,
     StorageNotReadyError,
     RampLimitExceededError,
     CMEKKeyUnreachableError,
     OrganizationOnHoldError,
+    UnsupportedCharsetError,
     InferenceGeoRequiredError,
     CMEKKeyNetworkBlockedError,
     LinkedBillingRequiredError,
@@ -141,11 +143,13 @@ __all__ = [
     "RequestBodyEncodingInvalidError",
     "RequestBodyEncodingUnsupportedError",
     "RequestJSONValuesLimitExceededError",
+    "UnsupportedCharsetError",
     "WorkspaceHumanReviewDisabledError",
     "LinkedOrganizationBillingUnavailableError",
     "LinkedOrganizationSpendLimitReachedError",
     "LinkedBillingRequiredError",
     "SandboxEgressRestrictedError",
+    "SkillNameTakenError",
     "RequestBodyTooLargeAfterDecodingError",
     "ContractSpendLimitReachedError",
     "EnforcedSpendLimitReachedError",

@@ -19,6 +19,7 @@ from .shared import (
     GatewayTimeoutError as GatewayTimeoutError,
     InvalidRequestError as InvalidRequestError,
     NotFoundErrorObject as NotFoundErrorObject,
+    SkillNameTakenError as SkillNameTakenError,
     CMEKKeyDisabledError as CMEKKeyDisabledError,
     RateLimitErrorObject as RateLimitErrorObject,
     StorageNotReadyError as StorageNotReadyError,
@@ -27,12 +28,14 @@ from .shared import (
     RampLimitExceededError as RampLimitExceededError,
     CMEKKeyUnreachableError as CMEKKeyUnreachableError,
     OrganizationOnHoldError as OrganizationOnHoldError,
+    UnsupportedCharsetError as UnsupportedCharsetError,
     AuthenticationErrorObject as AuthenticationErrorObject,
     GatewayTimeoutErrorObject as GatewayTimeoutErrorObject,
     InferenceGeoRequiredError as InferenceGeoRequiredError,
     InvalidRequestErrorObject as InvalidRequestErrorObject,
     CMEKKeyNetworkBlockedError as CMEKKeyNetworkBlockedError,
     LinkedBillingRequiredError as LinkedBillingRequiredError,
+    SkillNameTakenErrorDetails as SkillNameTakenErrorDetails,
     CMEKContextUnavailableError as CMEKContextUnavailableError,
     CMEKKeyDisabledErrorDetails as CMEKKeyDisabledErrorDetails,
     StorageNotReadyErrorDetails as StorageNotReadyErrorDetails,
@@ -43,6 +46,7 @@ from .shared import (
     ContractSpendLimitReachedError as ContractSpendLimitReachedError,
     EnforcedSpendLimitReachedError as EnforcedSpendLimitReachedError,
     OrganizationOnHoldErrorDetails as OrganizationOnHoldErrorDetails,
+    UnsupportedCharsetErrorDetails as UnsupportedCharsetErrorDetails,
     ParentOrganizationRequiredError as ParentOrganizationRequiredError,
     RequestBodyEncodingInvalidError as RequestBodyEncodingInvalidError,
     InferenceGeoRequiredErrorDetails as InferenceGeoRequiredErrorDetails,
@@ -374,7 +378,6 @@ from .web_fetch_tool_20260209_param import WebFetchTool20260209Param as WebFetch
 from .web_fetch_tool_20260309_param import WebFetchTool20260309Param as WebFetchTool20260309Param
 from .web_fetch_tool_20260318_param import WebFetchTool20260318Param as WebFetchTool20260318Param
 from .web_search_result_block_param import WebSearchResultBlockParam as WebSearchResultBlockParam
-from .beta_unsupported_charset_error import BetaUnsupportedCharsetError as BetaUnsupportedCharsetError
 from .browser_close_tab_config_param import BrowserCloseTabConfigParam as BrowserCloseTabConfigParam
 from .browser_list_tabs_config_param import BrowserListTabsConfigParam as BrowserListTabsConfigParam
 from .browser_new_tab_tool_use_block import BrowserNewTabToolUseBlock as BrowserNewTabToolUseBlock
@@ -583,9 +586,6 @@ from .bash_code_execution_result_block_param import (
 )
 from .beta_remote_sessions_not_enabled_error import (
     BetaRemoteSessionsNotEnabledError as BetaRemoteSessionsNotEnabledError,
-)
-from .beta_unsupported_charset_error_details import (
-    BetaUnsupportedCharsetErrorDetails as BetaUnsupportedCharsetErrorDetails,
 )
 from .browser_javascript_exec_tool_use_block import (
     BrowserJavascriptExecToolUseBlock as BrowserJavascriptExecToolUseBlock,
