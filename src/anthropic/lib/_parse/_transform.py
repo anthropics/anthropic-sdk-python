@@ -208,6 +208,10 @@ def transform_schema(
 
         strict_schema["type"] = list(type_) if is_list(type_) else type_
 
+    # `const` is supported by the API; pydantic emits it for a single-value `Literal`
+    if "const" in json_schema:
+        strict_schema["const"] = json_schema.pop("const")
+
     description = json_schema.pop("description", None)
     if description is not None:
         strict_schema["description"] = description
