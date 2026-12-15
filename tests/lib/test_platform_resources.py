@@ -44,7 +44,7 @@ MESSAGES_ROUTES: list[tuple[str, str]] = sorted(
 
 # What `client.beta.messages` has and the platform does not serve.
 NOT_SERVED = {
-    "bedrock": {"batches", "count_tokens"},
+    "bedrock": {"batches"},
     "vertex": {"batches"},
 }
 
@@ -115,7 +115,8 @@ def test_beta_messages_methods_are_up_to_date(
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize(
-    ("platform", "method"), [("bedrock", "parse"), ("vertex", "parse"), ("vertex", "count_tokens")]
+    ("platform", "method"),
+    [("bedrock", "parse"), ("bedrock", "count_tokens"), ("vertex", "parse"), ("vertex", "count_tokens")],
 )
 async def test_beta_messages_raw_response(platform: str, method: str, sync: bool) -> None:
     requests: list[httpx2.Request] = []

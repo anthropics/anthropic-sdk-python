@@ -15,6 +15,7 @@ __all__ = ["Messages", "AsyncMessages"]
 
 class Messages(SyncAPIResource):
     create = FirstPartyMessagesAPI.create
+    count_tokens = FirstPartyMessagesAPI.count_tokens
     parse = FirstPartyMessagesAPI.parse
     stream = FirstPartyMessagesAPI.stream
     tool_runner = FirstPartyMessagesAPI.tool_runner
@@ -42,6 +43,7 @@ class Messages(SyncAPIResource):
 
 class AsyncMessages(AsyncAPIResource):
     create = FirstPartyAsyncMessagesAPI.create
+    count_tokens = FirstPartyAsyncMessagesAPI.count_tokens
     parse = FirstPartyAsyncMessagesAPI.parse
     stream = FirstPartyAsyncMessagesAPI.stream
     tool_runner = FirstPartyAsyncMessagesAPI.tool_runner
@@ -74,6 +76,9 @@ class MessagesWithRawResponse:
         self.create = to_raw_response_wrapper(
             messages.create,
         )
+        self.count_tokens = to_raw_response_wrapper(
+            messages.count_tokens,
+        )
         self.parse = to_raw_response_wrapper(
             messages.parse,
         )
@@ -85,6 +90,9 @@ class AsyncMessagesWithRawResponse:
 
         self.create = async_to_raw_response_wrapper(
             messages.create,
+        )
+        self.count_tokens = async_to_raw_response_wrapper(
+            messages.count_tokens,
         )
         self.parse = async_to_raw_response_wrapper(
             messages.parse,
@@ -98,6 +106,9 @@ class MessagesWithStreamingResponse:
         self.create = to_streamed_response_wrapper(
             messages.create,
         )
+        self.count_tokens = to_streamed_response_wrapper(
+            messages.count_tokens,
+        )
 
 
 class AsyncMessagesWithStreamingResponse:
@@ -106,4 +117,7 @@ class AsyncMessagesWithStreamingResponse:
 
         self.create = async_to_streamed_response_wrapper(
             messages.create,
+        )
+        self.count_tokens = async_to_streamed_response_wrapper(
+            messages.count_tokens,
         )
