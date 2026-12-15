@@ -321,9 +321,6 @@ class APICallResult:
 
     cast_to: object = None
 
-    resend_count: int = 0
-    """How many times the SDK sent the call's request again, as a retry or a fallback."""
-
     @property
     def final_attempt(self) -> httpx2.Response | None:
         """The response of the call's final attempt, which the error of a failed call carries."""
@@ -353,9 +350,10 @@ class APICall:
     def sending(self, request: httpx2.Request, options: FinalRequestOptions) -> None:
         """Counts `request`, which the SDK is about to send, and records the URL of the call's first request."""
         self.requests_sent += 1
-        if self.requests_sent != 1:
-            return
         try:
+            if self.requests_sent > 1:
+                self.span.set_attribute(HTTP_REQUEST_RESEND_COUNT, self.requests_sent - 1)
+                return
             set_url_attributes(
                 self.span,
                 request.url,
@@ -364,7 +362,7 @@ class APICall:
                 content=self.records_content,
             )
         except Exception:
-            log.debug("Could not record the URL of an API call on its span", exc_info=True)
+            log.debug("Could not record a request of an API call on its span", exc_info=True)
 
     def result(
         self,
@@ -383,7 +381,6 @@ class APICall:
             data=data,
             error=error,
             cast_to=cast_to,
-            resend_count=max(self.requests_sent - 1, 0),
         )
 
 
@@ -453,7 +450,6 @@ def end_api_call_span(span: Span, result: APICallResult) -> None:
     if not span.is_recording():
         return
     set_response_status_code(span, result)
-    set_resend_count(span, result)
     record_response(span, result)
     if result.error is not None:
         set_error_status(span, result.error)
@@ -478,7 +474,6 @@ def end_api_call_span_when_body_ends(
         end_api_call_span(span, result)
         return
     set_response_status_code(span, result)
-    set_resend_count(span, result)
     record_response(span, result)
     response.stream = span_ending_stream(response.stream, FirstEnd(observer or StreamedBodyObserver(span)))
 
@@ -667,11 +662,6 @@ def set_response_status_code(span: Span, result: APICallResult) -> None:
     response = result.final_attempt
     if response is not None:
         span.set_attribute(HTTP_RESPONSE_STATUS_CODE, response.status_code)
-
-
-def set_resend_count(span: Span, result: APICallResult) -> None:
-    if result.resend_count:
-        span.set_attribute(HTTP_REQUEST_RESEND_COUNT, result.resend_count)
 
 
 def record_response(span: Span, result: APICallResult) -> None:
