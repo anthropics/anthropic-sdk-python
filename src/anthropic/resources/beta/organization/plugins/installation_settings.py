@@ -78,6 +78,9 @@ class InstallationSettings(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
         to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -167,6 +170,10 @@ class InstallationSettings(SyncAPIResource):
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
+
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
 
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
@@ -267,6 +274,9 @@ class InstallationSettings(SyncAPIResource):
         gone.
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
 
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
@@ -377,6 +387,9 @@ class AsyncInstallationSettings(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
         to Claude Enterprise organizations only. It is not available to Claude Platform
@@ -466,6 +479,10 @@ class AsyncInstallationSettings(AsyncAPIResource):
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
+
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
 
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
@@ -566,6 +583,9 @@ class AsyncInstallationSettings(AsyncAPIResource):
         gone.
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
 
         The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
         A request without it must send `anthropic-version`. The Plugins API is available
