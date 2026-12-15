@@ -597,3 +597,60 @@ def make_stream_iterator(
         client=async_client,
         response=httpx2.Response(200, content=to_aiter(content), request=httpx2.Request("GET", "https://example.com")),
     ).__stream__()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("context_manager", [False, True])
+async def test_cancelled_async_stream_finishes_response_cleanup(
+    async_client: AsyncAnthropic, context_manager: bool
+) -> None:
+    import asyncio
+
+    import anyio
+
+    waiting = anyio.Event()
+    closed: list[bool] = []
+    cancellations: list[bool] = []
+
+    class Body(httpx2.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b'event: message_start\ndata: {"type":"message_start","message":{"id":"synthetic","type":"message","role":"assistant","content":[],"model":"synthetic","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}}\n\n'
+            waiting.set()
+            await anyio.sleep_forever()
+
+        async def aclose(self) -> None:
+            await anyio.lowlevel.checkpoint()
+            closed.append(True)
+
+    stream = AsyncStream(
+        cast_to=object,
+        client=async_client,
+        response=httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=Body(),
+            request=httpx2.Request("POST", "https://example.com"),
+        ),
+    )
+
+    async def read() -> None:
+        try:
+            if context_manager:
+                async with stream:
+                    async for _ in stream:
+                        pass
+            else:
+                async for _ in stream:
+                    pass
+        except asyncio.CancelledError:
+            cancellations.append(True)
+            raise
+
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(read)
+            await waiting.wait()
+            tasks.cancel_scope.cancel()
+
+    assert cancellations == [True]
+    assert closed == [True]
