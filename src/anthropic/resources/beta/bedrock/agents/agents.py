@@ -25,13 +25,8 @@ from ....._response import (
     async_to_streamed_response_wrapper,
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
-from .....types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.bedrock import (
-    BetaManagedAgentsBedrockMultiagentCoordinatorParams,
-    bedrock_agent_create_params,
-    bedrock_agent_update_params,
-)
+from .....types.beta.bedrock import bedrock_agent_create_params, bedrock_agent_update_params
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.bedrock.beta_managed_agents_bedrock_agent import BetaManagedAgentsBedrockAgent
 from .....types.beta.bedrock.beta_managed_agents_sandbox_skill_params import BetaManagedAgentsSandboxSkillParams

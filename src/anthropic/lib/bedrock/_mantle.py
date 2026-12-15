@@ -110,10 +110,10 @@ def _resolve_mantle_config(
     skip_auth: bool,
     base_url: str | httpx2.URL | None,
     default_headers: Mapping[str, str] | None,
-) -> tuple[str | None, str | httpx2.URL, bool, dict[str, str]]:
+) -> tuple[str | None, str | None, str | httpx2.URL, bool, dict[str, str]]:
     """Resolve and validate all Mantle client configuration.
 
-    Returns (resolved_api_key, resolved_base_url, use_sigv4, merged_headers).
+    Returns (resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers).
     """
     if skip_auth:
         use_sigv4 = False
@@ -135,20 +135,21 @@ def _resolve_mantle_config(
             api_key_env_vars=_MANTLE_API_KEY_ENV_VARS,
         )
 
-    resolved_region = resolve_region(aws_region)
-
     if base_url is None:
         base_url = os.environ.get("ANTHROPIC_BEDROCK_MANTLE_BASE_URL")
+
+    resolved_region = resolve_region(aws_region, aws_profile=aws_profile, required=base_url is None)
+
     if base_url is None:
         if resolved_region is None:
             raise AnthropicError(
                 "No AWS region or base URL found. Set `aws_region` in the constructor, "
-                "the `AWS_REGION` / `AWS_DEFAULT_REGION` environment variable, or provide "
-                "a `base_url` / `ANTHROPIC_BEDROCK_MANTLE_BASE_URL` environment variable."
+                "the `AWS_REGION` / `AWS_DEFAULT_REGION` environment variable, configure a region for "
+                "your AWS profile, or provide a `base_url` / `ANTHROPIC_BEDROCK_MANTLE_BASE_URL` environment variable."
             )
         base_url = f"https://bedrock-mantle.{resolved_region}.api.aws/anthropic"
 
-    return resolved_api_key, base_url, use_sigv4, dict(with_environment_headers(default_headers) or {})
+    return resolved_api_key, resolved_region, base_url, use_sigv4, dict(with_environment_headers(default_headers) or {})
 
 
 class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncAPIClient):
@@ -186,7 +187,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         middleware: Sequence[MiddlewareInput] | None = None,
         _strict_response_validation: bool = False,
     ) -> None:
-        resolved_api_key, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
+        resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
             api_key=api_key,
             aws_access_key=aws_access_key,
             aws_secret_key=aws_secret_key,
@@ -196,8 +197,6 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             base_url=base_url,
             default_headers=default_headers,
         )
-
-        resolved_region = resolve_region(aws_region)
 
         super().__init__(
             version=__version__,
@@ -379,7 +378,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         middleware: Sequence[MiddlewareInput] | None = None,
         _strict_response_validation: bool = False,
     ) -> None:
-        resolved_api_key, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
+        resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
             api_key=api_key,
             aws_access_key=aws_access_key,
             aws_secret_key=aws_secret_key,
@@ -389,8 +388,6 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             base_url=base_url,
             default_headers=default_headers,
         )
-
-        resolved_region = resolve_region(aws_region)
 
         super().__init__(
             version=__version__,

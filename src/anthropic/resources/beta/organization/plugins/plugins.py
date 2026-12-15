@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import List, Union, Mapping, Optional, cast
 from datetime import datetime
-from itertools import chain
-from typing_extensions import Literal
 
 import httpx2
 
@@ -24,17 +22,7 @@ from .versions import (
     AsyncVersionsWithStreamingResponse,
 )
 from ....._files import deepcopy_with_paths
-from ....._types import (
-    Body,
-    Omit,
-    Query,
-    Headers,
-    NotGiven,
-    FileTypes,
-    SequenceNotStr,
-    omit,
-    not_given,
-)
+from ....._types import Body, Omit, Query, Headers, NotGiven, FileTypes, SequenceNotStr, omit, not_given
 from ....._utils import is_given, extract_files, path_template, strip_not_given
 from ....._compat import cached_property
 from ....._resource import SyncAPIResource, AsyncAPIResource
@@ -57,6 +45,7 @@ from .installation_settings import (
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_plugin import BetaPlugin
 from .....types.beta.organization.beta_deleted_plugin import BetaDeletedPlugin
+from .....types.beta.organization.beta_plugin_owner_type import BetaPluginOwnerType
 
 __all__ = ["Plugins", "AsyncPlugins"]
 
@@ -138,12 +127,11 @@ class Plugins(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           files: The version's files: one part per file, the part's filename being the file's
@@ -162,8 +150,7 @@ class Plugins(SyncAPIResource):
           release_notes: Release notes stored with the version and shown in its version history in
               claude.ai; up to 5,000 characters.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -178,27 +165,20 @@ class Plugins(SyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
-          BetaUnsupportedCharsetError:
+          UnsupportedCharsetError:
 
           SandboxEgressRestrictedError:
 
-          BetaPluginNameTakenError:
+          PluginNameTakenError:
 
-          BetaSkillNameTakenError:
+          SkillNameTakenError:
 
-          BetaRegistrationPendingError:
+          RegistrationPendingError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths(
             {
                 "files": files,
@@ -211,7 +191,7 @@ class Plugins(SyncAPIResource):
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return self._post(
             "/v1/organizations/plugins",
             body=body,
@@ -249,12 +229,11 @@ class Plugins(SyncAPIResource):
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -268,8 +247,7 @@ class Plugins(SyncAPIResource):
               organization's ID here; another organization returns a 404. A key with no
               organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -282,16 +260,9 @@ class Plugins(SyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             options=make_request_options(
@@ -353,12 +324,11 @@ class Plugins(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -366,8 +336,7 @@ class Plugins(SyncAPIResource):
           served_version_id: Serve this version of the Plugin (prefixed `pluginver_`) and pin the served
               version to it; `latest` is not accepted.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -382,27 +351,20 @@ class Plugins(SyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
-          BetaScanFailedError:
+          ScanFailedError:
 
           SandboxEgressRestrictedError:
 
-          BetaScanPendingError:
+          ScanPendingError:
 
-          BetaSkillNameTakenError:
+          SkillNameTakenError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._post(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             body={"served_version_id": served_version_id},
@@ -429,7 +391,7 @@ class Plugins(SyncAPIResource):
         limit: int | Omit = omit,
         marketplace_id: Optional[str] | Omit = omit,
         organization_id: Optional[str] | Omit = omit,
-        owner_type: Optional[Literal["organization", "user"]] | Omit = omit,
+        owner_type: Optional[BetaPluginOwnerType] | Omit = omit,
         owner_user_id: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
@@ -454,12 +416,11 @@ class Plugins(SyncAPIResource):
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           created_at_gt: RFC 3339 timestamp bound; combine [gte], [gt], [lte], [lt].
@@ -493,8 +454,7 @@ class Plugins(SyncAPIResource):
 
           page: Optionally set to the `next_page` token from the previous response.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -505,16 +465,9 @@ class Plugins(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/plugins",
             page=SyncPageCursor[BetaPlugin],
@@ -572,18 +525,16 @@ class Plugins(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -601,16 +552,9 @@ class Plugins(SyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._delete(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             options=make_request_options(
@@ -704,12 +648,11 @@ class AsyncPlugins(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           files: The version's files: one part per file, the part's filename being the file's
@@ -728,8 +671,7 @@ class AsyncPlugins(AsyncAPIResource):
           release_notes: Release notes stored with the version and shown in its version history in
               claude.ai; up to 5,000 characters.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -744,27 +686,20 @@ class AsyncPlugins(AsyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
-          BetaUnsupportedCharsetError:
+          UnsupportedCharsetError:
 
           SandboxEgressRestrictedError:
 
-          BetaPluginNameTakenError:
+          PluginNameTakenError:
 
-          BetaSkillNameTakenError:
+          SkillNameTakenError:
 
-          BetaRegistrationPendingError:
+          RegistrationPendingError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths(
             {
                 "files": files,
@@ -777,7 +712,7 @@ class AsyncPlugins(AsyncAPIResource):
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return await self._post(
             "/v1/organizations/plugins",
             body=body,
@@ -815,12 +750,11 @@ class AsyncPlugins(AsyncAPIResource):
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -834,8 +768,7 @@ class AsyncPlugins(AsyncAPIResource):
               organization's ID here; another organization returns a 404. A key with no
               organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -848,16 +781,9 @@ class AsyncPlugins(AsyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._get(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             options=make_request_options(
@@ -919,12 +845,11 @@ class AsyncPlugins(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -932,8 +857,7 @@ class AsyncPlugins(AsyncAPIResource):
           served_version_id: Serve this version of the Plugin (prefixed `pluginver_`) and pin the served
               version to it; `latest` is not accepted.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -948,27 +872,20 @@ class AsyncPlugins(AsyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
-          BetaScanFailedError:
+          ScanFailedError:
 
           SandboxEgressRestrictedError:
 
-          BetaScanPendingError:
+          ScanPendingError:
 
-          BetaSkillNameTakenError:
+          SkillNameTakenError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             body={"served_version_id": served_version_id},
@@ -995,7 +912,7 @@ class AsyncPlugins(AsyncAPIResource):
         limit: int | Omit = omit,
         marketplace_id: Optional[str] | Omit = omit,
         organization_id: Optional[str] | Omit = omit,
-        owner_type: Optional[Literal["organization", "user"]] | Omit = omit,
+        owner_type: Optional[BetaPluginOwnerType] | Omit = omit,
         owner_user_id: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
@@ -1020,12 +937,11 @@ class AsyncPlugins(AsyncAPIResource):
         `read:org_audit` scope, or a Compliance Access Key with the
         `read:compliance_org_data` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           created_at_gt: RFC 3339 timestamp bound; combine [gte], [gt], [lte], [lt].
@@ -1059,8 +975,7 @@ class AsyncPlugins(AsyncAPIResource):
 
           page: Optionally set to the `next_page` token from the previous response.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -1071,16 +986,9 @@ class AsyncPlugins(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/plugins",
             page=AsyncPageCursor[BetaPlugin],
@@ -1138,18 +1046,16 @@ class AsyncPlugins(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -1167,16 +1073,9 @@ class AsyncPlugins(AsyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._delete(
             path_template("/v1/organizations/plugins/{plugin_id}", plugin_id=plugin_id),
             options=make_request_options(

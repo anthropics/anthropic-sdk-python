@@ -949,6 +949,16 @@ def test_stream_method_definition_in_sync(sync: bool) -> None:
     )
 
 
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+def test_parse_method_definition_in_sync(sync: bool) -> None:
+    client: Anthropic | AsyncAnthropic = sync_client if sync else async_client
+    assert_signatures_in_sync(
+        client.messages.create,
+        client.messages.parse,
+        exclude_params={"stream"},
+    )
+
+
 # go through all the ContentBlock types to make sure the type alias is up to date
 # with any type that has an input property of type object
 @pytest.mark.skipif(PYDANTIC_V1, reason="only applicable in pydantic v2")

@@ -47,7 +47,7 @@ class TelemetryDestinationCreateParams(TypedDict, total=False):
     this check, `_` in a name counts as `-`.
     """
 
-    traces: BetaTelemetryDestinationTracesParams
+    traces: Optional[BetaTelemetryDestinationTracesParams]
     """The settings for the traces that the destination receives.
 
     If you leave it out, every setting takes its default.

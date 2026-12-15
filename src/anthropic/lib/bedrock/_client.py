@@ -27,7 +27,7 @@ from ..._base_client import (
     build_headers,
     merge_headers,
 )
-from ._stream_decoder import AWSEventStreamDecoder
+from ._stream_decoder import AWSEventStreamDecoder, to_sse_response
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
 
@@ -142,8 +142,15 @@ class BaseBedrockClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
         return options
 
     @override
+    def _prepare_stream_response(self, response: httpx2.Response, options: FinalRequestOptions) -> httpx2.Response:
+        # Only with middleware, as other callers may read AWS's frames from the raw response.
+        if self._middleware and not uses_control_plane(options):
+            return to_sse_response(response)
+        return response
+
+    @override
     def _make_sse_decoder(self, options: FinalRequestOptions | None = None) -> SSEDecoder | AWSEventStreamDecoder:
-        if options is not None and uses_control_plane(options):
+        if self._middleware or (options is not None and uses_control_plane(options)):
             return SSEDecoder()
         return AWSEventStreamDecoder()
 

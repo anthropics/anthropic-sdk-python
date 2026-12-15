@@ -1,24 +1,16 @@
-from typing import List, Union, Optional
+from typing import List, Optional
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ...._models import BaseModel, UnionDiscriminator
-from .beta_plugin_api_actor import BetaPluginAPIActor
+from ...._models import BaseModel
+from .beta_plugin_actor import BetaPluginActor
+from .beta_plugin_owner import BetaPluginOwner
+from .beta_plugin_reach import BetaPluginReach
 from .beta_plugin_component import BetaPluginComponent
-from .beta_plugin_owner_user import BetaPluginOwnerUser
-from .beta_plugin_user_actor import BetaPluginUserActor
 from .beta_plugin_content_scan import BetaPluginContentScan
-from .beta_plugin_owner_organization import BetaPluginOwnerOrganization
+from .beta_plugin_installation_preference import BetaPluginInstallationPreference
 
-__all__ = ["BetaPlugin", "CreatedBy", "Owner"]
-
-CreatedBy: TypeAlias = Annotated[Union[BetaPluginUserActor, BetaPluginAPIActor, None], UnionDiscriminator("type")]
-"""Who created the Plugin; null when no creator is recorded."""
-
-Owner: TypeAlias = Annotated[Union[BetaPluginOwnerOrganization, BetaPluginOwnerUser], UnionDiscriminator("type")]
-"""
-Who owns the Plugin: the organization, or the member whose personal plugin marketplace it lives in.
-"""
+__all__ = ["BetaPlugin"]
 
 
 class BetaPlugin(BaseModel):
@@ -34,7 +26,7 @@ class BetaPlugin(BaseModel):
     created_at: datetime
     """RFC 3339."""
 
-    created_by: Optional[CreatedBy] = None
+    created_by: Optional[BetaPluginActor] = None
     """Who created the Plugin; null when no creator is recorded."""
 
     description: Optional[str] = None
@@ -62,9 +54,7 @@ class BetaPlugin(BaseModel):
     changes when its owner renames it in claude.ai, while its `id` stays the same.
     """
 
-    organization_installation_preference: Optional[
-        Literal["auto_install", "available", "not_available", "required"]
-    ] = None
+    organization_installation_preference: Optional[BetaPluginInstallationPreference] = None
     """
     Organization-owned Plugin: the organization-wide installation setting every
     member gets unless an RBAC Group they belong to holds its own — the Plugin's own
@@ -80,13 +70,13 @@ class BetaPlugin(BaseModel):
     default. Null for a member-owned Plugin.
     """
 
-    owner: Owner
+    owner: BetaPluginOwner
     """
     Who owns the Plugin: the organization, or the member whose personal plugin
     marketplace it lives in.
     """
 
-    reach: Optional[Literal["contained", "privileged", "remote"]] = None
+    reach: Optional[BetaPluginReach] = None
     """How far the served version reaches, or `null` if it is not classified.
 
     `remote` means it declares an MCP server or a CLI, or something that counts as

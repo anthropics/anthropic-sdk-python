@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 from typing import Any, Callable, Iterable, Iterator, NamedTuple, cast, overload
-from typing_extensions import Literal, Protocol
+from typing_extensions import Literal, Protocol, override
 
 import httpx2
 import pytest
@@ -70,6 +70,23 @@ _in_place_edits: list[tuple[str, InPlaceEdit]] = [
 IN_PLACE_EDITS = pytest.mark.parametrize(
     ("field", "edit"), _in_place_edits, ids=["system_block_added", "system_block_edited", "tool_definition_edited"]
 )
+
+
+class DictProxy:
+    """Stands in for a dict as a lazy or wrapping proxy does: it reports `dict` as its class and is not one."""
+
+    def __init__(self, wrapped: dict[str, Any]) -> None:
+        self._wrapped = wrapped
+
+    @override
+    def __getattribute__(self, name: str) -> Any:
+        return dict if name == "__class__" else super().__getattribute__(name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._wrapped)
+
+    def items(self) -> Iterable[tuple[str, Any]]:
+        return self._wrapped.items()
 
 
 def make_thread(**fields: Any) -> BetaMessageThread[Any]:

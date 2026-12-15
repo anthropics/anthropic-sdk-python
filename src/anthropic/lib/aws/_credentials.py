@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from typing import Sequence
 
+from ..._exceptions import AnthropicError
+
 
 def validate_credentials(
     *,
@@ -79,15 +81,37 @@ def resolve_api_key(
     return None
 
 
-def resolve_region(aws_region: str | None) -> str | None:
-    """Resolve the AWS region from constructor arg or env var.
+def resolve_region(aws_region: str | None, *, aws_profile: str | None, required: bool) -> str | None:
+    """Resolve the AWS region from the constructor arg, an env var, or the AWS profile.
 
-    Does not silently default — returns None if no region is available.
+    The profile is read only when the region is `required`, because that imports `boto3` and raises if the profile
+    cannot be read. Does not silently default — returns None if no region is available.
     """
     if aws_region is not None:
         return aws_region
 
-    return os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    env_region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    if env_region or not required:
+        return env_region
+
+    try:
+        # An optional dependency, which API key auth does not need.
+        from botocore.exceptions import BotoCoreError
+    except ImportError:
+        return None
+
+    # Imported here because `bedrock` imports this module.
+    from ..bedrock._client import _infer_region
+
+    try:
+        return _infer_region(aws_profile)
+    except ValueError:
+        return None
+    except BotoCoreError as err:
+        raise AnthropicError(
+            f"No AWS region was provided, and none could be read from the AWS profile: {err}. Set the `aws_region` "
+            "argument or the `AWS_REGION`/`AWS_DEFAULT_REGION` environment variable, or fix the profile."
+        ) from err
 
 
 def resolve_workspace_id(

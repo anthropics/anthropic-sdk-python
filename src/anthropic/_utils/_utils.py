@@ -373,9 +373,13 @@ def maybe_coerce_float(val: str | None) -> float | None:
 
 
 def maybe_coerce_boolean(val: str | None) -> bool | None:
-    if val is None:
+    if not val:
         return None
-    return coerce_boolean(val)
+    if val.lower() in ("true", "1"):
+        return True
+    if val.lower() in ("false", "0"):
+        return False
+    raise ValueError(f"Could not coerce {val!r} into a boolean")
 
 
 def removeprefix(string: str, prefix: str) -> str:
