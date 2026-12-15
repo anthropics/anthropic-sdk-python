@@ -2101,6 +2101,7 @@ class TestAnthropic:
             ("made-up-secret\r\n", "made-up-secret"),
             ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
             ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
         ],
     )
     @pytest.mark.respx(base_url=base_url)
@@ -2112,6 +2113,13 @@ class TestAnthropic:
         response = client.with_options(default_headers={"X-Api-Key": value}).get("/foo", cast_to=httpx2.Response)
 
         assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    def test_credential_header_of_only_a_line_break_is_rejected(self, client: Anthropic, value: str) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
 
     @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
     def test_invalid_credential_header_is_left_out_of_the_traceback(self, client: Anthropic, character: str) -> None:
@@ -4223,6 +4231,7 @@ class TestAsyncAnthropic:
             ("made-up-secret\r\n", "made-up-secret"),
             ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
             ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
         ],
     )
     @pytest.mark.respx(base_url=base_url)
@@ -4236,6 +4245,15 @@ class TestAsyncAnthropic:
         )
 
         assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    async def test_credential_header_of_only_a_line_break_is_rejected(
+        self, async_client: AsyncAnthropic, value: str
+    ) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            await async_client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
 
     @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
     async def test_invalid_credential_header_is_left_out_of_the_traceback(

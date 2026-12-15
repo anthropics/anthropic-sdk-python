@@ -3003,9 +3003,10 @@ def build_headers(*layers: Mapping[str, Union[str, Omit]]) -> tuple[httpx2.Heade
 def trim_credential(value: str) -> str:
     """`value` without whitespace at its ends, and without a line break after a scheme such as `Bearer`.
 
-    A credential that is read from a file often ends in a line break.
+    A credential that is read from a file often ends in a line break. A value of only whitespace is returned as it is,
+    because an auth handler can take an empty header for a missing one and send its own credential.
     """
-    return re.sub(r"^([A-Za-z]+ )\s*[\r\n]\s*", r"\1", value.strip(" \t\n\r\f\v"))
+    return re.sub(r"^([A-Za-z]+ )\s*[\r\n]\s*", r"\1", value.strip(" \t\n\r\f\v")) or value
 
 
 def merge_headers(*layers: Mapping[str, Union[str, Omit]]) -> Dict[str, str]:
