@@ -38,8 +38,8 @@ from anthropic._compat import PYDANTIC_V1
 from anthropic._models import FinalRequestOptions
 from anthropic._constants import ANTHROPIC_API_VERSION
 from anthropic.types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
-from anthropic.lib.bedrock._client import _prepare_options
-from anthropic.lib.bedrock._stream_decoder import _chunk_bytes_to_sse
+from anthropic._cloud_clients.bedrock._client import _prepare_options
+from anthropic._cloud_clients.bedrock._stream_decoder import _chunk_bytes_to_sse
 
 sync_client = AnthropicBedrock(
     aws_region="us-east-1",
@@ -920,7 +920,7 @@ async def test_sigv4_signing_runs_off_event_loop_async(monkeypatch: pytest.Monke
         signing_threads.append(threading.get_ident())
         return {"Authorization": "AWS4-HMAC-SHA256 stub"}
 
-    monkeypatch.setattr("anthropic.lib.bedrock._client.get_auth_headers", fake_get_auth_headers)
+    monkeypatch.setattr("anthropic._cloud_clients.bedrock._client.get_auth_headers", fake_get_auth_headers)
 
     request = httpx2.Request("POST", "https://bedrock-runtime.us-east-1.amazonaws.com/model/x/invoke", content=b"{}")
     await async_client._prepare_request(request)
@@ -1152,7 +1152,7 @@ def test_managed_agents_request_is_signed_over_the_anthropic_path(
         signed_urls.append(url)
         return {"Authorization": "AWS4-HMAC-SHA256 stub"}
 
-    monkeypatch.setattr("anthropic.lib.bedrock._client.get_auth_headers", fake_get_auth_headers)
+    monkeypatch.setattr("anthropic._cloud_clients.bedrock._client.get_auth_headers", fake_get_auth_headers)
     respx_mock.get(path="/anthropic/v1/agents").mock(return_value=httpx2.Response(200, json={"data": []}))
 
     sync_client.beta.agents.list()

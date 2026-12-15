@@ -6,11 +6,11 @@ Context for contributors (human or AI) on how this SDK is put together, plus the
 
 The official Python SDK for the Claude API (`anthropic` on PyPI). This is the v1 line: it is built on `httpx2` and needs Python 3.10 or later (`requires-python` in `pyproject.toml`).
 
-Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, middleware, and platform clients sit on top.
+Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, and middleware sit on top.
 
 ### Who owns which files
 
-- **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them, except the files of the Amazon Bedrock client: `lib/bedrock/` (apart from `_mantle.py` and `_stream.py`), `lib/_env.py`, `lib/_platform_client.py`, `lib/aws/_auth.py`, and `tests/lib/test_bedrock.py`.
+- **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them.
 - **Everything else comes from the generator, with custom code mixed in.** Generated files carry no marker comment. Hand-written methods, imports, and whole blocks sit inside many of them, including core modules such as `_client.py` and `_base_client.py`. So a file's location doesn't tell you who owns a given line. The next section says how to tell.
 - **`.stats.yml` and `.github/workflows` are generator-owned too.** Avoid editing them, because the next codegen push rewrites them and a change tends to conflict.
 - **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it. Each package's `NOTICE.md` lists any local changes, so carry those over when you re-copy.
@@ -112,7 +112,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ## Platform clients
 
-- **Where they live.** Platform clients live in `lib/{aws,bedrock,vertex,google_cloud}/` and `lib/foundry.py`. A new one gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
+- **Where they live.** The generator writes the platform clients to `src/anthropic/_cloud_clients/`, and their tests to `tests/cloud_clients/`. The modules of the same names in `lib/` only re-export them. A new client gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
 - **Override `copy()`.** Each platform client overrides `copy()`, sets `with_options = copy`, and builds the copy with `self.__class__(...)`, or with `super().copy(...)`, which does the same, as `AnthropicAWS` does. This is how its own auth survives a copy. A new client or a new constructor argument needs the same treatment.
 - **`_is_base_client()`** keeps subclasses of `Anthropic` (`AnthropicAWS`, `AnthropicFoundry`, `AnthropicGoogleCloud`) off the first-party credential chain, because they have their own auth.
 
@@ -135,7 +135,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ### Layout
 
-- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, `_parse/`, and `_extras/`. The platform clients sit beside them. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
+- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, and `_parse/`. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
 - **Shared code goes in a shared module.** Code used by several tools goes in a module such as `lib/tools/_files.py`, not in a private class in one tool's file.
 - **Order a file by importance.** The classes a reader came for go at the top, and small internal helpers go at the bottom.
 
