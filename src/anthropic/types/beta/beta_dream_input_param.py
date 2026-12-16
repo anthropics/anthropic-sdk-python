@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union
@@ -11,3 +9,4 @@ from .beta_dream_memory_store_input_param import BetaDreamMemoryStoreInputParam
 __all__ = ["BetaDreamInputParam"]
 
 BetaDreamInputParam: TypeAlias = Union[BetaDreamMemoryStoreInputParam, BetaDreamSessionsInputParam]
+"""A source that a dream reads, such as a memory store or a set of sessions."""

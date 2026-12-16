@@ -3,7 +3,7 @@ from typing_extensions import List, Literal, Annotated
 
 import jiter
 
-from ..._models import BaseModel, GenericModel
+from ..._models import BaseModel, GenericModel, UnionDiscriminator
 from ...types.beta import (
     BetaRawMessageStopEvent,
     BetaRawMessageDeltaEvent,
@@ -13,7 +13,6 @@ from ...types.beta import (
     BetaRawContentBlockStartEvent,
 )
 from .._parse._response import ResponseFormatT
-from ..._utils._transform import PropertyInfo
 from ...types.beta.parsed_beta_message import ParsedBetaMessage, ParsedBetaContentBlock
 from ...types.beta.beta_citations_delta import Citation
 
@@ -88,18 +87,16 @@ class BetaCompactionEvent(BaseModel):
 class ParsedBetaMessageStopEvent(BetaRawMessageStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["message_stop"]
 
-    if TYPE_CHECKING:
-        message: ParsedBetaMessage[ResponseFormatT]
-    else:
+    message: "ParsedBetaMessage[ResponseFormatT]"
+    if not TYPE_CHECKING:
         message: ParsedBetaMessage
 
 
 class ParsedBetaContentBlockStopEvent(BetaRawContentBlockStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["content_block_stop"]
 
-    if TYPE_CHECKING:
-        content_block: ParsedBetaContentBlock[ResponseFormatT]
-    else:
+    content_block: "ParsedBetaContentBlock[ResponseFormatT]"
+    if not TYPE_CHECKING:
         content_block: ParsedBetaContentBlock
 
 
@@ -118,5 +115,5 @@ ParsedBetaMessageStreamEvent = Annotated[
         BetaRawContentBlockDeltaEvent,
         ParsedBetaContentBlockStopEvent[ResponseFormatT],
     ],
-    PropertyInfo(discriminator="type"),
+    UnionDiscriminator("type"),
 ]

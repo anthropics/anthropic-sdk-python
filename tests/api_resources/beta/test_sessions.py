@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 import os
@@ -11,10 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsSession,
-    BetaManagedAgentsDeletedSession,
-)
+from anthropic.types.beta import BetaManagedAgentsSession, BetaManagedAgentsDeletedSession
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -27,6 +22,7 @@ class TestSessions:
         session = client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -35,6 +31,7 @@ class TestSessions:
         session = client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -63,7 +60,9 @@ class TestSessions:
             ],
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -72,6 +71,7 @@ class TestSessions:
         response = client.beta.sessions.with_raw_response.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -84,6 +84,7 @@ class TestSessions:
         with client.beta.sessions.with_streaming_response.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -97,6 +98,7 @@ class TestSessions:
     def test_method_retrieve(self, client: Anthropic) -> None:
         session = client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -104,7 +106,9 @@ class TestSessions:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -112,6 +116,7 @@ class TestSessions:
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.sessions.with_raw_response.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -123,6 +128,7 @@ class TestSessions:
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.sessions.with_streaming_response.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -143,6 +149,7 @@ class TestSessions:
     def test_method_update(self, client: Anthropic) -> None:
         session = client.beta.sessions.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -186,7 +193,9 @@ class TestSessions:
             metadata={"foo": "string"},
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -194,6 +203,7 @@ class TestSessions:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.sessions.with_raw_response.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -205,6 +215,7 @@ class TestSessions:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.sessions.with_streaming_response.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -221,13 +232,13 @@ class TestSessions:
                 session_id="",
             )
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        session = client.beta.sessions.list()
+        session = client.beta.sessions.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.list(
@@ -244,24 +255,28 @@ class TestSessions:
             order="asc",
             page="page",
             statuses=["rescheduling"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.sessions.with_raw_response.list()
+        response = client.beta.sessions.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
         session = response.parse()
         assert_matches_type(SyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.sessions.with_streaming_response.list() as response:
+        with client.beta.sessions.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -274,6 +289,7 @@ class TestSessions:
     def test_method_delete(self, client: Anthropic) -> None:
         session = client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedSession, session, path=["response"])
 
@@ -281,7 +297,9 @@ class TestSessions:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedSession, session, path=["response"])
 
@@ -289,6 +307,7 @@ class TestSessions:
     def test_raw_response_delete(self, client: Anthropic) -> None:
         response = client.beta.sessions.with_raw_response.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -300,6 +319,7 @@ class TestSessions:
     def test_streaming_response_delete(self, client: Anthropic) -> None:
         with client.beta.sessions.with_streaming_response.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -320,6 +340,7 @@ class TestSessions:
     def test_method_archive(self, client: Anthropic) -> None:
         session = client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -327,7 +348,9 @@ class TestSessions:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -335,6 +358,7 @@ class TestSessions:
     def test_raw_response_archive(self, client: Anthropic) -> None:
         response = client.beta.sessions.with_raw_response.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -346,6 +370,7 @@ class TestSessions:
     def test_streaming_response_archive(self, client: Anthropic) -> None:
         with client.beta.sessions.with_streaming_response.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -373,6 +398,7 @@ class TestAsyncSessions:
         session = await async_client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -381,6 +407,7 @@ class TestAsyncSessions:
         session = await async_client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -409,7 +436,9 @@ class TestAsyncSessions:
             ],
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -418,6 +447,7 @@ class TestAsyncSessions:
         response = await async_client.beta.sessions.with_raw_response.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -430,6 +460,7 @@ class TestAsyncSessions:
         async with async_client.beta.sessions.with_streaming_response.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -443,6 +474,7 @@ class TestAsyncSessions:
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -450,7 +482,9 @@ class TestAsyncSessions:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -458,6 +492,7 @@ class TestAsyncSessions:
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.sessions.with_raw_response.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -469,6 +504,7 @@ class TestAsyncSessions:
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.sessions.with_streaming_response.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -489,6 +525,7 @@ class TestAsyncSessions:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -532,7 +569,9 @@ class TestAsyncSessions:
             metadata={"foo": "string"},
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -540,6 +579,7 @@ class TestAsyncSessions:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.sessions.with_raw_response.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -551,6 +591,7 @@ class TestAsyncSessions:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.sessions.with_streaming_response.update(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -567,13 +608,13 @@ class TestAsyncSessions:
                 session_id="",
             )
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        session = await async_client.beta.sessions.list()
+        session = await async_client.beta.sessions.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.list(
@@ -590,24 +631,28 @@ class TestAsyncSessions:
             order="asc",
             page="page",
             statuses=["rescheduling"],
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.sessions.with_raw_response.list()
+        response = await async_client.beta.sessions.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
         session = await response.parse()
         assert_matches_type(AsyncBidirectionalPageCursor[BetaManagedAgentsSession], session, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params (SDK-4349)")
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.sessions.with_streaming_response.list() as response:
+        async with async_client.beta.sessions.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -620,6 +665,7 @@ class TestAsyncSessions:
     async def test_method_delete(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedSession, session, path=["response"])
 
@@ -627,7 +673,9 @@ class TestAsyncSessions:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedSession, session, path=["response"])
 
@@ -635,6 +683,7 @@ class TestAsyncSessions:
     async def test_raw_response_delete(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.sessions.with_raw_response.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -646,6 +695,7 @@ class TestAsyncSessions:
     async def test_streaming_response_delete(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.sessions.with_streaming_response.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -666,6 +716,7 @@ class TestAsyncSessions:
     async def test_method_archive(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -673,7 +724,9 @@ class TestAsyncSessions:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["string"],
+            betas=["computer-use-2024-10-22"],
+            workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsSession, session, path=["response"])
 
@@ -681,6 +734,7 @@ class TestAsyncSessions:
     async def test_raw_response_archive(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.sessions.with_raw_response.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -692,6 +746,7 @@ class TestAsyncSessions:
     async def test_streaming_response_archive(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.sessions.with_streaming_response.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

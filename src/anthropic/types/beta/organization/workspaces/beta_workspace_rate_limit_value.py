@@ -1,10 +1,19 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
+from typing import Union, Optional
+from typing_extensions import Annotated, TypeAlias
 
-from typing import Optional
+from ....._models import BaseModel, UnionDiscriminator
+from .beta_workspace_rate_limit_workspace_source import BetaWorkspaceRateLimitWorkspaceSource
+from .beta_workspace_rate_limit_organization_source import BetaWorkspaceRateLimitOrganizationSource
 
-from ....._models import BaseModel
+__all__ = ["BetaWorkspaceRateLimitValue", "Source"]
 
-__all__ = ["BetaWorkspaceRateLimitValue"]
+Source: TypeAlias = Annotated[
+    Union[BetaWorkspaceRateLimitWorkspaceSource, BetaWorkspaceRateLimitOrganizationSource], UnionDiscriminator("type")
+]
+"""Where `value` comes from.
+
+`organization` values are listed only when `include_inherited` is `true`, and then `value` equals `org_limit`.
+"""
 
 
 class BetaWorkspaceRateLimitValue(BaseModel):
@@ -14,11 +23,21 @@ class BetaWorkspaceRateLimitValue(BaseModel):
     `null` when the organization has no limit configured for this limiter type.
     """
 
+    source: Source
+    """Where `value` comes from.
+
+    `organization` values are listed only when `include_inherited` is `true`, and
+    then `value` equals `org_limit`.
+    """
+
     type: str
     """
     The limiter type (for example, `requests_per_minute` or
-    `input_tokens_per_minute`).
+    `input_tokens_per_minute_cache_aware`).
     """
 
     value: int
-    """The workspace-level override value for this limiter type."""
+    """
+    The workspace's value for this limiter type: the workspace-level override when
+    `source.type` is `workspace`, otherwise the organization's value.
+    """

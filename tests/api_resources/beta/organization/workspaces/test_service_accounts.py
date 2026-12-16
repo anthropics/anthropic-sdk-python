@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 import os
@@ -11,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
 from anthropic.types.beta.organization import BetaServiceAccountWorkspaceMember
-from anthropic.types.beta.organization.workspaces import (
-    ServiceAccountRemoveResponse,
-)
+from anthropic.types.beta.organization.workspaces import ServiceAccountRemoveResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -26,6 +22,7 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -34,7 +31,8 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -43,6 +41,7 @@ class TestServiceAccounts:
         response = client.beta.organization.workspaces.service_accounts.with_raw_response.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -55,6 +54,7 @@ class TestServiceAccounts:
         with client.beta.organization.workspaces.service_accounts.with_streaming_response.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -84,6 +84,7 @@ class TestServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -93,7 +94,8 @@ class TestServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -103,6 +105,7 @@ class TestServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -116,6 +119,7 @@ class TestServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -145,6 +149,7 @@ class TestServiceAccounts:
     def test_method_list(self, client: Anthropic) -> None:
         service_account = client.beta.organization.workspaces.service_accounts.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
 
@@ -154,7 +159,8 @@ class TestServiceAccounts:
             workspace_id="workspace_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
 
@@ -162,6 +168,7 @@ class TestServiceAccounts:
     def test_raw_response_list(self, client: Anthropic) -> None:
         response = client.beta.organization.workspaces.service_accounts.with_raw_response.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -173,6 +180,7 @@ class TestServiceAccounts:
     def test_streaming_response_list(self, client: Anthropic) -> None:
         with client.beta.organization.workspaces.service_accounts.with_streaming_response.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -193,8 +201,9 @@ class TestServiceAccounts:
     def test_method_add(self, client: Anthropic) -> None:
         service_account = client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -202,9 +211,10 @@ class TestServiceAccounts:
     def test_method_add_with_all_params(self, client: Anthropic) -> None:
         service_account = client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -212,8 +222,9 @@ class TestServiceAccounts:
     def test_raw_response_add(self, client: Anthropic) -> None:
         response = client.beta.organization.workspaces.service_accounts.with_raw_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -225,8 +236,9 @@ class TestServiceAccounts:
     def test_streaming_response_add(self, client: Anthropic) -> None:
         with client.beta.organization.workspaces.service_accounts.with_streaming_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -241,7 +253,7 @@ class TestServiceAccounts:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `workspace_id` but received ''"):
             client.beta.organization.workspaces.service_accounts.with_raw_response.add(
                 workspace_id="",
-                service_account_id="service_account_id",
+                service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
                 workspace_role="workspace_admin",
             )
 
@@ -250,6 +262,7 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
 
@@ -258,7 +271,8 @@ class TestServiceAccounts:
         service_account = client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
 
@@ -267,6 +281,7 @@ class TestServiceAccounts:
         response = client.beta.organization.workspaces.service_accounts.with_raw_response.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -279,6 +294,7 @@ class TestServiceAccounts:
         with client.beta.organization.workspaces.service_accounts.with_streaming_response.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -313,6 +329,7 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -321,7 +338,8 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -330,6 +348,7 @@ class TestAsyncServiceAccounts:
         response = await async_client.beta.organization.workspaces.service_accounts.with_raw_response.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -342,6 +361,7 @@ class TestAsyncServiceAccounts:
         async with async_client.beta.organization.workspaces.service_accounts.with_streaming_response.retrieve(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -371,6 +391,7 @@ class TestAsyncServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -380,7 +401,8 @@ class TestAsyncServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -390,6 +412,7 @@ class TestAsyncServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -403,6 +426,7 @@ class TestAsyncServiceAccounts:
             service_account_id="service_account_id",
             workspace_id="workspace_id",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -432,6 +456,7 @@ class TestAsyncServiceAccounts:
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
         service_account = await async_client.beta.organization.workspaces.service_accounts.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
 
@@ -441,7 +466,8 @@ class TestAsyncServiceAccounts:
             workspace_id="workspace_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaServiceAccountWorkspaceMember], service_account, path=["response"])
 
@@ -449,6 +475,7 @@ class TestAsyncServiceAccounts:
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.workspaces.service_accounts.with_raw_response.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -460,6 +487,7 @@ class TestAsyncServiceAccounts:
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.workspaces.service_accounts.with_streaming_response.list(
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -480,8 +508,9 @@ class TestAsyncServiceAccounts:
     async def test_method_add(self, async_client: AsyncAnthropic) -> None:
         service_account = await async_client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -489,9 +518,10 @@ class TestAsyncServiceAccounts:
     async def test_method_add_with_all_params(self, async_client: AsyncAnthropic) -> None:
         service_account = await async_client.beta.organization.workspaces.service_accounts.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaServiceAccountWorkspaceMember, service_account, path=["response"])
 
@@ -499,8 +529,9 @@ class TestAsyncServiceAccounts:
     async def test_raw_response_add(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.workspaces.service_accounts.with_raw_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -512,8 +543,9 @@ class TestAsyncServiceAccounts:
     async def test_streaming_response_add(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.workspaces.service_accounts.with_streaming_response.add(
             workspace_id="workspace_id",
-            service_account_id="service_account_id",
+            service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
             workspace_role="workspace_admin",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -528,7 +560,7 @@ class TestAsyncServiceAccounts:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `workspace_id` but received ''"):
             await async_client.beta.organization.workspaces.service_accounts.with_raw_response.add(
                 workspace_id="",
-                service_account_id="service_account_id",
+                service_account_id="svac_01SDCCSbTxrXDpWc1phhtcfK",
                 workspace_role="workspace_admin",
             )
 
@@ -537,6 +569,7 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
 
@@ -545,7 +578,8 @@ class TestAsyncServiceAccounts:
         service_account = await async_client.beta.organization.workspaces.service_accounts.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(ServiceAccountRemoveResponse, service_account, path=["response"])
 
@@ -554,6 +588,7 @@ class TestAsyncServiceAccounts:
         response = await async_client.beta.organization.workspaces.service_accounts.with_raw_response.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -566,6 +601,7 @@ class TestAsyncServiceAccounts:
         async with async_client.beta.organization.workspaces.service_accounts.with_streaming_response.remove(
             service_account_id="service_account_id",
             workspace_id="workspace_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

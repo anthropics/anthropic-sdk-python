@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from typing import Union
 from typing_extensions import Literal, TypeAlias
 
@@ -7,6 +5,11 @@ __all__ = ["BetaManagedAgentsModel"]
 
 BetaManagedAgentsModel: TypeAlias = Union[
     Literal[
+        "claude-fable-5-2",
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-fable-5-1",
         "claude-sonnet-5",
         "claude-fable-5",
         "claude-opus-5",
@@ -18,8 +21,10 @@ BetaManagedAgentsModel: TypeAlias = Union[
         "claude-haiku-4-5-20251001",
         "claude-opus-4-5",
         "claude-opus-4-5-20251101",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-5-20250929",
     ],
     str,
 ]
+"""The model that will power your agent.
+
+See [models](https://docs.anthropic.com/en/docs/models-overview) for additional details and options.
+"""

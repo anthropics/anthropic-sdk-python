@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 import os
@@ -10,9 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization.federation import (
-    BetaFederationIssuer,
-)
+from anthropic.types.beta.organization.federation import BetaFederationIssuer
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -23,16 +19,17 @@ class TestIssuers:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             check_jti=True,
             jwks={
                 "type": "discovery",
@@ -40,15 +37,17 @@ class TestIssuers:
                 "discovery_base": "discovery_base",
             },
             max_jwt_lifetime_seconds=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.issuers.with_raw_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -59,8 +58,9 @@ class TestIssuers:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.organization.federation.issuers.with_streaming_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -74,6 +74,7 @@ class TestIssuers:
     def test_method_retrieve(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -81,7 +82,8 @@ class TestIssuers:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -89,6 +91,7 @@ class TestIssuers:
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.issuers.with_raw_response.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -100,6 +103,7 @@ class TestIssuers:
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.organization.federation.issuers.with_streaming_response.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -120,6 +124,7 @@ class TestIssuers:
     def test_method_update(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -137,7 +142,8 @@ class TestIssuers:
             jwks_polling_disabled=True,
             max_jwt_lifetime_seconds=1,
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -145,6 +151,7 @@ class TestIssuers:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.issuers.with_raw_response.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -156,6 +163,7 @@ class TestIssuers:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.organization.federation.issuers.with_streaming_response.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -174,7 +182,9 @@ class TestIssuers:
 
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        issuer = client.beta.organization.federation.issuers.list()
+        issuer = client.beta.organization.federation.issuers.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
 
     @parametrize
@@ -183,13 +193,16 @@ class TestIssuers:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
 
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.organization.federation.issuers.with_raw_response.list()
+        response = client.beta.organization.federation.issuers.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -198,7 +211,9 @@ class TestIssuers:
 
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.organization.federation.issuers.with_streaming_response.list() as response:
+        with client.beta.organization.federation.issuers.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -211,6 +226,7 @@ class TestIssuers:
     def test_method_archive(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -218,7 +234,8 @@ class TestIssuers:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -226,6 +243,7 @@ class TestIssuers:
     def test_raw_response_archive(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.issuers.with_raw_response.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -237,6 +255,7 @@ class TestIssuers:
     def test_streaming_response_archive(self, client: Anthropic) -> None:
         with client.beta.organization.federation.issuers.with_streaming_response.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -262,16 +281,17 @@ class TestAsyncIssuers:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             check_jti=True,
             jwks={
                 "type": "discovery",
@@ -279,15 +299,17 @@ class TestAsyncIssuers:
                 "discovery_base": "discovery_base",
             },
             max_jwt_lifetime_seconds=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.issuers.with_raw_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -298,8 +320,9 @@ class TestAsyncIssuers:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.issuers.with_streaming_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -313,6 +336,7 @@ class TestAsyncIssuers:
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -320,7 +344,8 @@ class TestAsyncIssuers:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -328,6 +353,7 @@ class TestAsyncIssuers:
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.issuers.with_raw_response.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -339,6 +365,7 @@ class TestAsyncIssuers:
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.issuers.with_streaming_response.retrieve(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -359,6 +386,7 @@ class TestAsyncIssuers:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -376,7 +404,8 @@ class TestAsyncIssuers:
             jwks_polling_disabled=True,
             max_jwt_lifetime_seconds=1,
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -384,6 +413,7 @@ class TestAsyncIssuers:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.issuers.with_raw_response.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -395,6 +425,7 @@ class TestAsyncIssuers:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.issuers.with_streaming_response.update(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -413,7 +444,9 @@ class TestAsyncIssuers:
 
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        issuer = await async_client.beta.organization.federation.issuers.list()
+        issuer = await async_client.beta.organization.federation.issuers.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
 
     @parametrize
@@ -422,13 +455,16 @@ class TestAsyncIssuers:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
 
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.organization.federation.issuers.with_raw_response.list()
+        response = await async_client.beta.organization.federation.issuers.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -437,7 +473,9 @@ class TestAsyncIssuers:
 
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.organization.federation.issuers.with_streaming_response.list() as response:
+        async with async_client.beta.organization.federation.issuers.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -450,6 +488,7 @@ class TestAsyncIssuers:
     async def test_method_archive(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -457,7 +496,8 @@ class TestAsyncIssuers:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
 
@@ -465,6 +505,7 @@ class TestAsyncIssuers:
     async def test_raw_response_archive(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.issuers.with_raw_response.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -476,6 +517,7 @@ class TestAsyncIssuers:
     async def test_streaming_response_archive(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.issuers.with_streaming_response.archive(
             federation_issuer_id="federation_issuer_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

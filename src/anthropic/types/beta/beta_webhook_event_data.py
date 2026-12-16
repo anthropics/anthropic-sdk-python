@@ -1,9 +1,7 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from typing import Union
 from typing_extensions import Annotated, TypeAlias
 
-from ..._utils import PropertyInfo
+from ..._models import UnionDiscriminator
 from .beta_webhook_agent_created_event_data import BetaWebhookAgentCreatedEventData
 from .beta_webhook_agent_deleted_event_data import BetaWebhookAgentDeletedEventData
 from .beta_webhook_agent_updated_event_data import BetaWebhookAgentUpdatedEventData
@@ -27,6 +25,7 @@ from .beta_webhook_deployment_unpaused_event_data import BetaWebhookDeploymentUn
 from .beta_webhook_environment_created_event_data import BetaWebhookEnvironmentCreatedEventData
 from .beta_webhook_environment_deleted_event_data import BetaWebhookEnvironmentDeletedEventData
 from .beta_webhook_environment_updated_event_data import BetaWebhookEnvironmentUpdatedEventData
+from .beta_webhook_external_key_failed_event_data import BetaWebhookExternalKeyFailedEventData
 from .beta_webhook_environment_archived_event_data import BetaWebhookEnvironmentArchivedEventData
 from .beta_webhook_memory_store_created_event_data import BetaWebhookMemoryStoreCreatedEventData
 from .beta_webhook_memory_store_deleted_event_data import BetaWebhookMemoryStoreDeletedEventData
@@ -35,8 +34,10 @@ from .beta_webhook_session_thread_idled_event_data import BetaWebhookSessionThre
 from .beta_webhook_deployment_run_failed_event_data import BetaWebhookDeploymentRunFailedEventData
 from .beta_webhook_memory_store_archived_event_data import BetaWebhookMemoryStoreArchivedEventData
 from .beta_webhook_deployment_run_started_event_data import BetaWebhookDeploymentRunStartedEventData
+from .beta_webhook_external_key_recovered_event_data import BetaWebhookExternalKeyRecoveredEventData
 from .beta_webhook_session_budget_reached_event_data import BetaWebhookSessionBudgetReachedEventData
 from .beta_webhook_session_thread_created_event_data import BetaWebhookSessionThreadCreatedEventData
+from .beta_webhook_external_storage_failed_event_data import BetaWebhookExternalStorageFailedEventData
 from .beta_webhook_session_requires_action_event_data import BetaWebhookSessionRequiresActionEventData
 from .beta_webhook_deployment_run_succeeded_event_data import BetaWebhookDeploymentRunSucceededEventData
 from .beta_webhook_vault_credential_created_event_data import BetaWebhookVaultCredentialCreatedEventData
@@ -44,10 +45,20 @@ from .beta_webhook_vault_credential_deleted_event_data import BetaWebhookVaultCr
 from .beta_webhook_session_status_terminated_event_data import BetaWebhookSessionStatusTerminatedEventData
 from .beta_webhook_session_thread_terminated_event_data import BetaWebhookSessionThreadTerminatedEventData
 from .beta_webhook_vault_credential_archived_event_data import BetaWebhookVaultCredentialArchivedEventData
+from .beta_webhook_external_storage_recovered_event_data import BetaWebhookExternalStorageRecoveredEventData
 from .beta_webhook_session_status_rescheduled_event_data import BetaWebhookSessionStatusRescheduledEventData
 from .beta_webhook_session_status_run_started_event_data import BetaWebhookSessionStatusRunStartedEventData
 from .beta_webhook_vault_credential_refresh_failed_event_data import BetaWebhookVaultCredentialRefreshFailedEventData
 from .beta_webhook_session_outcome_evaluation_ended_event_data import BetaWebhookSessionOutcomeEvaluationEndedEventData
+from .beta_webhook_user_profile_program_status_updated_event_data import (
+    BetaWebhookUserProfileProgramStatusUpdatedEventData,
+)
+from .beta_webhook_user_profile_enforcement_action_opened_event_data import (
+    BetaWebhookUserProfileEnforcementActionOpenedEventData,
+)
+from .beta_webhook_user_profile_enforcement_action_resolved_event_data import (
+    BetaWebhookUserProfileEnforcementActionResolvedEventData,
+)
 
 __all__ = ["BetaWebhookEventData"]
 
@@ -97,6 +108,13 @@ BetaWebhookEventData: TypeAlias = Annotated[
         BetaWebhookMemoryStoreArchivedEventData,
         BetaWebhookMemoryStoreDeletedEventData,
         BetaWebhookSessionBudgetReachedEventData,
+        BetaWebhookUserProfileEnforcementActionOpenedEventData,
+        BetaWebhookUserProfileEnforcementActionResolvedEventData,
+        BetaWebhookUserProfileProgramStatusUpdatedEventData,
+        BetaWebhookExternalKeyFailedEventData,
+        BetaWebhookExternalKeyRecoveredEventData,
+        BetaWebhookExternalStorageFailedEventData,
+        BetaWebhookExternalStorageRecoveredEventData,
     ],
-    PropertyInfo(discriminator="type"),
+    UnionDiscriminator("type"),
 ]

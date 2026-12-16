@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from .files import (
@@ -53,14 +51,6 @@ from .skills.skills import (
     SkillsWithStreamingResponse,
     AsyncSkillsWithStreamingResponse,
 )
-from .user_profiles import (
-    UserProfiles,
-    AsyncUserProfiles,
-    UserProfilesWithRawResponse,
-    AsyncUserProfilesWithRawResponse,
-    UserProfilesWithStreamingResponse,
-    AsyncUserProfilesWithStreamingResponse,
-)
 from .vaults.vaults import (
     Vaults,
     AsyncVaults,
@@ -101,6 +91,14 @@ from .sessions.sessions import (
     SessionsWithStreamingResponse,
     AsyncSessionsWithStreamingResponse,
 )
+from .compliance.compliance import (
+    Compliance,
+    AsyncCompliance,
+    ComplianceWithRawResponse,
+    AsyncComplianceWithRawResponse,
+    ComplianceWithStreamingResponse,
+    AsyncComplianceWithStreamingResponse,
+)
 from .environments.environments import (
     Environments,
     AsyncEnvironments,
@@ -124,6 +122,14 @@ from .memory_stores.memory_stores import (
     AsyncMemoryStoresWithRawResponse,
     MemoryStoresWithStreamingResponse,
     AsyncMemoryStoresWithStreamingResponse,
+)
+from .user_profiles.user_profiles import (
+    UserProfiles,
+    AsyncUserProfiles,
+    UserProfilesWithRawResponse,
+    AsyncUserProfilesWithRawResponse,
+    UserProfilesWithStreamingResponse,
+    AsyncUserProfilesWithStreamingResponse,
 )
 
 __all__ = ["Beta", "AsyncBeta"]
@@ -180,6 +186,9 @@ class Beta(SyncAPIResource):
 
     @cached_property
     def user_profiles(self) -> UserProfiles:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return UserProfiles(self._client)
 
     @cached_property
@@ -191,6 +200,10 @@ class Beta(SyncAPIResource):
         return Tunnels(self._client)
 
     @cached_property
+    def compliance(self) -> Compliance:
+        return Compliance(self._client)
+
+    @cached_property
     def organization(self) -> Organization:
         return Organization(self._client)
 
@@ -200,7 +213,7 @@ class Beta(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return BetaWithRawResponse(self)
 
@@ -209,7 +222,7 @@ class Beta(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return BetaWithStreamingResponse(self)
 
@@ -265,6 +278,9 @@ class AsyncBeta(AsyncAPIResource):
 
     @cached_property
     def user_profiles(self) -> AsyncUserProfiles:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return AsyncUserProfiles(self._client)
 
     @cached_property
@@ -276,6 +292,10 @@ class AsyncBeta(AsyncAPIResource):
         return AsyncTunnels(self._client)
 
     @cached_property
+    def compliance(self) -> AsyncCompliance:
+        return AsyncCompliance(self._client)
+
+    @cached_property
     def organization(self) -> AsyncOrganization:
         return AsyncOrganization(self._client)
 
@@ -285,7 +305,7 @@ class AsyncBeta(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncBetaWithRawResponse(self)
 
@@ -294,7 +314,7 @@ class AsyncBeta(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncBetaWithStreamingResponse(self)
 
@@ -349,6 +369,9 @@ class BetaWithRawResponse:
 
     @cached_property
     def user_profiles(self) -> UserProfilesWithRawResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return UserProfilesWithRawResponse(self._beta.user_profiles)
 
     @cached_property
@@ -358,6 +381,10 @@ class BetaWithRawResponse:
     @cached_property
     def tunnels(self) -> TunnelsWithRawResponse:
         return TunnelsWithRawResponse(self._beta.tunnels)
+
+    @cached_property
+    def compliance(self) -> ComplianceWithRawResponse:
+        return ComplianceWithRawResponse(self._beta.compliance)
 
     @cached_property
     def organization(self) -> OrganizationWithRawResponse:
@@ -414,6 +441,9 @@ class AsyncBetaWithRawResponse:
 
     @cached_property
     def user_profiles(self) -> AsyncUserProfilesWithRawResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return AsyncUserProfilesWithRawResponse(self._beta.user_profiles)
 
     @cached_property
@@ -423,6 +453,10 @@ class AsyncBetaWithRawResponse:
     @cached_property
     def tunnels(self) -> AsyncTunnelsWithRawResponse:
         return AsyncTunnelsWithRawResponse(self._beta.tunnels)
+
+    @cached_property
+    def compliance(self) -> AsyncComplianceWithRawResponse:
+        return AsyncComplianceWithRawResponse(self._beta.compliance)
 
     @cached_property
     def organization(self) -> AsyncOrganizationWithRawResponse:
@@ -479,6 +513,9 @@ class BetaWithStreamingResponse:
 
     @cached_property
     def user_profiles(self) -> UserProfilesWithStreamingResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return UserProfilesWithStreamingResponse(self._beta.user_profiles)
 
     @cached_property
@@ -488,6 +525,10 @@ class BetaWithStreamingResponse:
     @cached_property
     def tunnels(self) -> TunnelsWithStreamingResponse:
         return TunnelsWithStreamingResponse(self._beta.tunnels)
+
+    @cached_property
+    def compliance(self) -> ComplianceWithStreamingResponse:
+        return ComplianceWithStreamingResponse(self._beta.compliance)
 
     @cached_property
     def organization(self) -> OrganizationWithStreamingResponse:
@@ -544,6 +585,9 @@ class AsyncBetaWithStreamingResponse:
 
     @cached_property
     def user_profiles(self) -> AsyncUserProfilesWithStreamingResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         return AsyncUserProfilesWithStreamingResponse(self._beta.user_profiles)
 
     @cached_property
@@ -553,6 +597,10 @@ class AsyncBetaWithStreamingResponse:
     @cached_property
     def tunnels(self) -> AsyncTunnelsWithStreamingResponse:
         return AsyncTunnelsWithStreamingResponse(self._beta.tunnels)
+
+    @cached_property
+    def compliance(self) -> AsyncComplianceWithStreamingResponse:
+        return AsyncComplianceWithStreamingResponse(self._beta.compliance)
 
     @cached_property
     def organization(self) -> AsyncOrganizationWithStreamingResponse:

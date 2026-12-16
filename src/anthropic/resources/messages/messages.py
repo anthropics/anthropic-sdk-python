@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 import warnings
@@ -10,11 +8,7 @@ from typing_extensions import Literal, overload
 import httpx2
 import pydantic
 
-from ...types import (
-    ThinkingConfigParam,
-    message_create_params,
-    message_count_tokens_params,
-)
+from ..._data import DEPRECATED_MODELS, MODELS_TO_WARN_WITH_THINKING_ENABLED
 from .batches import (
     Batches,
     AsyncBatches,
@@ -24,7 +18,7 @@ from .batches import (
     AsyncBatchesWithStreamingResponse,
 )
 from ..._types import Body, Omit, Query, Headers, NotGiven, SequenceNotStr, omit, not_given
-from ..._utils import is_given, required_args, maybe_transform, strip_not_given, async_maybe_transform
+from ..._utils import is_given, required_args, strip_not_given
 from ..._compat import cached_property
 from ..._models import TypeAdapter
 from ..._resource import SyncAPIResource, AsyncAPIResource
@@ -40,6 +34,7 @@ from ..._base_client import (
     merge_headers,
     make_request_options,
 )
+from ...lib._tracing import messages_create_request_attributes
 from ...lib.streaming import MessageStreamManager, AsyncMessageStreamManager
 from ...types.message import Message
 from ...types.model_param import ModelParam
@@ -47,7 +42,7 @@ from ...types.message_param import MessageParam
 from ...lib._parse._response import ResponseFormatT, parse_response
 from ...types.metadata_param import MetadataParam
 from ...types.parsed_message import ParsedMessage
-from ...lib._parse._transform import transform_schema
+from ...lib._parse._transform import transformed_json_schema
 from ...lib._stainless_helpers import (
     HELPER_METHOD_STREAM as _HELPER_METHOD_STREAM,
     STAINLESS_HELPER_METHOD_HEADER as _STAINLESS_HELPER_METHOD_HEADER,
@@ -56,6 +51,7 @@ from ...lib._stainless_helpers import (
 )
 from ...types.text_block_param import TextBlockParam
 from ...types.tool_union_param import ToolUnionParam
+from ...types.diagnostics_param import DiagnosticsParam
 from ...types.tool_choice_param import ToolChoiceParam
 from ...types.output_config_param import OutputConfigParam
 from ...types.message_tokens_count import MessageTokensCount
@@ -69,30 +65,6 @@ from ...types.message_create_params_container_param import MessageCreateParamsCo
 __all__ = ["Messages", "AsyncMessages"]
 
 
-DEPRECATED_MODELS = {
-    "claude-1.3": "November 6th, 2024",
-    "claude-1.3-100k": "November 6th, 2024",
-    "claude-instant-1.1": "November 6th, 2024",
-    "claude-instant-1.1-100k": "November 6th, 2024",
-    "claude-instant-1.2": "November 6th, 2024",
-    "claude-3-sonnet-20240229": "July 21st, 2025",
-    "claude-3-opus-20240229": "January 5th, 2026",
-    "claude-2.1": "July 21st, 2025",
-    "claude-2.0": "July 21st, 2025",
-    "claude-3-7-sonnet-latest": "February 19th, 2026",
-    "claude-3-7-sonnet-20250219": "February 19th, 2026",
-    "claude-3-5-haiku-latest": "February 19th, 2026",
-    "claude-3-5-haiku-20241022": "February 19th, 2026",
-    "claude-opus-4-0": "June 15th, 2026",
-    "claude-opus-4-20250514": "June 15th, 2026",
-    "claude-sonnet-4-0": "June 15th, 2026",
-    "claude-sonnet-4-20250514": "June 15th, 2026",
-    "claude-mythos-preview": "June 30th, 2026",
-}
-
-MODELS_TO_WARN_WITH_THINKING_ENABLED = ["claude-opus-4-6", "claude-mythos-preview"]
-
-
 class Messages(SyncAPIResource):
     @cached_property
     def batches(self) -> Batches:
@@ -104,7 +76,7 @@ class Messages(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return MessagesWithRawResponse(self)
 
@@ -113,7 +85,7 @@ class Messages(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return MessagesWithStreamingResponse(self)
 
@@ -126,10 +98,12 @@ class Messages(SyncAPIResource):
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         stream: Literal[False] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
@@ -137,6 +111,7 @@ class Messages(SyncAPIResource):
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -157,8 +132,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -182,7 +158,10 @@ class Messages(SyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -200,7 +179,8 @@ class Messages(SyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -230,8 +210,7 @@ class Messages(SyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -244,6 +223,10 @@ class Messages(SyncAPIResource):
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -259,6 +242,14 @@ class Messages(SyncAPIResource):
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
 
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
+
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
               Our models will normally stop when they have naturally completed their turn,
@@ -269,10 +260,14 @@ class Messages(SyncAPIResource):
               the custom sequences, the response `stop_reason` value will be `"stop_sequence"`
               and the response `stop_sequence` value will contain the matched stop sequence.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           system: System prompt.
 
@@ -280,15 +275,16 @@ class Messages(SyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -372,7 +368,14 @@ class Messages(SyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -381,6 +384,93 @@ class Messages(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -394,16 +484,19 @@ class Messages(SyncAPIResource):
         stream: Literal[True],
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -424,8 +517,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -449,7 +543,10 @@ class Messages(SyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -467,7 +564,8 @@ class Messages(SyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -497,8 +595,7 @@ class Messages(SyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -507,15 +604,23 @@ class Messages(SyncAPIResource):
               See [models](https://docs.anthropic.com/en/docs/models-overview) for additional
               details and options.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -530,6 +635,14 @@ class Messages(SyncAPIResource):
               Anthropic offers different levels of service for your API requests. See
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
+
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
@@ -547,15 +660,16 @@ class Messages(SyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -639,7 +753,14 @@ class Messages(SyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -648,6 +769,93 @@ class Messages(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -661,16 +869,19 @@ class Messages(SyncAPIResource):
         stream: bool,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -691,8 +902,9 @@ class Messages(SyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -716,7 +928,10 @@ class Messages(SyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -734,7 +949,8 @@ class Messages(SyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -764,8 +980,7 @@ class Messages(SyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -774,15 +989,23 @@ class Messages(SyncAPIResource):
               See [models](https://docs.anthropic.com/en/docs/models-overview) for additional
               details and options.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -797,6 +1020,14 @@ class Messages(SyncAPIResource):
               Anthropic offers different levels of service for your API requests. See
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
+
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
@@ -814,15 +1045,16 @@ class Messages(SyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -906,7 +1138,14 @@ class Messages(SyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -915,6 +1154,93 @@ class Messages(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -927,10 +1253,12 @@ class Messages(SyncAPIResource):
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         stream: Literal[False] | Literal[True] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
@@ -938,6 +1266,7 @@ class Messages(SyncAPIResource):
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -964,33 +1293,44 @@ class Messages(SyncAPIResource):
                 stacklevel=3,
             )
 
-        extra_headers = {**strip_not_given({"anthropic-user-profile-id": user_profile_id}), **(extra_headers or {})}
+        extra_headers = {
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
+            **(extra_headers or {}),
+        }
         return self._post(
             "/v1/messages",
-            body=maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "container": container,
-                    "inference_geo": inference_geo,
-                    "metadata": metadata,
-                    "output_config": output_config,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "stream": stream,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_create_params.MessageCreateParamsStreaming
-                if stream
-                else message_create_params.MessageCreateParamsNonStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "container": container,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": output_config,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "stream": stream,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
             cast_to=Message,
             stream=stream or False,
@@ -1004,18 +1344,21 @@ class Messages(SyncAPIResource):
         messages: Iterable[MessageParam],
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1039,7 +1382,12 @@ class Messages(SyncAPIResource):
             )
 
         extra_headers = {
-            **strip_not_given({"anthropic-user-profile-id": user_profile_id}),
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             _STAINLESS_HELPER_METHOD_HEADER: _HELPER_METHOD_STREAM,
             _STAINLESS_STREAM_HELPER_HEADER: "messages",
             **(extra_headers or {}),
@@ -1048,15 +1396,15 @@ class Messages(SyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1078,28 +1426,33 @@ class Messages(SyncAPIResource):
         make_request = partial(
             self._post,
             "/v1/messages",
-            body=maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "inference_geo": inference_geo,
-                    "metadata": metadata,
-                    "output_config": merged_output_config,
-                    "container": container,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "system": system,
-                    "tools": tools,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "stream": True,
-                },
-                message_create_params.MessageCreateParamsStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": merged_output_config,
+                "container": container,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "system": system,
+                "tools": tools,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "stream": True,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
             cast_to=Message,
             stream=True,
@@ -1116,15 +1469,22 @@ class Messages(SyncAPIResource):
         max_tokens: int,
         messages: Iterable[MessageParam],
         model: ModelParam,
+        cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
+        inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
+        user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1153,21 +1513,27 @@ class Messages(SyncAPIResource):
 
         extra_headers = merge_headers(
             _helper_header("messages.parse"),
+            strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             extra_headers or {},
         )
 
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1197,30 +1563,35 @@ class Messages(SyncAPIResource):
 
         return self._post(
             "/v1/messages",
-            body=maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "metadata": metadata,
-                    "output_config": merged_output_config,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_create_params.MessageCreateParamsNonStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "container": container,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": merged_output_config,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 post_parser=parser,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedMessage[ResponseFormatT]], Message),
+            cast_to=cast("Type[ParsedMessage[ResponseFormatT]]", Message),
             stream=False,
         )
 
@@ -1232,11 +1603,13 @@ class Messages(SyncAPIResource):
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[MessageCountTokensToolParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1268,7 +1641,10 @@ class Messages(SyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -1286,7 +1662,8 @@ class Messages(SyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -1316,8 +1693,7 @@ class Messages(SyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -1331,6 +1707,13 @@ class Messages(SyncAPIResource):
 
           output_config: Configuration options for the model's output, such as the output format.
 
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           system: System prompt.
 
@@ -1338,15 +1721,16 @@ class Messages(SyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -1430,7 +1814,14 @@ class Messages(SyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -1439,22 +1830,71 @@ class Messages(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionToolChangesMismatchError:
+
+          DocumentTextLimitExceededError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          EnforcedSpendLimitReachedError:
+
+          CompactionUnavailableError:
         """
-        extra_headers = {**strip_not_given({"anthropic-user-profile-id": user_profile_id}), **(extra_headers or {})}
+        extra_headers = {
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
+            **(extra_headers or {}),
+        }
 
         # Transform output_format if provided
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[type] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -1475,21 +1915,24 @@ class Messages(SyncAPIResource):
 
         return self._post(
             "/v1/messages/count_tokens",
-            body=maybe_transform(
-                {
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "output_config": merged_output_config,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_count_tokens_params.MessageCountTokensParams,
-            ),
+            body={
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "output_config": merged_output_config,
+                "speed": speed,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.count_tokens",
+                span_route="/v1/messages/count_tokens",
             ),
             cast_to=MessageTokensCount,
         )
@@ -1506,7 +1949,7 @@ class AsyncMessages(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncMessagesWithRawResponse(self)
 
@@ -1515,7 +1958,7 @@ class AsyncMessages(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncMessagesWithStreamingResponse(self)
 
@@ -1528,10 +1971,12 @@ class AsyncMessages(AsyncAPIResource):
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         stream: Literal[False] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
@@ -1539,6 +1984,7 @@ class AsyncMessages(AsyncAPIResource):
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1559,8 +2005,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -1584,7 +2031,10 @@ class AsyncMessages(AsyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -1602,7 +2052,8 @@ class AsyncMessages(AsyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -1632,8 +2083,7 @@ class AsyncMessages(AsyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -1646,6 +2096,10 @@ class AsyncMessages(AsyncAPIResource):
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -1661,6 +2115,14 @@ class AsyncMessages(AsyncAPIResource):
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
 
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
+
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
               Our models will normally stop when they have naturally completed their turn,
@@ -1671,10 +2133,14 @@ class AsyncMessages(AsyncAPIResource):
               the custom sequences, the response `stop_reason` value will be `"stop_sequence"`
               and the response `stop_sequence` value will contain the matched stop sequence.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           system: System prompt.
 
@@ -1682,15 +2148,16 @@ class AsyncMessages(AsyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -1774,7 +2241,14 @@ class AsyncMessages(AsyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -1783,6 +2257,93 @@ class AsyncMessages(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -1796,16 +2357,19 @@ class AsyncMessages(AsyncAPIResource):
         stream: Literal[True],
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -1826,8 +2390,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -1851,7 +2416,10 @@ class AsyncMessages(AsyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -1869,7 +2437,8 @@ class AsyncMessages(AsyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -1899,8 +2468,7 @@ class AsyncMessages(AsyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -1909,15 +2477,23 @@ class AsyncMessages(AsyncAPIResource):
               See [models](https://docs.anthropic.com/en/docs/models-overview) for additional
               details and options.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -1932,6 +2508,14 @@ class AsyncMessages(AsyncAPIResource):
               Anthropic offers different levels of service for your API requests. See
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
+
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
@@ -1949,15 +2533,16 @@ class AsyncMessages(AsyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -2041,7 +2626,14 @@ class AsyncMessages(AsyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -2050,6 +2642,93 @@ class AsyncMessages(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -2063,16 +2742,19 @@ class AsyncMessages(AsyncAPIResource):
         stream: bool,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -2093,8 +2775,9 @@ class AsyncMessages(AsyncAPIResource):
         Args:
           max_tokens: The maximum number of tokens to generate before stopping.
 
-              Note that our models may stop _before_ reaching this maximum. This parameter
-              only specifies the absolute maximum number of tokens to generate.
+              Note that our models may stop _before_ reaching this maximum. The limit applies
+              to each call to the requested model. A request that uses server tools can call
+              the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
               Set to `0` to populate the
               [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -2118,7 +2801,10 @@ class AsyncMessages(AsyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -2136,7 +2822,8 @@ class AsyncMessages(AsyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -2166,8 +2853,7 @@ class AsyncMessages(AsyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -2176,15 +2862,23 @@ class AsyncMessages(AsyncAPIResource):
               See [models](https://docs.anthropic.com/en/docs/models-overview) for additional
               details and options.
 
-          stream: Whether to incrementally stream the response using server-sent events.
+          stream: Whether to incrementally stream the response using server-sent events. When
+              `true`, SDKs return a raw event stream.
 
-              See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-              for details.
+              In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+              `messages.stream()`. It sets `stream` for you and accumulates the events into
+              the final message. See
+              [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+              for an example in each language.
 
           cache_control: Top-level cache control automatically applies a cache_control marker to the last
               cacheable block in the request.
 
           container: Container identifier for reuse across requests.
+
+          diagnostics: Request-level diagnostics. Supply `previous_message_id` to have the response
+              include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence
+              from that prior request.
 
           inference_geo: Specifies the geographic region for inference processing. If not specified, the
               workspace's `default_inference_geo` is used.
@@ -2199,6 +2893,14 @@ class AsyncMessages(AsyncAPIResource):
               Anthropic offers different levels of service for your API requests. See
               [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for
               details.
+
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           stop_sequences: Custom text sequences that will cause the model to stop generating.
 
@@ -2216,15 +2918,16 @@ class AsyncMessages(AsyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -2308,7 +3011,14 @@ class AsyncMessages(AsyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -2317,6 +3027,93 @@ class AsyncMessages(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          ClaudeCodeVersionTooOldError:
+
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionIncompleteTurnError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionTooManyToolReferencesError:
+
+          CompactionToolChangesMismatchError:
+
+          ImageDimensionsTooLargeError:
+
+          InferenceGeoRequiredError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ThreadAlreadyContinuedError:
+
+          ThreadContinueInFlightError:
+
+          ThreadFingerprintMismatchError:
+
+          ThreadUnsupportedRequestError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          UserProfileRequiredError:
+
+          LinkedOrganizationBillingUnavailableError:
+
+          LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
+
+          UserProfileBillingNotAuthorizedError:
+
+          UserProfileNotBillableError:
+
+          ThreadNotFoundError:
+
+          SkillReadBlockedUndecryptableError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          ContractSpendLimitReachedError:
+
+          EnforcedSpendLimitReachedError:
+
+          RampLimitExceededError:
+
+          CMEKKeyUnreachableError:
+
+          StorageNotReadyError:
+
+          CompactionUnavailableError:
         """
         ...
 
@@ -2329,10 +3126,12 @@ class AsyncMessages(AsyncAPIResource):
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         stream: Literal[False] | Literal[True] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
@@ -2340,6 +3139,7 @@ class AsyncMessages(AsyncAPIResource):
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -2366,33 +3166,44 @@ class AsyncMessages(AsyncAPIResource):
                 stacklevel=3,
             )
 
-        extra_headers = {**strip_not_given({"anthropic-user-profile-id": user_profile_id}), **(extra_headers or {})}
+        extra_headers = {
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
+            **(extra_headers or {}),
+        }
         return await self._post(
             "/v1/messages",
-            body=await async_maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "container": container,
-                    "inference_geo": inference_geo,
-                    "metadata": metadata,
-                    "output_config": output_config,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "stream": stream,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_create_params.MessageCreateParamsStreaming
-                if stream
-                else message_create_params.MessageCreateParamsNonStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "container": container,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": output_config,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "stream": stream,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
             cast_to=Message,
             stream=stream or False,
@@ -2406,18 +3217,21 @@ class AsyncMessages(AsyncAPIResource):
         messages: Iterable[MessageParam],
         model: ModelParam,
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
         inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
         container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -2441,7 +3255,12 @@ class AsyncMessages(AsyncAPIResource):
             )
 
         extra_headers = {
-            **strip_not_given({"anthropic-user-profile-id": user_profile_id}),
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             _STAINLESS_HELPER_METHOD_HEADER: _HELPER_METHOD_STREAM,
             _STAINLESS_STREAM_HELPER_HEADER: "messages",
             **(extra_headers or {}),
@@ -2450,15 +3269,15 @@ class AsyncMessages(AsyncAPIResource):
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -2479,28 +3298,33 @@ class AsyncMessages(AsyncAPIResource):
 
         request = self._post(
             "/v1/messages",
-            body=maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "inference_geo": inference_geo,
-                    "metadata": metadata,
-                    "output_config": merged_output_config,
-                    "container": container,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "system": system,
-                    "tools": tools,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "stream": True,
-                },
-                message_create_params.MessageCreateParamsStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": merged_output_config,
+                "container": container,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "system": system,
+                "tools": tools,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "stream": True,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
             cast_to=Message,
             stream=True,
@@ -2517,15 +3341,22 @@ class AsyncMessages(AsyncAPIResource):
         max_tokens: int,
         messages: Iterable[MessageParam],
         model: ModelParam,
+        cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
+        container: Optional[MessageCreateParamsContainerParam] | Omit = omit,
+        diagnostics: Optional[DiagnosticsParam] | Omit = omit,
+        inference_geo: Optional[str] | Omit = omit,
         metadata: MetadataParam | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type[ResponseFormatT]] | Omit = omit,
         service_tier: Literal["auto", "standard_only"] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         stop_sequences: SequenceNotStr[str] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[ToolUnionParam] | Omit = omit,
+        user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -2554,21 +3385,27 @@ class AsyncMessages(AsyncAPIResource):
 
         extra_headers = merge_headers(
             _helper_header("messages.parse"),
+            strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
             extra_headers or {},
         )
 
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[ResponseFormatT] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -2598,30 +3435,35 @@ class AsyncMessages(AsyncAPIResource):
 
         return await self._post(
             "/v1/messages",
-            body=await async_maybe_transform(
-                {
-                    "max_tokens": max_tokens,
-                    "messages": messages,
-                    "model": model,
-                    "metadata": metadata,
-                    "output_config": merged_output_config,
-                    "service_tier": service_tier,
-                    "stop_sequences": stop_sequences,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_create_params.MessageCreateParamsNonStreaming,
-            ),
+            body={
+                "max_tokens": max_tokens,
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "container": container,
+                "diagnostics": diagnostics,
+                "inference_geo": inference_geo,
+                "metadata": metadata,
+                "output_config": merged_output_config,
+                "service_tier": service_tier,
+                "speed": speed,
+                "stop_sequences": stop_sequences,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 post_parser=parser,
+                span_name="anthropic.messages.create",
+                span_route="/v1/messages",
+                span_attributes=messages_create_request_attributes,
             ),
-            cast_to=cast(Type[ParsedMessage[ResponseFormatT]], Message),
+            cast_to=cast("Type[ParsedMessage[ResponseFormatT]]", Message),
             stream=False,
         )
 
@@ -2633,11 +3475,13 @@ class AsyncMessages(AsyncAPIResource):
         cache_control: Optional[CacheControlEphemeralParam] | Omit = omit,
         output_config: OutputConfigParam | Omit = omit,
         output_format: Optional[type] | Omit = omit,
+        speed: Optional[Literal["standard", "fast"]] | Omit = omit,
         system: Union[str, Iterable[TextBlockParam]] | Omit = omit,
         thinking: ThinkingConfigParam | Omit = omit,
         tool_choice: ToolChoiceParam | Omit = omit,
         tools: Iterable[MessageCountTokensToolParam] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -2669,7 +3513,10 @@ class AsyncMessages(AsyncAPIResource):
 
               If the final message uses the `assistant` role, the response content will
               continue immediately from the content in that message. This can be used to
-              constrain part of the model's response.
+              constrain part of the model's response. This is called prefill. On models that
+              don't support prefill, creating a message that ends with a partial `assistant`
+              response returns a 400 error. See
+              [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
               Example with a single `user` message:
 
@@ -2687,7 +3534,8 @@ class AsyncMessages(AsyncAPIResource):
               ]
               ```
 
-              Example with a partially-filled response from Claude:
+              Example with a partially-filled response from Claude, for models that support
+              prefill:
 
               ```json
               [
@@ -2717,8 +3565,7 @@ class AsyncMessages(AsyncAPIResource):
 
               Note that if you want to include a
               [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-              you can use the top-level `system` parameter — there is no `"system"` role for
-              input messages in the Messages API.
+              you can use the top-level `system` parameter.
 
               There is a limit of 100,000 messages in a single request.
 
@@ -2732,6 +3579,13 @@ class AsyncMessages(AsyncAPIResource):
 
           output_config: Configuration options for the model's output, such as the output format.
 
+          speed: The inference speed mode for this request. `"fast"` enables high
+              output-tokens-per-second inference.
+
+              Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+              `"fast"`. See
+              [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+              which models.
 
           system: System prompt.
 
@@ -2739,15 +3593,16 @@ class AsyncMessages(AsyncAPIResource):
               as specifying a particular goal or role. See our
               [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).
 
-          thinking: Configuration for enabling Claude's extended thinking.
+          thinking: Configuration for Claude's thinking.
 
-              When enabled, responses include `thinking` content blocks showing Claude's
-              thinking process before the final answer. Requires a minimum budget of 1,024
-              tokens and counts towards your `max_tokens` limit.
+              With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+              `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+              at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-              See
-              [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-              for details.
+              Which `type` values are accepted, and what happens when you omit `thinking`,
+              depend on the model. See
+              [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+              for each model's behavior.
 
           tool_choice: How the model should use the provided tools. The model can use a specific tool,
               any available tool, decide by itself, or not use tools at all.
@@ -2831,7 +3686,14 @@ class AsyncMessages(AsyncAPIResource):
               for more details.
 
           user_profile_id: The user profile ID to attribute this request to. Use when acting on behalf of a
-              party other than your organization. Requires the `user-profiles` beta header.
+              party other than your organization.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -2840,22 +3702,71 @@ class AsyncMessages(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          AvailableToolsLimitExceededError:
+
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          CompactionBlockAmbiguousError:
+
+          CompactionBlockMisplacedError:
+
+          CompactionContentMismatchError:
+
+          CompactionNothingToSummarizeError:
+
+          CompactionSignatureInvalidError:
+
+          CompactionToolChangesMismatchError:
+
+          DocumentTextLimitExceededError:
+
+          MediaProcessingFailedError:
+
+          OrganizationOnHoldError:
+
+          OrganizationURLFetchDisabledError:
+
+          RequestBodyEncodingInvalidError:
+
+          RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
+
+          ToolNameConflictError:
+
+          ToolReferenceUnresolvedError:
+
+          RequestBodyTooLargeAfterDecodingError:
+
+          EnforcedSpendLimitReachedError:
+
+          CompactionUnavailableError:
         """
-        extra_headers = {**strip_not_given({"anthropic-user-profile-id": user_profile_id}), **(extra_headers or {})}
+        extra_headers = {
+            **strip_not_given(
+                {
+                    "anthropic-user-profile-id": user_profile_id,
+                    "anthropic-workspace-id": workspace_id,
+                }
+            ),
+            **(extra_headers or {}),
+        }
 
         # Transform output_format if provided
         transformed_output_format: Optional[JSONOutputFormatParam] | NotGiven = not_given
 
         if is_given(output_format) and output_format is not None:
-            if isinstance(output_format, Mapping):
+            if isinstance(output_format, (str, Mapping)):
                 raise TypeError(
                     "`output_format` must be a type; pass a schema dict as `output_config={'format': ...}` instead"
                 )
             adapted_type: TypeAdapter[type] = TypeAdapter(output_format)
 
             try:
-                schema = adapted_type.json_schema()
-                transformed_output_format = JSONOutputFormatParam(schema=transform_schema(schema), type="json_schema")
+                schema = transformed_json_schema(adapted_type)
+                transformed_output_format = JSONOutputFormatParam(schema=schema, type="json_schema")
             except pydantic.errors.PydanticSchemaGenerationError as e:
                 raise TypeError(
                     (
@@ -2876,21 +3787,24 @@ class AsyncMessages(AsyncAPIResource):
 
         return await self._post(
             "/v1/messages/count_tokens",
-            body=await async_maybe_transform(
-                {
-                    "messages": messages,
-                    "model": model,
-                    "cache_control": cache_control,
-                    "output_config": merged_output_config,
-                    "system": system,
-                    "thinking": thinking,
-                    "tool_choice": tool_choice,
-                    "tools": tools,
-                },
-                message_count_tokens_params.MessageCountTokensParams,
-            ),
+            body={
+                "messages": messages,
+                "model": model,
+                "cache_control": cache_control,
+                "output_config": merged_output_config,
+                "speed": speed,
+                "system": system,
+                "thinking": thinking,
+                "tool_choice": tool_choice,
+                "tools": tools,
+            },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                span_name="anthropic.messages.count_tokens",
+                span_route="/v1/messages/count_tokens",
             ),
             cast_to=MessageTokensCount,
         )

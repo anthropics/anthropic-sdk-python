@@ -1,11 +1,8 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import List, Optional
-from typing_extensions import Required, Annotated, TypedDict
+from typing_extensions import Required, TypedDict
 
-from ...._utils import PropertyInfo
 from ...anthropic_beta_param import AnthropicBetaParam
 
 __all__ = ["WorkHeartbeatParams"]
@@ -22,8 +19,9 @@ class WorkHeartbeatParams(TypedDict, total=False):
 
     Use literal 'NO_HEARTBEAT' to claim an unclaimed lease (first heartbeat). For
     subsequent heartbeats, echo the server's previous last_heartbeat value exactly.
-    Returns 412 Precondition Failed if the actual value doesn't match.
+    Returns 412 Precondition Failed if the actual value doesn't match. The server
+    does not compare the value when the work item is 'stopping' or 'stopped'.
     """
 
-    betas: Annotated[List[AnthropicBetaParam], PropertyInfo(alias="anthropic-beta")]
+    betas: List[AnthropicBetaParam]
     """Optional header to specify the beta version(s) you want to use."""

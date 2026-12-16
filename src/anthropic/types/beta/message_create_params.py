@@ -1,12 +1,9 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import List, Union, Generic, Iterable, Optional
-from typing_extensions import Literal, Required, Annotated, TypeAlias, TypedDict
+from typing_extensions import Literal, Required, TypeAlias, TypedDict
 
 from ..._types import SequenceNotStr
-from ..._utils import PropertyInfo
 from ..model_param import ModelParam
 from .beta_message_param import BetaMessageParam
 from .beta_metadata_param import BetaMetadataParam
@@ -19,7 +16,10 @@ from .beta_tool_union_param import BetaToolUnionParam
 from .beta_diagnostics_param import BetaDiagnosticsParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
+from .beta_message_thread_param import BetaMessageThreadParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
+from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_fallback_credit_token_param import BetaFallbackCreditTokenParam
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam
 from .beta_context_management_config_param import BetaContextManagementConfigParam
@@ -39,8 +39,9 @@ class MessageCreateParamsBase(TypedDict, total=False):
     max_tokens: Required[int]
     """The maximum number of tokens to generate before stopping.
 
-    Note that our models may stop _before_ reaching this maximum. This parameter
-    only specifies the absolute maximum number of tokens to generate.
+    Note that our models may stop _before_ reaching this maximum. The limit applies
+    to each call to the requested model. A request that uses server tools can call
+    the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
     Set to `0` to populate the
     [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -66,7 +67,10 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     If the final message uses the `assistant` role, the response content will
     continue immediately from the content in that message. This can be used to
-    constrain part of the model's response.
+    constrain part of the model's response. This is called prefill. On models that
+    don't support prefill, creating a message that ends with a partial `assistant`
+    response returns a 400 error. See
+    [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
     Example with a single `user` message:
 
@@ -84,7 +88,8 @@ class MessageCreateParamsBase(TypedDict, total=False):
     ]
     ```
 
-    Example with a partially-filled response from Claude:
+    Example with a partially-filled response from Claude, for models that support
+    prefill:
 
     ```json
     [
@@ -114,8 +119,7 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     Note that if you want to include a
     [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-    you can use the top-level `system` parameter — there is no `"system"` role for
-    input messages in the Messages API.
+    you can use the top-level `system` parameter.
 
     There is a limit of 100,000 messages in a single request.
     """
@@ -127,10 +131,39 @@ class MessageCreateParamsBase(TypedDict, total=False):
     details and options.
     """
 
+    billing_policy: Optional[BetaBillingPolicyParam]
+    """Declares which organization is billed for this request.
+
+    `{"type": "billing_policy", "bill_to": "user_profile"}` bills the customer
+    behind the user profile named in the `anthropic-user-profile-id` header, instead
+    of your organization. If that customer has not linked an Anthropic organization
+    to the profile, or has not allowed your organization to bill it, the request is
+    rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
+    (the default), to be billed as usual.
+
+    Message Batches does not currently support billing the customer behind a user
+    profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+    batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+    `invalid_request_error`, nobody is billed for it, and the batch's other requests
+    run as usual.
+    """
+
     cache_control: Optional[BetaCacheControlEphemeralParam]
     """
     Top-level cache control automatically applies a cache_control marker to the last
     cacheable block in the request.
+    """
+
+    compaction: Optional[BetaCompactionConfigParam]
+    """Compaction configuration.
+
+    When set on `POST /v1/messages`, the request is a compaction request: the
+    conversation in `messages` is summarized and the response holds only the
+    resulting `compaction` block (`stop_reason` `"compaction"`), which later
+    requests send first in `messages` in place of the messages it summarizes.
+    `POST /v1/messages/count_tokens` accepts this parameter and ignores it: the
+    count it returns is for the conversation in `messages` as sent. Cannot be
+    combined with `context_management`.
     """
 
     container: Optional[Container]
@@ -146,8 +179,9 @@ class MessageCreateParamsBase(TypedDict, total=False):
     diagnostics: Optional[BetaDiagnosticsParam]
     """Request-level diagnostics.
 
-    Currently carries the previous response id for prompt-cache divergence
-    reporting.
+    Supply `previous_message_id` to have the response include
+    `diagnostics.cache_miss_reason` explaining any prompt-cache divergence from that
+    prior request.
     """
 
     fallback_credit_token: Optional[FallbackCreditToken]
@@ -176,8 +210,12 @@ class MessageCreateParamsBase(TypedDict, total=False):
     """
     Opt-in server-side retry on one or more substitute models when the requested
     model declines for policy reasons. Tried in order: if the first entry also
-    declines, the second is tried, and so on. The string "default" requests the
-    requested model's server-defined default fallback configuration.
+    declines, the second is tried, and so on. Some models don't support fallbacks;
+    on those models, a list of fallback models returns a 400 error. See
+    [Server-side fallback](https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#server-side-fallback).
+    The string "default" requests the requested model's server-defined default
+    fallback configuration. On a model that doesn't support fallbacks, the request
+    runs on the requested model alone, so a declined request stays declined.
     """
 
     inference_geo: Optional[str]
@@ -206,10 +244,14 @@ class MessageCreateParamsBase(TypedDict, total=False):
     """
 
     speed: Optional[Literal["standard", "fast"]]
-    """Inference speed mode.
+    """The inference speed mode for this request.
 
-    `fast` provides significantly faster output token generation at premium pricing.
-    Not all models support `fast`; invalid combinations are rejected at create time.
+    `"fast"` enables high output-tokens-per-second inference.
+
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
+    [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+    which models.
     """
 
     stop_sequences: SequenceNotStr[str]
@@ -233,15 +275,25 @@ class MessageCreateParamsBase(TypedDict, total=False):
     """
 
     thinking: BetaThinkingConfigParam
-    """Configuration for enabling Claude's extended thinking.
+    """Configuration for Claude's thinking.
 
-    When enabled, responses include `thinking` content blocks showing Claude's
-    thinking process before the final answer. Requires a minimum budget of 1,024
-    tokens and counts towards your `max_tokens` limit.
+    With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+    `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+    at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-    See
-    [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-    for details.
+    Which `type` values are accepted, and what happens when you omit `thinking`,
+    depend on the model. See
+    [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+    for each model's behavior.
+    """
+
+    thread: Optional[BetaMessageThreadParam]
+    """Server-held conversation state (a Thread).
+
+    `{"type": "create"}` asks the server to hold this conversation's state under the
+    response's `id`; `{"type": "continue", "previous_message_id": ...}` resumes from
+    a previous response so only the new turn's messages are sent. The response shape
+    is unchanged.
     """
 
     tool_choice: BetaToolChoiceParam
@@ -331,20 +383,82 @@ class MessageCreateParamsBase(TypedDict, total=False):
     for more details.
     """
 
-    betas: Annotated[List[AnthropicBetaParam], PropertyInfo(alias="anthropic-beta")]
+    betas: List[AnthropicBetaParam]
     """Optional header to specify the beta version(s) you want to use."""
 
-    user_profile_id: Annotated[str, PropertyInfo(alias="anthropic-user-profile-id")]
+    user_profile_id: str
     """The user profile ID to attribute this request to.
 
-    Use when acting on behalf of a party other than your organization. Requires the
-    `user-profiles` beta header.
+    Use when acting on behalf of a party other than your organization.
+    """
+
+    workspace_id: str
+    """Optional header to select the Workspace for this request.
+
+    The value is a Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+    Only needed for credentials that can act on more than one Workspace. A
+    credential that belongs to a specific Workspace may omit it; if sent, it must
+    match that Workspace.
     """
 
 
 Container: TypeAlias = Union[BetaContainerParams, str]
+"""Container identifier for reuse across requests."""
 
 FallbackCreditToken: TypeAlias = Union[str, BetaFallbackCreditTokenParam]
+"""The `fallback_credit_token` from a prior refusal's `stop_details`.
+
+When a preceding request was refused and returned a `fallback_credit_token`,
+pass that code here on the retry to have the retry's cache-creation tokens
+for the prefix that was warm on the refused model billed at the cache-read
+rate. Must be redeemed by the same organization and workspace, with the same
+request body (optionally extended by one appended `assistant` message whose
+content is the partial text — with any trailing whitespace stripped from
+the final text block — and paired server-tool blocks streamed before the
+refusal; the appended-assistant form is not available for requests with
+`output_format` set or forced `tool_choice`), on an eligible fallback
+model, on the same platform,
+and within 5 minutes of the refusal; a mismatch is a 400. A token minted
+mid-server-tool-loop whose partial content was continuable may only be
+redeemed with the appended-assistant form — if an exact-body retry is
+rejected with a 400 saying the token must be redeemed by continuing the
+partial response, retry with the appended-assistant form instead.
+
+When the appended-assistant form is used on a model that otherwise disallows
+assistant-turn prefill, this token also authorizes that one prefill.
+"""
+
+
+class MessageCreateParamsNonStreaming(MessageCreateParamsBase, total=False):
+    stream: Literal[False]
+    """Whether to incrementally stream the response using server-sent events.
+
+    When `true`, SDKs return a raw event stream.
+
+    In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+    `messages.stream()`. It sets `stream` for you and accumulates the events into
+    the final message. See
+    [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+    for an example in each language.
+    """
+
+
+class MessageCreateParamsStreaming(MessageCreateParamsBase):
+    stream: Required[Literal[True]]
+    """Whether to incrementally stream the response using server-sent events.
+
+    When `true`, SDKs return a raw event stream.
+
+    In the TypeScript, Python and Ruby SDKs, the recommended way to stream is
+    `messages.stream()`. It sets `stream` for you and accumulates the events into
+    the final message. See
+    [Streaming with SDKs](https://platform.claude.com/docs/en/build-with-claude/streaming#streaming-with-sdks)
+    for an example in each language.
+    """
+
+
+MessageCreateParams = Union[MessageCreateParamsNonStreaming, MessageCreateParamsStreaming]
 
 
 class ParseMessageCreateParamsBase(MessageCreateParamsBase, Generic[ResponseFormatT]):
@@ -356,24 +470,3 @@ class OutputFormat(TypedDict, total=False):
     """The JSON schema of the format"""
 
     type: Required[Literal["json_schema"]]
-
-
-class MessageCreateParamsNonStreaming(MessageCreateParamsBase, total=False):
-    stream: Literal[False]
-    """Whether to incrementally stream the response using server-sent events.
-
-    See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-    for details.
-    """
-
-
-class MessageCreateParamsStreaming(MessageCreateParamsBase):
-    stream: Required[Literal[True]]
-    """Whether to incrementally stream the response using server-sent events.
-
-    See [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
-    for details.
-    """
-
-
-MessageCreateParams = Union[MessageCreateParamsNonStreaming, MessageCreateParamsStreaming]

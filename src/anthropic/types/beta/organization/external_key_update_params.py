@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union, Optional
@@ -26,3 +24,4 @@ class ExternalKeyUpdateParams(TypedDict, total=False):
 ProviderConfig: TypeAlias = Union[
     BetaAWSExternalKeyConfigParam, BetaGCPExternalKeyConfigParam, BetaAzureExternalKeyConfigParam
 ]
+"""KMS provider identity and auth coordinates."""

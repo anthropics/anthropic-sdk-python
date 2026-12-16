@@ -14,11 +14,11 @@ function steady_is_running() {
 }
 
 kill_server_on_port() {
-  pids=$(lsof -t -i tcp:"$1" || echo "")
-  if [ "$pids" != "" ]; then
-    kill "$pids"
-    echo "Stopped $pids."
-  fi
+  pids=$(lsof -t -i tcp:"$1" -sTCP:LISTEN || echo "")
+  for pid in $pids; do
+    kill "$pid"
+    echo "Stopped process $pid on port $1."
+  done
 }
 
 function is_overriding_api_base_url() {
@@ -52,19 +52,27 @@ else
   echo
 fi
 
-export DEFER_PYDANTIC_BUILD=false
+export DEFER_PYDANTIC_BUILD="${DEFER_PYDANTIC_BUILD:-false}"
 
 # Note that we need to specify the patch version here so that uv
 # won't use unstable (alpha, beta, rc) releases for the tests
 PY_VERSION_MIN=">=3.10.0"
 PY_VERSION_MAX=">=3.14.0"
 
+# Set TEST_PYDANTIC to v1 or v2 to run the tests with only that Pydantic version.
+if [[ "$TEST_PYDANTIC" == "v1" && "$UV_PYTHON" == "$PY_VERSION_MAX" ]]; then
+    echo "TEST_PYDANTIC is v1, but Pydantic v1 does not support Python $UV_PYTHON, so no tests were run. Unset TEST_PYDANTIC or set UV_PYTHON to an older Python." >&2
+    exit 1
+fi
+
 function run_tests() {
-    echo "==> Running tests with Pydantic v2"
-    uv run --isolated --all-extras pytest "$@"
+    if [[ "$TEST_PYDANTIC" != "v1" ]]; then
+        echo "==> Running tests with Pydantic v2"
+        uv run --isolated --all-extras pytest "$@"
+    fi
 
     # Skip Pydantic v1 tests on latest Python (not supported)
-    if [[ "$UV_PYTHON" != "$PY_VERSION_MAX" ]]; then
+    if [[ "$TEST_PYDANTIC" != "v2" && "$UV_PYTHON" != "$PY_VERSION_MAX" ]]; then
         echo "==> Running tests with Pydantic v1"
         uv run --isolated --all-extras --no-extra=mcp --group=pydantic-v1 pytest "$@"
     fi

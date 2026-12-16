@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union
@@ -14,3 +12,6 @@ __all__ = ["BetaManagedAgentsMultiagentRosterEntryParams"]
 BetaManagedAgentsMultiagentRosterEntryParams: TypeAlias = Union[
     str, BetaManagedAgentsAgentParams, BetaManagedAgentsMultiagentSelfParams, BetaManagedAgentsAdvisorParams
 ]
+"""
+An entry in a multiagent roster: an agent ID string, a versioned agent reference, or `self`.
+"""

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import json
+import logging
 from typing import Any, Protocol, cast
 from pathlib import Path
 from typing_extensions import override
@@ -30,10 +31,12 @@ from anthropic import (
     AsyncAnthropicBedrock,
     AnthropicBedrockMantle,
     AsyncAnthropicBedrockMantle,
+    omit,
 )
 from anthropic._models import FinalRequestOptions
 from anthropic.lib.aws import AnthropicAWS, AsyncAnthropicAWS
 from anthropic._response import BinaryAPIResponse, AsyncBinaryAPIResponse, StreamedBinaryAPIResponse
+from anthropic._constants import ANTHROPIC_API_VERSION
 from anthropic.lib.foundry import AnthropicFoundry, AsyncAnthropicFoundry
 from anthropic._base_client import BaseClient
 from anthropic.types.message import Message
@@ -127,6 +130,31 @@ class MutateBody(Middleware):
     @override
     async def handle_async(self, request: APIRequest, call_next: AsyncCallNext) -> Any:
         return await call_next(self._mutate(request))
+
+
+class AppendBeta(Middleware):
+    def _append(self, request: APIRequest) -> APIRequest:
+        current = request.headers.get("anthropic-beta")
+        betas = f"{current},middleware-beta" if current else "middleware-beta"
+        return request.copy(headers={**request.headers, "anthropic-beta": betas})
+
+    @override
+    def handle(self, request: APIRequest, call_next: CallNext) -> Any:
+        return call_next(self._append(request))
+
+    @override
+    async def handle_async(self, request: APIRequest, call_next: AsyncCallNext) -> Any:
+        return await call_next(self._append(request))
+
+
+class RebuildRequest(Middleware):
+    @override
+    def handle(self, request: APIRequest, call_next: CallNext) -> Any:
+        return call_next(APIRequest(options=request.options, cast_to=request.cast_to))
+
+    @override
+    async def handle_async(self, request: APIRequest, call_next: AsyncCallNext) -> Any:
+        return await call_next(APIRequest(options=request.options, cast_to=request.cast_to))
 
 
 class ModelFallback(Middleware):
@@ -412,11 +440,11 @@ class TestAPIRequest:
         )
         request = APIRequest(options=options, cast_to=Message)
 
-        copied = request.copy(body={"model": "claude-sonnet-4-5"}, headers={"x-trace-id": "123"})
+        copied = request.copy(body={"model": "claude-sonnet-5-5"}, headers={"x-trace-id": "123"})
 
         assert copied is not request
         assert copied.options is not request.options
-        assert copied.json == {"model": "claude-sonnet-4-5"}
+        assert copied.json == {"model": "claude-sonnet-5-5"}
         assert copied.headers == {"x-trace-id": "123"}
         assert copied.method == "post"
         assert copied.url == "/v1/messages"
@@ -621,6 +649,53 @@ class TestSyncMiddleware:
         assert response.parse() is message
 
     @pytest.mark.respx(base_url=base_url)
+    def test_middleware_sees_prepared_body(self, respx_mock: MockRouter, tmp_path: Path) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_sync_client(middleware=[recorder])
+
+        image = tmp_path / "image.png"
+        image.write_bytes(b"abc")
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image}}
+                    ],
+                }
+            ],
+            model="claude-opus-4-6",
+            system=omit,
+            extra_body={"zzz": 1},
+            extra_query={"q": omit, "r": 1},
+        )
+
+        # by the time middleware runs the file has been read, omitted values are gone
+        # and `extra_body` / `extra_query` have been merged in
+        assert len(recorder.requests) == 1
+        request = recorder.requests[0]
+        body = middleware_request_body(request)
+        assert body["messages"][0]["content"][0]["source"]["data"] == "YWJj"
+        assert "system" not in body
+        assert body["zzz"] == 1
+        # a top-level `omit` in the query stays until the request is built, as it may unset one of
+        # the client's default query params
+        assert request.query_params["r"] == 1
+        assert {key: value for key, value in request.query_params.items() if value is not omit} == {"r": 1}
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert len(calls) == 1
+        sent = request_body(calls[0])
+        assert sent["messages"][0]["content"][0]["source"]["data"] == "YWJj"
+        assert sent["zzz"] == 1
+        assert calls[0].request.url.params.get("r") == "1"
+        assert "q" not in calls[0].request.url.params
+
+    @pytest.mark.respx(base_url=base_url)
     def test_middleware_ordering(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
 
@@ -641,7 +716,7 @@ class TestSyncMiddleware:
     def test_request_mutation_changes_outgoing_request(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
 
-        client = make_sync_client(middleware=[MutateBody(model="claude-sonnet-4-5", max_tokens=4096)])
+        client = make_sync_client(middleware=[MutateBody(model="claude-sonnet-5-5", max_tokens=4096)])
 
         message = client.messages.create(
             max_tokens=1024,
@@ -653,7 +728,7 @@ class TestSyncMiddleware:
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 1
         sent = request_body(calls[0])
-        assert sent["model"] == "claude-sonnet-4-5"
+        assert sent["model"] == "claude-sonnet-5-5"
         assert sent["max_tokens"] == 4096
         assert sent["messages"] == [{"role": "user", "content": "Hello"}]
 
@@ -662,11 +737,11 @@ class TestSyncMiddleware:
         respx_mock.post("/v1/messages").mock(
             side_effect=[
                 httpx2.Response(529, json=error_body(type="overloaded_error", message="Overloaded")),
-                httpx2.Response(200, json=message_body(model="claude-sonnet-4-5")),
+                httpx2.Response(200, json=message_body(model="claude-sonnet-5-5")),
             ]
         )
 
-        client = make_sync_client(middleware=[ModelFallback("claude-sonnet-4-5")], max_retries=0)
+        client = make_sync_client(middleware=[ModelFallback("claude-sonnet-5-5")], max_retries=0)
 
         message = client.messages.create(
             max_tokens=1024,
@@ -675,12 +750,12 @@ class TestSyncMiddleware:
         )
 
         assert isinstance(message, Message)
-        assert message.model == "claude-sonnet-4-5"
+        assert message.model == "claude-sonnet-5-5"
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 2
         assert request_body(calls[0])["model"] == "claude-opus-4-6"
-        assert request_body(calls[1])["model"] == "claude-sonnet-4-5"
+        assert request_body(calls[1])["model"] == "claude-sonnet-5-5"
 
     @pytest.mark.respx(base_url=base_url)
     def test_retry_with_modified_params_on_request_too_large(self, respx_mock: MockRouter) -> None:
@@ -741,6 +816,123 @@ class TestSyncMiddleware:
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert calls[0].request.headers["x-trace-id"] == "abc-123"
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_sees_client_headers(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_sync_client(
+            default_headers={"X-Team": "client", "anthropic-workspace-id": "wrkspc_client"}, middleware=[recorder]
+        )
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        headers = recorder.requests[0].headers
+        assert headers["authorization"] == f"Bearer {api_key}"
+        assert headers["anthropic-version"] == ANTHROPIC_API_VERSION
+        assert headers["x-team"] == "client"
+        assert headers["anthropic-workspace-id"] == "wrkspc_client"
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_middleware_extends_default_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_sync_client(default_headers={"anthropic-beta": "client-beta"}, middleware=[AppendBeta()])
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["anthropic-beta"] == "client-beta,middleware-beta"
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_per_call_header_wins_over_client_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_sync_client(default_headers={"X-Team": "client", "x-other": "client"}, middleware=[recorder])
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+            extra_headers={"x-team": "call"},
+        )
+
+        headers = recorder.requests[0].headers
+        assert headers["x-team"] == "call"
+        assert headers["x-other"] == "client"
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers.get_list("x-team") == ["call"]
+
+    @pytest.mark.parametrize("omitted", ["x-omitted", "anthropic-workspace-id", "anthropic-user-profile-id"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_only_omit_removes_a_client_header(self, respx_mock: MockRouter, omitted: str) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        def replace_headers(request: APIRequest, call_next: CallNext) -> Any:
+            return call_next(request.copy(headers={omitted: omit}))
+
+        client = make_sync_client(default_headers={omitted: "1", "x-left-out": "1"}, middleware=[replace_headers])
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert omitted not in calls[0].request.headers
+        assert calls[0].request.headers["x-left-out"] == "1"
+        assert calls[0].request.headers["authorization"] == f"Bearer {api_key}"
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_inner_middleware_wins_whatever_the_header_casing(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        def outer(request: APIRequest, call_next: CallNext) -> Any:
+            return call_next(request.copy(headers={**request.headers, "User-Agent": "outer"}))
+
+        def inner(request: APIRequest, call_next: CallNext) -> Any:
+            return call_next(request.copy(headers={**request.headers, "user-agent": "inner"}))
+
+        client = make_sync_client(middleware=[outer, inner])
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["user-agent"] == "inner"
+
+    @pytest.mark.parametrize("middleware", [[AppendBeta()], [AppendBeta(), RebuildRequest()]], ids=["copy", "rebuild"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_client_headers_are_not_logged(
+        self, respx_mock: MockRouter, caplog: pytest.LogCaptureFixture, middleware: list[Middleware]
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_sync_client(middleware=middleware)
+
+        with caplog.at_level(logging.DEBUG, logger="anthropic"):
+            client.messages.create(
+                max_tokens=1024,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="claude-opus-4-6",
+            )
+
+        assert "middleware-beta" in caplog.text
+        assert api_key not in caplog.text
 
     @pytest.mark.respx(base_url=base_url)
     def test_middleware_runs_per_attempt(self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -938,7 +1130,7 @@ class TestSyncMiddleware:
             ]
         )
 
-        client = make_sync_client(middleware=[ModelFallback("claude-sonnet-4-5")], max_retries=0)
+        client = make_sync_client(middleware=[ModelFallback("claude-sonnet-5-5")], max_retries=0)
 
         stream = client.messages.create(
             max_tokens=1024,
@@ -950,7 +1142,7 @@ class TestSyncMiddleware:
         assert isinstance(stream, Stream)
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 2
-        assert request_body(calls[1])["model"] == "claude-sonnet-4-5"
+        assert request_body(calls[1])["model"] == "claude-sonnet-5-5"
         stream.close()
 
     @pytest.mark.respx(base_url=base_url)
@@ -1066,9 +1258,7 @@ class TestSyncMiddleware:
 
     @pytest.mark.respx(base_url=base_url)
     def test_response_wrapper_cast_to_is_returned_unparsed(self, respx_mock: MockRouter) -> None:
-        respx_mock.get("/v1/files/file_id/content?beta=true").mock(
-            return_value=httpx2.Response(200, content=b"file contents")
-        )
+        respx_mock.get("/v1/files/file_id/content").mock(return_value=httpx2.Response(200, content=b"file contents"))
 
         recorder = RecordingMiddleware()
         client = make_sync_client(middleware=[recorder])
@@ -1091,7 +1281,7 @@ class TestSyncMiddleware:
         # use `with_streaming_response.download` as it relies on the internal cast_to
         # override header which the request pipeline consumes; a retrying middleware
         # must observe identical request state on every `call_next(...)` invocation
-        respx_mock.get("/v1/files/file_id/content?beta=true").mock(
+        respx_mock.get("/v1/files/file_id/content").mock(
             side_effect=[
                 httpx2.Response(503, json=error_body(type="api_error", message="Service unavailable")),
                 httpx2.Response(200, json={"foo": "bar"}),
@@ -1161,7 +1351,7 @@ class TestSyncMiddleware:
 
     @pytest.mark.respx(base_url=base_url)
     def test_file_upload_with_request_copying_middleware(self, respx_mock: MockRouter, tmp_path: Path) -> None:
-        respx_mock.post("/v1/files?beta=true").mock(return_value=httpx2.Response(200, json=file_metadata_body()))
+        respx_mock.post("/v1/files").mock(return_value=httpx2.Response(200, json=file_metadata_body()))
 
         def add_trace_header(request: APIRequest, call_next: CallNext) -> Any:
             return call_next(request.copy(headers={**request.headers, "x-trace-id": "abc-123"}))
@@ -1334,6 +1524,53 @@ class TestAsyncMiddleware:
         assert await response.parse() is message
 
     @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_sees_prepared_body(self, respx_mock: MockRouter, tmp_path: Path) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_async_client(middleware=[recorder])
+
+        image = tmp_path / "image.png"
+        image.write_bytes(b"abc")
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image}}
+                    ],
+                }
+            ],
+            model="claude-opus-4-6",
+            system=omit,
+            extra_body={"zzz": 1},
+            extra_query={"q": omit, "r": 1},
+        )
+
+        # by the time middleware runs the file has been read, omitted values are gone
+        # and `extra_body` / `extra_query` have been merged in
+        assert len(recorder.requests) == 1
+        request = recorder.requests[0]
+        body = middleware_request_body(request)
+        assert body["messages"][0]["content"][0]["source"]["data"] == "YWJj"
+        assert "system" not in body
+        assert body["zzz"] == 1
+        # a top-level `omit` in the query stays until the request is built, as it may unset one of
+        # the client's default query params
+        assert request.query_params["r"] == 1
+        assert {key: value for key, value in request.query_params.items() if value is not omit} == {"r": 1}
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert len(calls) == 1
+        sent = request_body(calls[0])
+        assert sent["messages"][0]["content"][0]["source"]["data"] == "YWJj"
+        assert sent["zzz"] == 1
+        assert calls[0].request.url.params.get("r") == "1"
+        assert "q" not in calls[0].request.url.params
+
+    @pytest.mark.respx(base_url=base_url)
     async def test_middleware_ordering(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
 
@@ -1354,7 +1591,7 @@ class TestAsyncMiddleware:
     async def test_request_mutation_changes_outgoing_request(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
 
-        client = make_async_client(middleware=[MutateBody(model="claude-sonnet-4-5", max_tokens=4096)])
+        client = make_async_client(middleware=[MutateBody(model="claude-sonnet-5-5", max_tokens=4096)])
 
         message = await client.messages.create(
             max_tokens=1024,
@@ -1366,7 +1603,7 @@ class TestAsyncMiddleware:
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 1
         sent = request_body(calls[0])
-        assert sent["model"] == "claude-sonnet-4-5"
+        assert sent["model"] == "claude-sonnet-5-5"
         assert sent["max_tokens"] == 4096
 
     @pytest.mark.respx(base_url=base_url)
@@ -1374,11 +1611,11 @@ class TestAsyncMiddleware:
         respx_mock.post("/v1/messages").mock(
             side_effect=[
                 httpx2.Response(529, json=error_body(type="overloaded_error", message="Overloaded")),
-                httpx2.Response(200, json=message_body(model="claude-sonnet-4-5")),
+                httpx2.Response(200, json=message_body(model="claude-sonnet-5-5")),
             ]
         )
 
-        client = make_async_client(middleware=[ModelFallback("claude-sonnet-4-5")], max_retries=0)
+        client = make_async_client(middleware=[ModelFallback("claude-sonnet-5-5")], max_retries=0)
 
         message = await client.messages.create(
             max_tokens=1024,
@@ -1387,12 +1624,12 @@ class TestAsyncMiddleware:
         )
 
         assert isinstance(message, Message)
-        assert message.model == "claude-sonnet-4-5"
+        assert message.model == "claude-sonnet-5-5"
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 2
         assert request_body(calls[0])["model"] == "claude-opus-4-6"
-        assert request_body(calls[1])["model"] == "claude-sonnet-4-5"
+        assert request_body(calls[1])["model"] == "claude-sonnet-5-5"
 
     @pytest.mark.respx(base_url=base_url, assert_all_called=False)
     async def test_short_circuit_skips_http_request(self, respx_mock: MockRouter) -> None:
@@ -1430,6 +1667,123 @@ class TestAsyncMiddleware:
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert calls[0].request.headers["x-trace-id"] == "abc-123"
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_sees_client_headers(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_async_client(
+            default_headers={"X-Team": "client", "anthropic-workspace-id": "wrkspc_client"}, middleware=[recorder]
+        )
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        headers = recorder.requests[0].headers
+        assert headers["authorization"] == f"Bearer {api_key}"
+        assert headers["anthropic-version"] == ANTHROPIC_API_VERSION
+        assert headers["x-team"] == "client"
+        assert headers["anthropic-workspace-id"] == "wrkspc_client"
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_extends_default_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_async_client(default_headers={"anthropic-beta": "client-beta"}, middleware=[AppendBeta()])
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["anthropic-beta"] == "client-beta,middleware-beta"
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_per_call_header_wins_over_client_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        recorder = RecordingMiddleware()
+        client = make_async_client(default_headers={"X-Team": "client", "x-other": "client"}, middleware=[recorder])
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+            extra_headers={"x-team": "call"},
+        )
+
+        headers = recorder.requests[0].headers
+        assert headers["x-team"] == "call"
+        assert headers["x-other"] == "client"
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers.get_list("x-team") == ["call"]
+
+    @pytest.mark.parametrize("omitted", ["x-omitted", "anthropic-workspace-id", "anthropic-user-profile-id"])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_only_omit_removes_a_client_header(self, respx_mock: MockRouter, omitted: str) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        async def replace_headers(request: APIRequest, call_next: AsyncCallNext) -> Any:
+            return await call_next(request.copy(headers={omitted: omit}))
+
+        client = make_async_client(default_headers={omitted: "1", "x-left-out": "1"}, middleware=[replace_headers])
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert omitted not in calls[0].request.headers
+        assert calls[0].request.headers["x-left-out"] == "1"
+        assert calls[0].request.headers["authorization"] == f"Bearer {api_key}"
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_inner_middleware_wins_whatever_the_header_casing(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        async def outer(request: APIRequest, call_next: AsyncCallNext) -> Any:
+            return await call_next(request.copy(headers={**request.headers, "User-Agent": "outer"}))
+
+        async def inner(request: APIRequest, call_next: AsyncCallNext) -> Any:
+            return await call_next(request.copy(headers={**request.headers, "user-agent": "inner"}))
+
+        client = make_async_client(middleware=[outer, inner])
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["user-agent"] == "inner"
+
+    @pytest.mark.parametrize("middleware", [[AppendBeta()], [AppendBeta(), RebuildRequest()]], ids=["copy", "rebuild"])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_client_headers_are_not_logged(
+        self, respx_mock: MockRouter, caplog: pytest.LogCaptureFixture, middleware: list[Middleware]
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_async_client(middleware=middleware)
+
+        with caplog.at_level(logging.DEBUG, logger="anthropic"):
+            await client.messages.create(
+                max_tokens=1024,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="claude-opus-4-6",
+            )
+
+        assert "middleware-beta" in caplog.text
+        assert api_key not in caplog.text
 
     @pytest.mark.respx(base_url=base_url)
     async def test_call_next_returns_api_response(self, respx_mock: MockRouter) -> None:
@@ -1544,9 +1898,7 @@ class TestAsyncMiddleware:
 
     @pytest.mark.respx(base_url=base_url)
     async def test_response_wrapper_cast_to_is_returned_unparsed(self, respx_mock: MockRouter) -> None:
-        respx_mock.get("/v1/files/file_id/content?beta=true").mock(
-            return_value=httpx2.Response(200, content=b"file contents")
-        )
+        respx_mock.get("/v1/files/file_id/content").mock(return_value=httpx2.Response(200, content=b"file contents"))
 
         recorder = RecordingMiddleware()
         client = make_async_client(middleware=[recorder])
@@ -1876,7 +2228,7 @@ class TestLibClientMiddleware:
         assert wire.url.path == "/model/claude-opus-4-6/invoke"
         wire_body = json.loads(wire.content)
         assert "model" not in wire_body
-        assert wire_body["anthropic_version"] == "bedrock-2023-05-31"
+        assert wire_body["anthropic_version"] == ANTHROPIC_API_VERSION
 
     @pytest.mark.respx()
     async def test_async_bedrock_middleware_sees_canonical_request(self, respx_mock: MockRouter) -> None:
@@ -1898,6 +2250,102 @@ class TestLibClientMiddleware:
         wire = cast("MockRequestCall", respx_mock.calls[0]).request
         assert wire.url.path == "/model/claude-opus-4-6/invoke"
 
+    @pytest.mark.parametrize(
+        "client_args,extra_headers",
+        [
+            ({"default_headers": {"anthropic-beta": "beta-a, beta-b"}, "middleware": [RecordingMiddleware()]}, {}),
+            ({}, {"anthropic-beta": "beta-a, beta-b"}),
+        ],
+        ids=["default-header-with-middleware", "call-header-without-middleware"],
+    )
+    @pytest.mark.respx()
+    def test_bedrock_sends_trimmed_betas_in_body(
+        self, respx_mock: MockRouter, client_args: dict[str, Any], extra_headers: dict[str, str]
+    ) -> None:
+        respx_mock.post(self.bedrock_url).mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_bedrock_client(**client_args)
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+            extra_headers=extra_headers,
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert request_body(calls[0])["anthropic_beta"] == ["beta-a", "beta-b"]
+
+    @pytest.mark.respx()
+    def test_foundry_key_wins_over_default_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("https://resource.services.ai.azure.com/anthropic/v1/messages").mock(
+            return_value=httpx2.Response(200, json=message_body())
+        )
+
+        client = AnthropicFoundry(
+            api_key="foundry-key",
+            resource="resource",
+            default_headers={"x-api-key": "other-key"},
+            middleware=[AppendBeta()],
+        )
+
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["x-api-key"] == "foundry-key"
+
+    @pytest.mark.parametrize(
+        "client_args,extra_headers",
+        [
+            ({"default_headers": {"anthropic-beta": "beta-a, beta-b"}, "middleware": [RecordingMiddleware()]}, {}),
+            ({}, {"anthropic-beta": "beta-a, beta-b"}),
+        ],
+        ids=["default-header-with-middleware", "call-header-without-middleware"],
+    )
+    @pytest.mark.respx()
+    async def test_async_bedrock_sends_trimmed_betas_in_body(
+        self, respx_mock: MockRouter, client_args: dict[str, Any], extra_headers: dict[str, str]
+    ) -> None:
+        respx_mock.post(self.bedrock_url).mock(return_value=httpx2.Response(200, json=message_body()))
+
+        client = make_async_bedrock_client(**client_args)
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+            extra_headers=extra_headers,
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert request_body(calls[0])["anthropic_beta"] == ["beta-a", "beta-b"]
+
+    @pytest.mark.respx()
+    async def test_async_foundry_key_wins_over_default_header(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("https://resource.services.ai.azure.com/anthropic/v1/messages").mock(
+            return_value=httpx2.Response(200, json=message_body())
+        )
+
+        client = AsyncAnthropicFoundry(
+            api_key="foundry-key",
+            resource="resource",
+            default_headers={"x-api-key": "other-key"},
+            middleware=[AppendBeta()],
+        )
+
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Hello"}],
+            model="claude-opus-4-6",
+        )
+
+        calls = cast("list[MockRequestCall]", respx_mock.calls)
+        assert calls[0].request.headers["x-api-key"] == "foundry-key"
+
     @pytest.mark.respx()
     def test_vertex_middleware_sees_canonical_request(self, respx_mock: MockRouter) -> None:
         respx_mock.post(self.vertex_url).mock(return_value=httpx2.Response(200, json=message_body()))
@@ -1918,7 +2366,7 @@ class TestLibClientMiddleware:
         wire = cast("MockRequestCall", respx_mock.calls[0]).request
         wire_body = json.loads(wire.content)
         assert "model" not in wire_body
-        assert wire_body["anthropic_version"] == "vertex-2023-10-16"
+        assert wire_body["anthropic_version"] == ANTHROPIC_API_VERSION
 
     @pytest.mark.respx()
     async def test_async_vertex_middleware_sees_canonical_request(self, respx_mock: MockRouter) -> None:
@@ -1982,7 +2430,7 @@ class TestLibClientMiddleware:
         respx_mock.post(self.bedrock_url).mock(
             side_effect=[
                 httpx2.Response(529, json=error_body(type="overloaded_error", message="Overloaded")),
-                httpx2.Response(200, json=message_body(model="claude-sonnet-4-5")),
+                httpx2.Response(200, json=message_body(model="claude-sonnet-5-5")),
             ]
         )
 
@@ -1993,7 +2441,7 @@ class TestLibClientMiddleware:
                 if response.status_code != 529:
                     return response
                 fallback = request.copy(
-                    body={**middleware_request_body(request), "model": "claude-sonnet-4-5"},
+                    body={**middleware_request_body(request), "model": "claude-sonnet-5-5"},
                 )
                 return call_next(fallback)
 
@@ -2004,13 +2452,13 @@ class TestLibClientMiddleware:
             model="claude-opus-4-6",
         )
         assert isinstance(message, Message)
-        assert message.model == "claude-sonnet-4-5"
+        assert message.model == "claude-sonnet-5-5"
 
         # the fallback model is reflected in the rewritten URL of the second wire request
         first = cast("MockRequestCall", respx_mock.calls[0]).request
         second = cast("MockRequestCall", respx_mock.calls[1]).request
         assert first.url.path == "/model/claude-opus-4-6/invoke"
-        assert second.url.path == "/model/claude-sonnet-4-5/invoke"
+        assert second.url.path == "/model/claude-sonnet-5-5/invoke"
 
     def test_foundry_clients_accept_middleware(self) -> None:
         recorder = RecordingMiddleware()

@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union
@@ -13,3 +11,4 @@ __all__ = ["BetaManagedAgentsSkillParams"]
 BetaManagedAgentsSkillParams: TypeAlias = Union[
     BetaManagedAgentsAnthropicSkillParams, BetaManagedAgentsCustomSkillParams
 ]
+"""Skill to load in the session container."""

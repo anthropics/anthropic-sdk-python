@@ -1,11 +1,8 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Dict, List, Optional
-from typing_extensions import Annotated, TypedDict
+from typing_extensions import TypedDict
 
-from ....._utils import PropertyInfo
 from ....anthropic_beta_param import AnthropicBetaParam
 from .beta_federation_rule_match_param import BetaFederationRuleMatchParam
 from .beta_service_account_target_param import BetaServiceAccountTargetParam
@@ -37,12 +34,7 @@ class RuleUpdateParams(TypedDict, total=False):
     """
 
     match: Optional[BetaFederationRuleMatchParam]
-    """Does the incoming JWT qualify?
-
-    All populated fields must pass; omitted fields are skipped. At least one of
-    `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-    `condition` is required; `audience` alone is not sufficient.
-    """
+    """Replaces the entire match object. All populated matcher fields must pass."""
 
     name: Optional[str]
     """Replaces the slug identifier (lowercase, digits, hyphens).
@@ -58,7 +50,7 @@ class RuleUpdateParams(TypedDict, total=False):
     """
 
     target: Optional[BetaServiceAccountTargetParam]
-    """Bind to a fixed service account by ID."""
+    """Replaces the entire target object. Currently always a `service_account` target."""
 
     token_lifetime_seconds: Optional[int]
     """
@@ -74,5 +66,5 @@ class RuleUpdateParams(TypedDict, total=False):
     `/federation_rules/{federation_rule_id}/workspaces` sub-resource instead.
     """
 
-    betas: Annotated[List[AnthropicBetaParam], PropertyInfo(alias="anthropic-beta")]
+    betas: List[AnthropicBetaParam]
     """Optional header to specify the beta version(s) you want to use."""

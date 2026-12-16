@@ -1,11 +1,8 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import List, Union, Optional
-from typing_extensions import Annotated, TypeAlias, TypedDict
+from typing_extensions import TypeAlias, TypedDict
 
-from ....._utils import PropertyInfo
 from .beta_jwks_inline_param import BetaJWKSInlineParam
 from ....anthropic_beta_param import AnthropicBetaParam
 from .beta_jwks_discovery_param import BetaJWKSDiscoveryParam
@@ -54,8 +51,9 @@ class IssuerUpdateParams(TypedDict, total=False):
     Unique within the organization; a duplicate name returns 409.
     """
 
-    betas: Annotated[List[AnthropicBetaParam], PropertyInfo(alias="anthropic-beta")]
+    betas: List[AnthropicBetaParam]
     """Optional header to specify the beta version(s) you want to use."""
 
 
 JWKS: TypeAlias = Union[BetaJWKSDiscoveryParam, BetaJWKSExplicitURLParam, BetaJWKSInlineParam]
+"""Replaces the entire JWKS configuration."""

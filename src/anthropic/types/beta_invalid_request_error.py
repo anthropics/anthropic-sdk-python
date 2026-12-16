@@ -1,13 +1,8 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
-from typing_extensions import Literal
-
-from .._models import BaseModel
+from .beta_invalid_request_error_object import BetaInvalidRequestErrorObject
 
 __all__ = ["BetaInvalidRequestError"]
 
-
-class BetaInvalidRequestError(BaseModel):
-    message: str
-
-    type: Literal["invalid_request_error"]
+BetaInvalidRequestError = BetaInvalidRequestErrorObject
+"""
+Deprecated: BetaInvalidRequestError has been renamed to BetaInvalidRequestErrorObject
+"""

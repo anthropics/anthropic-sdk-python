@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from typing_extensions import Literal
 
 from ...._models import BaseModel
@@ -12,5 +10,5 @@ class BetaAPIKeyOrganizationScope(BaseModel):
     """Scope type.
 
     Always `"organization"`: the API key has no Workspace. Only a principal-bound
-    API key can have this scope.
+    API key or an Admin API key can have this scope.
     """

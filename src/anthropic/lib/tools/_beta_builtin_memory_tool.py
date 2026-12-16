@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import uuid
 import shutil
 from abc import abstractmethod
@@ -20,8 +21,8 @@ from anthropic.types.beta import (
     BetaMemoryTool20250818StrReplaceCommand,
 )
 
-from ._files import read_text_exact
 from ..._models import construct_type_unchecked
+from ._file_store import FileStoreError, open_regular_file
 from ...types.beta import (
     BetaMemoryTool20250818Param,
     BetaMemoryTool20250818Command,
@@ -77,8 +78,9 @@ class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
 
     client = Anthropic()
     memory_tool = MyMemoryTool()
-    message = client.beta.messages.run_tools(
-        model="claude-sonnet-4-5",
+    message = client.beta.messages.tool_runner(
+        model="claude-sonnet-5-5",
+        max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],
     ).until_done()
@@ -167,7 +169,7 @@ class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
 
 
 class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
-    """Abstract base class for memory tool implementations.
+    """Abstract base class for async memory tool implementations.
 
     This class provides the interface for implementing a custom memory backend for Claude.
 
@@ -176,22 +178,23 @@ class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
     Example usage:
 
     ```py
-    class MyMemoryTool(BetaAbstractMemoryTool):
-        def view(self, command: BetaMemoryTool20250818ViewCommand) -> BetaFunctionToolResultType:
+    class MyMemoryTool(BetaAsyncAbstractMemoryTool):
+        async def view(self, command: BetaMemoryTool20250818ViewCommand) -> BetaFunctionToolResultType:
             ...
             return "view result"
 
-        def create(self, command: BetaMemoryTool20250818CreateCommand) -> BetaFunctionToolResultType:
+        async def create(self, command: BetaMemoryTool20250818CreateCommand) -> BetaFunctionToolResultType:
             ...
             return "created successfully"
 
         # ... implement other abstract methods
 
 
-    client = Anthropic()
+    client = AsyncAnthropic()
     memory_tool = MyMemoryTool()
-    message = client.beta.messages.run_tools(
-        model="claude-sonnet-4-5",
+    message = await client.beta.messages.tool_runner(
+        model="claude-sonnet-5-5",
+        max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],
     ).until_done()
@@ -305,9 +308,9 @@ def _atomic_write_file(target_path: Path, content: str) -> None:
 
 
 def _secure_mkdir(path: Path, mode: int = _DIR_CREATE_MODE) -> None:
-    """Create ``path`` and any missing parents with ``mode``, regardless of umask.
+    """Create `path` and any missing parents with `mode`, regardless of umask.
 
-    ``Path.mkdir(parents=True, mode=...)`` and ``os.makedirs(mode=...)`` apply the
+    `Path.mkdir(parents=True, mode=...)` and `os.makedirs(mode=...)` apply the
     requested mode only to the final (leaf) directory; intermediate parents are
     created with the process umask default, which can be world-writable under a
     permissive umask. We create each missing component explicitly so the entire
@@ -354,7 +357,10 @@ def _validate_no_symlink_escape(target_path: Path, memory_root: Path) -> None:
 
 def _read_file_content(full_path: Path, memory_path: str) -> str:
     try:
-        return read_text_exact(full_path)
+        with open_regular_file(memory_path, full_path) as file:
+            return file.read().decode("utf-8")
+    except FileStoreError as err:
+        raise ToolError(str(err)) from err
     except FileNotFoundError as err:
         raise ToolError(
             f"The file {memory_path} no longer exists (may have been deleted or renamed concurrently)."
@@ -414,10 +420,12 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
     def view(self, command: BetaMemoryTool20250818ViewCommand) -> str:
         full_path = self._validate_path(command.path)
 
-        if not full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
+        try:
+            leaf = os.lstat(full_path)
+        except (FileNotFoundError, NotADirectoryError) as err:
+            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.") from err
 
-        if full_path.is_dir():
+        if stat.S_ISDIR(leaf.st_mode):
             items: List[tuple[str, str]] = []
 
             def collect_items(dir_path: Path, relative_path: str, depth: int) -> None:
@@ -434,6 +442,7 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
                         continue
                     item_relative_path = f"{relative_path}/{item.name}" if relative_path else item.name
                     try:
+                        _validate_no_symlink_escape(item, self.memory_root)
                         stat = item.stat()
                     except Exception:
                         continue
@@ -448,14 +457,13 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
             collect_items(full_path, "", 1)
 
             header = f"Here're the files and directories up to 2 levels deep in {command.path}, excluding hidden items:"
-            dir_stat = full_path.stat()
-            dir_size = _format_file_size(dir_stat.st_size)
+            dir_size = _format_file_size(leaf.st_size)
             lines = [f"{dir_size}\t{command.path}"]
             lines.extend([f"{size}\t{command.path}/{path}" for size, path in items])
 
             return f"{header}\n" + "\n".join(lines)
 
-        elif full_path.is_file():
+        elif stat.S_ISREG(leaf.st_mode):
             content = _read_file_content(full_path, command.path)
             lines = content.split("\n")
 
@@ -575,7 +583,7 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
     def delete(self, command: BetaMemoryTool20250818DeleteCommand) -> str:
         full_path = self._validate_path(command.path)
 
-        if command.path == "/memories":
+        if full_path == self.memory_root.resolve():
             raise ToolError("Cannot delete the /memories directory itself")
 
         try:
@@ -594,6 +602,9 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
     def rename(self, command: BetaMemoryTool20250818RenameCommand) -> str:
         old_full_path = self._validate_path(command.old_path)
         new_full_path = self._validate_path(command.new_path)
+
+        if old_full_path == self.memory_root.resolve():
+            raise ToolError("Cannot rename the /memories directory itself")
 
         if new_full_path.exists():
             raise ToolError(f"The destination {command.new_path} already exists")
@@ -658,12 +669,7 @@ async def _async_secure_mkdir(path: AsyncPath, mode: int = _DIR_CREATE_MODE) -> 
 
 
 async def _async_read_file_content(full_path: AsyncPath, memory_path: str) -> str:
-    try:
-        return await run_sync(read_text_exact, Path(str(full_path)))
-    except FileNotFoundError as err:
-        raise ToolError(
-            f"The file {memory_path} no longer exists (may have been deleted or renamed concurrently)."
-        ) from err
+    return await run_sync(_read_file_content, Path(str(full_path)), memory_path)
 
 
 class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
@@ -704,10 +710,12 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
         await self._ensure_memory_root()
         full_path = await self._validate_path(command.path)
 
-        if not await full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
+        try:
+            leaf = await run_sync(os.lstat, full_path)
+        except (FileNotFoundError, NotADirectoryError) as err:
+            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.") from err
 
-        if await full_path.is_dir():
+        if stat.S_ISDIR(leaf.st_mode):
             items: List[tuple[str, str]] = []
 
             async def collect_items(dir_path: AsyncPath, relative_path: str, depth: int) -> None:
@@ -725,6 +733,7 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
                         continue
                     item_relative_path = f"{relative_path}/{item.name}" if relative_path else item.name
                     try:
+                        await _async_validate_no_symlink_escape(item, self.memory_root)
                         sync_item = Path(str(item))
                         stat = await run_sync(sync_item.stat)
                     except Exception:
@@ -740,15 +749,13 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
             await collect_items(full_path, "", 1)
 
             header = f"Here're the files and directories up to 2 levels deep in {command.path}, excluding hidden items:"
-            sync_full_path = Path(str(full_path))
-            dir_stat = await run_sync(sync_full_path.stat)
-            dir_size = _format_file_size(dir_stat.st_size)
+            dir_size = _format_file_size(leaf.st_size)
             lines = [f"{dir_size}\t{command.path}"]
             lines.extend([f"{size}\t{command.path}/{path}" for size, path in items])
 
             return f"{header}\n" + "\n".join(lines)
 
-        elif await full_path.is_file():
+        elif stat.S_ISREG(leaf.st_mode):
             content = await _async_read_file_content(full_path, command.path)
             lines = content.split("\n")
 
@@ -877,7 +884,7 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
         await self._ensure_memory_root()
         full_path = await self._validate_path(command.path)
 
-        if command.path == "/memories":
+        if full_path == await self.memory_root.resolve():
             raise ToolError("Cannot delete the /memories directory itself")
 
         try:
@@ -897,6 +904,9 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
         await self._ensure_memory_root()
         old_full_path = await self._validate_path(command.old_path)
         new_full_path = await self._validate_path(command.new_path)
+
+        if old_full_path == await self.memory_root.resolve():
+            raise ToolError("Cannot rename the /memories directory itself")
 
         if await new_full_path.exists():
             raise ToolError(f"The destination {command.new_path} already exists")

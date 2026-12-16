@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union, Optional
@@ -14,6 +12,7 @@ from .beta_input_tokens_clear_at_least_param import BetaInputTokensClearAtLeastP
 __all__ = ["BetaClearToolUses20250919EditParam", "Trigger"]
 
 Trigger: TypeAlias = Union[BetaInputTokensTriggerParam, BetaToolUsesTriggerParam]
+"""Condition that triggers the context management strategy"""
 
 
 class BetaClearToolUses20250919EditParam(TypedDict, total=False):

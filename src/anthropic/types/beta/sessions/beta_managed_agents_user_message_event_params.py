@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union, Iterable
@@ -18,6 +16,7 @@ Content: TypeAlias = Union[
     BetaManagedAgentsDocumentBlockParam,
     BetaManagedAgentsRedactedBlockParam,
 ]
+"""Content block in a user message. Can be `text`, `image`, or `document`."""
 
 
 class BetaManagedAgentsUserMessageEventParams(TypedDict, total=False):

@@ -1,12 +1,13 @@
 import json
 from typing import Any, List, Union, cast
-from typing_extensions import Annotated
+from typing_extensions import Literal, Annotated
 
 import httpx2
 import pytest
 import pydantic
 
 from anthropic import Anthropic, BaseModel, AsyncAnthropic
+from anthropic._models import UnionDiscriminator
 from anthropic._response import (
     APIResponse,
     BaseAPIResponse,
@@ -318,6 +319,80 @@ async def test_async_response_parse_expect_model_union_non_json_content(async_cl
     obj = await response.parse(to=cast(Any, Union[CustomModel, OtherModel]))
     assert isinstance(obj, str)
     assert obj == "foo"
+
+
+def test_response_parse_pep604_union(client: Anthropic) -> None:
+    response = APIResponse(
+        raw=httpx2.Response(200, content=json.dumps({"a": "hello!"}), headers={"Content-Type": "application/json"}),
+        client=client,
+        stream=False,
+        stream_cls=None,
+        cast_to=str,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = response.parse(to=cast(Any, CustomModel | OtherModel))
+    assert isinstance(obj, OtherModel)
+    assert obj.a == "hello!"
+
+
+@pytest.mark.asyncio
+async def test_async_response_parse_pep604_union(async_client: AsyncAnthropic) -> None:
+    response = AsyncAPIResponse(
+        raw=httpx2.Response(200, content=json.dumps({"a": "hello!"}), headers={"Content-Type": "application/json"}),
+        client=async_client,
+        stream=False,
+        stream_cls=None,
+        cast_to=str,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = await response.parse(to=cast(Any, CustomModel | OtherModel))
+    assert isinstance(obj, OtherModel)
+    assert obj.a == "hello!"
+
+
+class Cat(BaseModel):
+    type: Literal["cat"]
+
+
+class Dog(BaseModel):
+    type: Literal["dog"]
+    age: int
+
+
+Pet = cast(Any, Annotated[Union[Cat, Dog], UnionDiscriminator("type")])
+
+
+@pytest.mark.parametrize("client", [False], indirect=True)
+def test_response_parse_discriminated_union_invalid_data(client: Anthropic) -> None:
+    response = APIResponse(
+        raw=httpx2.Response(200, json={"type": "dog", "age": "unknown"}),
+        client=client,
+        stream=False,
+        stream_cls=None,
+        cast_to=Pet,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = response.parse()
+    assert isinstance(obj, Dog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_client", [False], indirect=True)
+async def test_async_response_parse_discriminated_union_invalid_data(async_client: AsyncAnthropic) -> None:
+    response = AsyncAPIResponse(
+        raw=httpx2.Response(200, json={"type": "dog", "age": "unknown"}),
+        client=async_client,
+        stream=False,
+        stream_cls=None,
+        cast_to=Pet,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = await response.parse()
+    assert isinstance(obj, Dog)
 
 
 def test_response_parse_json_content_type_case_insensitive(client: Anthropic) -> None:

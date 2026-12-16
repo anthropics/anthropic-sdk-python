@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from typing_extensions import Literal
 
 from ..._models import BaseModel
@@ -9,6 +7,13 @@ __all__ = ["BetaWebhookAgentDeletedEventData"]
 
 class BetaWebhookAgentDeletedEventData(BaseModel):
     id: str
+    """
+    Deprecated: Use the field named for the event's resource instead, such as
+    `session_id` on a session event. ID of the resource named by the prefix of
+    `type`.
+    """
+
+    agent_id: str
     """ID of the agent that triggered the event."""
 
     organization_id: str
