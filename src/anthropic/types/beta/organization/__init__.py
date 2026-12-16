@@ -5,7 +5,6 @@ from .beta_api_key import BetaAPIKey as BetaAPIKey
 from .beta_connector import BetaConnector as BetaConnector
 from .beta_rbac_role import BetaRBACRole as BetaRBACRole
 from .beta_workspace import BetaWorkspace as BetaWorkspace
-from .beta_no_storage import BetaNoStorage as BetaNoStorage
 from .beta_rbac_group import BetaRBACGroup as BetaRBACGroup
 from .beta_spend_limit import BetaSpendLimit as BetaSpendLimit
 from .user_list_params import UserListParams as UserListParams
@@ -38,7 +37,6 @@ from .user_remove_response import UserRemoveResponse as UserRemoveResponse
 from .api_key_update_params import APIKeyUpdateParams as APIKeyUpdateParams
 from .beta_external_storage import BetaExternalStorage as BetaExternalStorage
 from .beta_internal_storage import BetaInternalStorage as BetaInternalStorage
-from .beta_no_storage_param import BetaNoStorageParam as BetaNoStorageParam
 from .beta_plugin_api_actor import BetaPluginAPIActor as BetaPluginAPIActor
 from .beta_plugin_component import BetaPluginComponent as BetaPluginComponent
 from .beta_rbac_role_source import BetaRBACRoleSource as BetaRBACRoleSource
