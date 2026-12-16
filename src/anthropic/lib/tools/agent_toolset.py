@@ -45,7 +45,6 @@ import tempfile
 import selectors
 import threading
 import subprocess
-import unicodedata
 from stat import S_ISLNK, S_ISREG
 from types import FrameType
 from typing import IO, TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
@@ -66,6 +65,7 @@ from ._skills import _within, download_session_skills
 from ..._types import NotGiven, not_given
 from ..._utils import is_given
 from ._memories import MemoryWriteError
+from ._file_store import fold, is_inside
 from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401BashInput,
     BetaManagedAgentsAgentToolset20260401EditInput,
@@ -122,18 +122,15 @@ DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_PDF_BYTES = 20 * 1024 * 1024
 READ_IMAGE_MAX_BASE64_BYTES = DEFAULT_MAX_IMAGE_BASE64_BYTES  # For backwards compat only.
 READ_PDF_MAX_BYTES = DEFAULT_MAX_PDF_BYTES  # For backwards compat only.
-# Extension → media type for files `read` returns as base64 content blocks
-# rather than text. The supported media types ARE codegen'd
-# (`BetaBase64ImageSourceParam` / `BetaBase64PDFSourceParam`); a test pins
-# this map's values to those literals, so a spec change that adds or removes a
-# media type fails CI until the map is updated. Not user-configurable (yet).
-_BINARY_MEDIA_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".pdf": "application/pdf",
+_MEDIA_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf")
+# The first bytes of each media type that `read` returns as a base64 content
+# block. A test pins the keys to the media types of the generated API types.
+_MEDIA_SIGNATURES = {
+    "image/png": rb"\x89PNG\r\n\x1a\n",
+    "image/jpeg": rb"\xff\xd8\xff",
+    "image/gif": rb"GIF8[79]a",
+    "image/webp": rb"(?s)RIFF.{4}WEBP",
+    "application/pdf": rb"%PDF-",
 }
 GREP_OUTPUT_LIMIT = 100 * 1024
 GREP_MAX_LINE_LENGTH = 2000
@@ -305,6 +302,10 @@ class AgentToolContext:
     _write_memory_file: Callable[[Path, str, str | None], Awaitable[bool]] | None = field(
         default=None, init=False, repr=False, compare=False
     )
+    # Set by the environment worker. It returns a note that lists the memory files that are still not saved.
+    _save_memory_files: Callable[[], Awaitable[str | None]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     # Whoever started a shell keeps it alive and closes it.
     _shells: WeakSet[BashSession] = field(default_factory=lambda: WeakSet(), init=False, repr=False, compare=False)
     # Skill directories downloaded by `setup_skills`; removed again on
@@ -465,8 +466,12 @@ def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path
     """
     resolved = ((root, Path(root).resolve()) for root in ctx.read_only_roots)
     for root, real in (*resolved, *((root, root) for root in ctx._saved_output_dirs())):
-        # Not `_within`: a refusal must not depend on letter case on Windows, and `is_relative_to` ignores it there.
-        if target.is_relative_to(real):
+        try:
+            # Not `_within`: a refusal must not depend on how the path is spelled.
+            inside = is_inside(target, real)
+        except OSError as e:
+            raise ToolError(f"{op}: {file_path}: cannot check read-only directory {root}: {_fs_reason(e)}") from e
+        if inside:
             raise ToolError(f"{op}: {file_path} is inside read-only directory {root}")
 
 
@@ -492,9 +497,8 @@ def _file_tools_may_reach(ctx: AgentToolContext, path: str) -> bool:
         roots = [_canonicalize(Path(os.path.realpath(root))) for root in (ctx.workdir, *ctx.allowed_roots)]
     except OSError:
         return True
-    # A macOS disk usually ignores letter case and the Unicode form of a name, so this refusal ignores them everywhere.
-    real, *roots = (PurePath(unicodedata.normalize("NFC", str(p).casefold())) for p in (real, *roots))
-    return any(real.is_relative_to(root) for root in roots)
+    folded = PurePath(fold(str(real)))
+    return any(real.is_relative_to(root) or folded.is_relative_to(fold(str(root))) for root in roots)
 
 
 class BashResult(NamedTuple):
@@ -922,6 +926,8 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
                 if shell.session.closed:
                     out = f"{out or '(no output)'}\n{_BASH_SHELL_GONE}"
 
+            if ctx._save_memory_files is not None and (note := await ctx._save_memory_files()):
+                out = f"{out or '(no output)'}\n{note}"
             if code != 0:
                 # The API refuses an error result with no content.
                 raise ToolError(out or "(no output)")
@@ -987,7 +993,12 @@ def beta_read_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
             st = target.stat()
             if not S_ISREG(st.st_mode):
                 raise ToolError(f"read: {file_path}: not a regular file")
-            media_type = _BINARY_MEDIA_TYPES.get(target.suffix.lower())
+            media_type = None
+            if target.suffix.lower() in _MEDIA_EXTENSIONS:
+                # A block whose bytes are not of its media type fails every request that carries it.
+                with target.open("rb") as f:
+                    head = f.read(12)
+                media_type = next((media for media, sig in _MEDIA_SIGNATURES.items() if re.match(sig, head)), None)
             if media_type is not None:
                 # Images/PDFs come back as content blocks (hosted-toolset
                 # parity) — read_text() on them raises UnicodeDecodeError.

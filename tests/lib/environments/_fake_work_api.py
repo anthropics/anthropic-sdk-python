@@ -45,8 +45,8 @@ EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 Fault = int | str | None
 """A status, `reset` (a connection error), `hang` (no response until the request times out), `endless` (a response that
-never completes or times out), `html` or `half_json` (a 200 that is not from the API), `bug` (an exception that no API
-failure raises), or `None` to let the request through."""
+never completes or times out), `html` or `half_json` (a 200 that is not from the API), `html_413` (a 413 that is not
+from the API), `bug` (an exception that no API failure raises), or `None` to let the request through."""
 
 
 @dataclass(frozen=True)
@@ -214,7 +214,7 @@ class FakeApi:
     def __init__(self, *, variant: Variant, latency: float, items: Sequence[str]) -> None:
         self.variant, self.latency = variant, latency
         self.session = SharedSession(
-            latency=latency, page_size=1000, custom_permissions=False, lists_pending=True, self_hosted=False
+            latency=latency, page_size=1000, custom_permissions=True, lists_pending=True, self_hosted=False
         )
         self.now = self.session.now
         self.trace = Trace(self)
@@ -354,6 +354,8 @@ class FakeApi:
             return httpx2.Response(200, stream=BrokenBody(), headers=JSON)
         if fault == "html":
             return httpx2.Response(200, html="<html>")
+        if fault == "html_413":
+            return httpx2.Response(413, html="<html>")
         if fault == "half_json":
             return httpx2.Response(200, content=b'{"id": ', headers=JSON)
         if fault == "bug":

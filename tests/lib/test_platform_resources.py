@@ -18,7 +18,7 @@ from anthropic import (
     AsyncAnthropicVertex,
     AsyncAnthropicBedrock,
 )
-from anthropic.lib.bedrock._mantle import USER_PROFILE_ID_BODY_PATHS
+from anthropic._cloud_clients.bedrock._mantle import USER_PROFILE_ID_BODY_PATHS
 
 MESSAGE_PARAMS: dict[str, Any] = {
     "max_tokens": 16,
@@ -44,7 +44,7 @@ MESSAGES_ROUTES: list[tuple[str, str]] = sorted(
 
 # What `client.beta.messages` has and the platform does not serve.
 NOT_SERVED = {
-    "bedrock": {"batches", "count_tokens"},
+    "bedrock": {"batches"},
     "vertex": {"batches"},
 }
 
@@ -115,7 +115,8 @@ def test_beta_messages_methods_are_up_to_date(
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize(
-    ("platform", "method"), [("bedrock", "parse"), ("vertex", "parse"), ("vertex", "count_tokens")]
+    ("platform", "method"),
+    [("bedrock", "parse"), ("bedrock", "count_tokens"), ("vertex", "parse"), ("vertex", "count_tokens")],
 )
 async def test_beta_messages_raw_response(platform: str, method: str, sync: bool) -> None:
     requests: list[httpx2.Request] = []
@@ -156,6 +157,6 @@ def test_mantle_user_profile_id_paths_are_up_to_date() -> None:
     post_paths = {path for http_method, path in MESSAGES_ROUTES if http_method == "post"}
 
     assert post_paths == {path for path in USER_PROFILE_ID_BODY_PATHS if "?" not in path} | MANTLE_HEADER_PATHS, (
-        "Add the path to `USER_PROFILE_ID_BODY_PATHS` in `src/anthropic/lib/bedrock/_mantle.py` if Mantle reads the "
+        "Add the path to `USER_PROFILE_ID_BODY_PATHS` in `src/anthropic/_cloud_clients/bedrock/_mantle.py` if Mantle reads the "
         "user profile ID from the body of its requests, and to `MANTLE_HEADER_PATHS` if it reads the header."
     )

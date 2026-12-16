@@ -51,8 +51,12 @@ class Schedule:
                 self._apply(*step)
 
     async def apply_later_steps(self) -> None:
-        for step in sorted(self.steps, key=lambda step: step[0]):
-            if step[0] > 0:
+        steps = sorted(self.steps, key=lambda step: step[0])
+        for step in steps:
+            if step[1] == "wait_until":
+                while not step[2](self.api.session.trace) and self.api.now() < steps[-1][0]:
+                    await anyio.sleep(0.01)
+            elif step[0] > 0:
                 blocked_for = sum(end - start for start, end in self.api.trace.blocked)
                 await anyio.sleep(max(0, step[0] + blocked_for - self.api.now()))
                 self._apply(*step)

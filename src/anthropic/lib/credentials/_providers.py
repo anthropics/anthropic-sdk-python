@@ -525,7 +525,12 @@ class CredentialsFile:
         we run the refresh_token grant on expiry; without one, we treat the
         credentials file as externally rotated and just read it fresh.
         """
-        from ._workload import WorkloadIdentityError, _request_id, _raise_token_endpoint_error
+        from ._workload import (
+            TokenConnectionError,
+            WorkloadIdentityError,
+            _request_id,
+            _raise_token_endpoint_error,
+        )
 
         creds = self._read_credentials()
         access_token = creds.get("access_token")
@@ -579,8 +584,8 @@ class CredentialsFile:
                 },
             )
         except httpx2.HTTPError as err:
-            raise WorkloadIdentityError(
-                f"user_oauth refresh failed to reach token endpoint: {err}"
+            raise TokenConnectionError(
+                f"user_oauth refresh failed to reach token endpoint: {err}", url=f"{self._base_url}{TOKEN_ENDPOINT}"
             ) from _strip_traceback(err)
 
         if resp.status_code != 200:

@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import os
 import re
-import unicodedata
 from pathlib import Path, PurePath
 from collections.abc import Iterable, Sequence
 
 from ._hooks import BetaURLContext
 from ._errors import ToolsetConfigError, UploadNoRootsError, UploadRefusedError, UploadOutsideRootsError
 from .._skills import _within
+from .._file_store import fold
 from .._beta_functions import ToolError
 
 __all__ = ["beta_check_upload_path", "BetaLocalFilePolicy"]
@@ -154,9 +154,7 @@ def download_dir_conflicts(download_dir: str, upload_roots: Sequence[str]) -> bo
     for root in upload_roots:
         resolved_root = realpath_lenient(root)
         pairs = ((literal, PurePath(os.path.normcase(root))), (folded, PurePath(os.path.normcase(str(resolved_root)))))
-        for d, r in pairs:
-            # a macOS disk usually ignores letter case and the Unicode form of a name
-            d, r = (PurePath(unicodedata.normalize("NFC", str(p).casefold())) for p in (d, r))
+        for d, r in (*pairs, *((PurePath(fold(str(d))), PurePath(fold(str(r)))) for d, r in pairs)):
             if d == r or r in d.parents or d in r.parents:
                 return True
     return False

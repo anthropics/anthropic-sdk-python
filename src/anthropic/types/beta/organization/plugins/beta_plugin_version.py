@@ -1,17 +1,14 @@
-from typing import List, Union, Optional
+from typing import List, Optional
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ....._models import BaseModel, UnionDiscriminator
-from ..beta_plugin_api_actor import BetaPluginAPIActor
+from ....._models import BaseModel
+from ..beta_plugin_actor import BetaPluginActor
+from ..beta_plugin_reach import BetaPluginReach
 from ..beta_plugin_component import BetaPluginComponent
-from ..beta_plugin_user_actor import BetaPluginUserActor
 from ..beta_plugin_content_scan import BetaPluginContentScan
 
-__all__ = ["BetaPluginVersion", "CreatedBy"]
-
-CreatedBy: TypeAlias = Annotated[Union[BetaPluginUserActor, BetaPluginAPIActor, None], UnionDiscriminator("type")]
-"""Who uploaded this version; null when not recorded."""
+__all__ = ["BetaPluginVersion"]
 
 
 class BetaPluginVersion(BaseModel):
@@ -27,7 +24,7 @@ class BetaPluginVersion(BaseModel):
     created_at: datetime
     """RFC 3339."""
 
-    created_by: Optional[CreatedBy] = None
+    created_by: Optional[BetaPluginActor] = None
     """Who uploaded this version; null when not recorded."""
 
     description: Optional[str] = None
@@ -57,7 +54,7 @@ class BetaPluginVersion(BaseModel):
     plugin_id: str
     """The Plugin's ID."""
 
-    reach: Optional[Literal["contained", "privileged", "remote"]] = None
+    reach: Optional[BetaPluginReach] = None
     """
     How far the version reaches: `remote`, `privileged`, `contained`, or `null`, as
     defined on the Plugin's `reach`.

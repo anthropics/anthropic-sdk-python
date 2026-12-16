@@ -523,6 +523,14 @@ class Messages(SyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -530,6 +538,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -548,6 +558,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -974,6 +986,14 @@ class Messages(SyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -981,6 +1001,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -999,6 +1021,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -1425,6 +1449,14 @@ class Messages(SyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1432,6 +1464,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -1450,6 +1484,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -2409,6 +2445,12 @@ class Messages(SyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          DocumentTextLimitExceededError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2416,6 +2458,8 @@ class Messages(SyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ToolNameConflictError:
 
@@ -2896,6 +2940,14 @@ class AsyncMessages(AsyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2903,6 +2955,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -2921,6 +2975,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -3347,6 +3403,14 @@ class AsyncMessages(AsyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3354,6 +3418,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -3372,6 +3438,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -3798,6 +3866,14 @@ class AsyncMessages(AsyncAPIResource):
 
           ImageDimensionsTooLargeError:
 
+          InferenceGeoRequiredError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaDownloadFailedError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3805,6 +3881,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ThreadAlreadyContinuedError:
 
@@ -3823,6 +3901,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationBillingUnavailableError:
 
           LinkedOrganizationSpendLimitReachedError:
+
+          LinkedBillingRequiredError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -4782,6 +4862,12 @@ class AsyncMessages(AsyncAPIResource):
 
           CompactionToolChangesMismatchError:
 
+          DocumentTextLimitExceededError:
+
+          BetaMCPServerNameInvalidError:
+
+          MediaProcessingFailedError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -4789,6 +4875,8 @@ class AsyncMessages(AsyncAPIResource):
           RequestBodyEncodingInvalidError:
 
           RequestBodyEncodingUnsupportedError:
+
+          RequestJSONValuesLimitExceededError:
 
           ToolNameConflictError:
 

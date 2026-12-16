@@ -7,6 +7,7 @@ BetaAnalyticsUsageGroupBy: TypeAlias = Literal[
     "actor_type",
     "agent_id",
     "api_key_id",
+    "claude_project_id",
     "claude_tag_category",
     "claude_tag_user_id",
     "context_window",

@@ -1,18 +1,9 @@
-from typing import Union
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ....._models import BaseModel, UnionDiscriminator
-from ..beta_plugin_target_rbac_group import BetaPluginTargetRBACGroup
-from ..beta_plugin_target_organization import BetaPluginTargetOrganization
-from ..beta_plugin_target_organization_member import BetaPluginTargetOrganizationMember
+from ....._models import BaseModel
+from ..beta_plugin_installation_target import BetaPluginInstallationTarget
 
-__all__ = ["BetaDeletedPluginInstallationSetting", "Target"]
-
-Target: TypeAlias = Annotated[
-    Union[BetaPluginTargetOrganization, BetaPluginTargetRBACGroup, BetaPluginTargetOrganizationMember],
-    UnionDiscriminator("type"),
-]
-"""Whose setting was removed."""
+__all__ = ["BetaDeletedPluginInstallationSetting"]
 
 
 class BetaDeletedPluginInstallationSetting(BaseModel):
@@ -24,7 +15,7 @@ class BetaDeletedPluginInstallationSetting(BaseModel):
     plugin_id: str
     """The Plugin's ID."""
 
-    target: Target
+    target: BetaPluginInstallationTarget
     """Whose setting was removed."""
 
     type: Literal["plugin_installation_setting_deleted"]
