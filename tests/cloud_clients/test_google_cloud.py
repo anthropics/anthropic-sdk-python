@@ -1503,9 +1503,9 @@ class TestOrganizationRouting:
         client = AnthropicGoogleCloud(
             project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
         )
-        client.get(f"/v1/{family}/x", cast_to=httpx2.Response)
+        client.get(f"/v1/{family}/x/y/z", cast_to=httpx2.Response)
 
-        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x"], ROUTE_FAMILY_FIX
+        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x/y/z"], ROUTE_FAMILY_FIX
 
     def test_workspace_route_without_workspace_raises(self) -> None:
         client = AnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")
@@ -1736,9 +1736,9 @@ class TestAsyncOrganizationRouting:
         client = AsyncAnthropicGoogleCloud(
             project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"
         )
-        await client.get(f"/v1/{family}/x", cast_to=httpx2.Response)
+        await client.get(f"/v1/{family}/x/y/z", cast_to=httpx2.Response)
 
-        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x"], ROUTE_FAMILY_FIX
+        assert _requested_urls(respx_mock) == [f"{base_url}v1/{family}/x/y/z"], ROUTE_FAMILY_FIX
 
     async def test_workspace_route_without_workspace_raises(self) -> None:
         client = AsyncAnthropicGoogleCloud(project="my-project", location="us-central1", token_provider=lambda: "tok")
