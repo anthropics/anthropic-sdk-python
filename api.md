@@ -3672,6 +3672,8 @@ from anthropic.types.beta.organization import (
     BetaInternalStorage,
     BetaInternalStorageParam,
     BetaNoBillingWorkspaceRole,
+    BetaNoStorage,
+    BetaNoStorageParam,
     BetaStorageMember,
     BetaStorageMemberParam,
     BetaTranscriptsStorageRequiredErrorDetails,

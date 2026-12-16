@@ -27,7 +27,10 @@ class BetaInferenceDataPrivacyCreateParam(TypedDict, total=False):
     `external` sends it, once the attach takes effect, to the External Storage that
     `external_storage_id` names. `internal` means no External Storage: it goes to
     Anthropic's storage or, on a cloud provider's platform, to that provider's
-    storage. When omitted, `internal`. Cannot be null.
+    storage. In an organization with zero data retention, `none` keeps the Workspace
+    on it, a change to `external` turns retention on, and a change to `internal` is
+    made in the Console. When omitted, `internal`, or `none` with zero data
+    retention. Cannot be null.
     """
 
     transcripts_storage: BetaStorageMemberParam
