@@ -198,6 +198,17 @@ __all__ = [
 if not _t.TYPE_CHECKING:
     from ._utils._resources_proxy import resources as resources
 
+# Loads these, so that `anthropic.lib.bedrock` works after `import anthropic`.
+from .lib import (
+    aws as _aws,
+    vertex as _vertex,
+    bedrock as _bedrock,
+    foundry as _foundry,
+    google_cloud as _google_cloud,
+)
+
+del _aws, _vertex, _bedrock, _foundry, _google_cloud
+
 from .lib.tools import beta_tool, beta_async_tool
 from .lib.streaming import *
 from .lib.credentials import *

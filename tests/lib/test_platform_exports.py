@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import sys
 import importlib
+import subprocess
 
 import pytest
 
@@ -33,3 +35,19 @@ def test_lib_has_the_beta_messages_that_tracing_packages_patch() -> None:
     vertex = importlib.import_module("anthropic.lib.vertex._beta_messages")
     assert type(anthropic.AnthropicVertex(region="us-east5").beta.messages) is vertex.Messages
     assert type(anthropic.AsyncAnthropicVertex(region="us-east5").beta.messages) is vertex.AsyncMessages
+
+
+def test_platform_modules_load_with_the_package() -> None:
+    modules = [
+        "aws._client",
+        "bedrock._beta_messages",
+        "bedrock._mantle",
+        "foundry",
+        "google_cloud",
+        "vertex._beta",
+        "vertex._beta_messages",
+        "vertex._client",
+    ]
+    # In a process of its own, because the other tests import these modules.
+    code = "import anthropic; " + "; ".join(f"anthropic.lib.{module}" for module in modules)
+    subprocess.run([sys.executable, "-c", code], check=True)
