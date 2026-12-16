@@ -420,8 +420,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -451,6 +449,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -807,8 +807,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -838,6 +836,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -1194,8 +1194,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1225,6 +1223,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -1600,8 +1600,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1615,6 +1613,8 @@ class Messages(SyncAPIResource):
           ToolNameConflictError:
 
           ToolReferenceUnresolvedError:
+
+          OrganizationMediaURLsDisabledError:
 
           RequestBodyTooLargeAfterDecodingError:
 
@@ -2005,8 +2005,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2036,6 +2034,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -2483,8 +2483,6 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2514,6 +2512,8 @@ class Messages(SyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -2991,8 +2991,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3022,6 +3020,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -3378,8 +3378,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3409,6 +3407,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -3765,8 +3765,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3796,6 +3794,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -4171,8 +4171,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -4186,6 +4184,8 @@ class AsyncMessages(AsyncAPIResource):
           ToolNameConflictError:
 
           ToolReferenceUnresolvedError:
+
+          OrganizationMediaURLsDisabledError:
 
           RequestBodyTooLargeAfterDecodingError:
 
@@ -4576,8 +4576,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -4607,6 +4605,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
@@ -5054,8 +5054,6 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
-          OrganizationMediaURLsDisabledError:
-
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -5085,6 +5083,8 @@ class AsyncMessages(AsyncAPIResource):
           LinkedOrganizationSpendLimitReachedError:
 
           LinkedBillingRequiredError:
+
+          OrganizationMediaURLsDisabledError:
 
           UserProfileBillingNotAuthorizedError:
 
