@@ -77,7 +77,7 @@ class BedrockAgentUpdateParams(TypedDict, total=False):
     """Tool configurations available to the agent.
 
     Full replacement. Omit to preserve; send empty array or null to clear.
-    Maximum 128. `web_fetch` and `web_search` are not supported on Amazon Bedrock: a
+    Maximum 256. `web_fetch` and `web_search` are not supported on Amazon Bedrock: a
     `configs` entry that names either fails with a 400 error.
     """
 

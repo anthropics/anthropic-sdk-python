@@ -34,13 +34,15 @@ from anthropic import (
     beta_tool,
     beta_async_tool,
 )
-from anthropic.types import ToolNameConflictError
+from anthropic.types import MessageTokensCount, ToolNameConflictError
 from anthropic._compat import PYDANTIC_V1
 from anthropic._models import FinalRequestOptions
 from anthropic._constants import ANTHROPIC_API_VERSION
-from anthropic.types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
-from anthropic.lib.bedrock._client import _prepare_options
-from anthropic.lib.bedrock._stream_decoder import _chunk_bytes_to_sse
+from anthropic.types.beta import BetaMessageTokensCount, BetaManagedAgentsAWSRoleExecutionIdentityParams
+from anthropic._exceptions import AnthropicError
+from anthropic._base_client import make_request_options
+from anthropic._cloud_clients.bedrock._client import _prepare_options
+from anthropic._cloud_clients.bedrock._stream_decoder import _chunk_bytes_to_sse
 
 sync_client = AnthropicBedrock(
     aws_region="us-east-1",
@@ -55,6 +57,17 @@ async_client = AsyncAnthropicBedrock(
 
 
 INVOKE_URL = re.compile(r"https://bedrock-runtime\.us-east-1\.amazonaws\.com/model/.*/invoke")
+
+DOT_SEGMENT_MODELS = [".", "..", "..;x", ".;x", "..;", ".;a=b", "..;x;y"]
+EMPTY_MODELS = ["", ";", ";x", ";a=b", ";.."]
+SEMICOLON_MODEL_SEGMENTS = [
+    ("a;b", b"a;b"),
+    ("...;x", b"...;x"),
+    ("..x;y", b"..x;y"),
+    ("x;..", b"x;.."),
+    ("a;b/c d", b"a;b%2Fc%20d"),
+    ("..%3Bx", b"..%253Bx"),
+]
 
 STATUS_ERRORS = [
     pytest.param(
@@ -136,7 +149,7 @@ def missing_bedrock_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
         return NoCredentialsSession()
 
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    monkeypatch.setattr("anthropic.lib.aws._auth._get_session", no_credentials_session)
+    monkeypatch.setattr("anthropic._cloud_clients.aws._auth._get_session", no_credentials_session)
 
 
 @pytest.mark.respx()
@@ -311,7 +324,7 @@ def test_application_inference_profile(respx_mock: MockRouter) -> None:
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
 @pytest.mark.parametrize("stream", [False, True], ids=["invoke", "stream"])
-@pytest.mark.parametrize("model", [".", "..", "..;x", ".;x", "..;", ".;a=b", "..;x;y"])
+@pytest.mark.parametrize("model", DOT_SEGMENT_MODELS)
 async def test_dot_segment_model_is_rejected(
     model: str, stream: bool, beta: bool, sync: bool, respx_mock: MockRouter
 ) -> None:
@@ -338,17 +351,7 @@ async def test_dot_segment_model_is_rejected(
 @pytest.mark.asyncio()
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
-@pytest.mark.parametrize(
-    ("model", "segment"),
-    [
-        ("a;b", b"a;b"),
-        ("...;x", b"...;x"),
-        ("..x;y", b"..x;y"),
-        ("x;..", b"x;.."),
-        ("a;b/c d", b"a;b%2Fc%20d"),
-        ("..%3Bx", b"..%253Bx"),
-    ],
-)
+@pytest.mark.parametrize(("model", "segment"), SEMICOLON_MODEL_SEGMENTS)
 async def test_model_with_semicolon_that_is_not_a_dot_segment_is_sent_raw(
     model: str, segment: bytes, beta: bool, sync: bool, respx_mock: MockRouter
 ) -> None:
@@ -373,7 +376,7 @@ async def test_model_with_semicolon_that_is_not_a_dot_segment_is_sent_raw(
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
 @pytest.mark.parametrize("stream", [False, True], ids=["invoke", "stream"])
-@pytest.mark.parametrize("model", ["", ";", ";x", ";a=b", ";.."])
+@pytest.mark.parametrize("model", EMPTY_MODELS)
 async def test_empty_model_is_rejected(
     model: str, stream: bool, beta: bool, sync: bool, respx_mock: MockRouter
 ) -> None:
@@ -399,7 +402,8 @@ async def test_empty_model_is_rejected(
 @pytest.mark.respx(assert_all_called=False)
 @pytest.mark.asyncio()
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
-async def test_missing_model_is_rejected(sync: bool, respx_mock: MockRouter) -> None:
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/messages/count_tokens"])
+async def test_missing_model_is_rejected(path: str, sync: bool, respx_mock: MockRouter) -> None:
     route = respx_mock.post(re.compile(r"https://bedrock-runtime\.us-east-1\.amazonaws\.com/.*")).mock(
         return_value=httpx2.Response(200, json={"foo": "bar"})
     )
@@ -407,9 +411,9 @@ async def test_missing_model_is_rejected(sync: bool, respx_mock: MockRouter) -> 
 
     with pytest.raises(ValueError, match="Expected a non-empty value for `model` but received None"):
         if sync:
-            sync_client.post("/v1/messages", body=body, cast_to=httpx2.Response)
+            sync_client.post(path, body=body, cast_to=httpx2.Response)
         else:
-            await async_client.post("/v1/messages", body=body, cast_to=httpx2.Response)
+            await async_client.post(path, body=body, cast_to=httpx2.Response)
 
     assert route.call_count == 0
 
@@ -970,7 +974,7 @@ async def test_sigv4_signing_runs_off_event_loop_async(monkeypatch: pytest.Monke
         signing_threads.append(threading.get_ident())
         return {"Authorization": "AWS4-HMAC-SHA256 stub"}
 
-    monkeypatch.setattr("anthropic.lib.bedrock._client.get_auth_headers", fake_get_auth_headers)
+    monkeypatch.setattr("anthropic._cloud_clients.bedrock._client.get_auth_headers", fake_get_auth_headers)
 
     request = httpx2.Request("POST", "https://bedrock-runtime.us-east-1.amazonaws.com/model/x/invoke", content=b"{}")
     await async_client._prepare_request(request)
@@ -981,8 +985,9 @@ async def test_sigv4_signing_runs_off_event_loop_async(monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize("connection_header", [True, False], ids=["connection-header", "no-connection-header"])
+@pytest.mark.parametrize("method", ["create", "count_tokens"])
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
-async def test_sigv4_signature(sync: bool, connection_header: bool) -> None:
+async def test_sigv4_signature(sync: bool, method: str, connection_header: bool) -> None:
     requests: list[httpx2.Request] = []
 
     def respond(request: httpx2.Request) -> httpx2.Response:
@@ -994,19 +999,26 @@ async def test_sigv4_signature(sync: bool, connection_header: bool) -> None:
         del http_client.headers["connection"]
 
     with time_machine.travel("2026-01-02T03:04:05Z", tick=False):
-        message = (AnthropicBedrock if sync else AsyncAnthropicBedrock)(
+        messages = (AnthropicBedrock if sync else AsyncAnthropicBedrock)(
             aws_region="us-east-1",
             aws_access_key="example-access-key",
             aws_secret_key="example-secret-key",
             aws_session_token="example-session-token",
             http_client=cast(t.Any, http_client),
-        ).messages.create(
-            max_tokens=16,
-            messages=[{"role": "user", "content": "Hello"}],
-            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-        )
+        ).messages
+        if method == "create":
+            result: object = messages.create(
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Hello"}],
+                model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            )
+        else:
+            result = messages.count_tokens(
+                messages=[{"role": "user", "content": "Hello"}],
+                model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            )
         if not sync:
-            await cast("t.Awaitable[object]", message)
+            await cast("t.Awaitable[object]", result)
 
         [request] = requests
         added = {"authorization", "x-amz-date", "x-amz-security-token"}
@@ -1202,7 +1214,7 @@ def test_managed_agents_request_is_signed_over_the_anthropic_path(
         signed_urls.append(url)
         return {"Authorization": "AWS4-HMAC-SHA256 stub"}
 
-    monkeypatch.setattr("anthropic.lib.bedrock._client.get_auth_headers", fake_get_auth_headers)
+    monkeypatch.setattr("anthropic._cloud_clients.bedrock._client.get_auth_headers", fake_get_auth_headers)
     respx_mock.get(path="/anthropic/v1/agents").mock(return_value=httpx2.Response(200, json={"data": []}))
 
     sync_client.beta.agents.list()
@@ -1352,3 +1364,359 @@ async def test_custom_headers_from_the_environment_are_signed(sync: bool, monkey
     signed_headers = re.search(r"SignedHeaders=([^,]+)", requests[0].headers["authorization"])
     assert signed_headers is not None
     assert "x-environment" in signed_headers.group(1).split(";")
+
+
+COUNT_TOKENS_MODEL = "anthropic.claude-haiku-4-5-20251001-v1:0"
+COUNT_TOKENS_URL = f"https://bedrock-runtime.us-east-1.amazonaws.com/model/{COUNT_TOKENS_MODEL}/count-tokens"
+
+
+async def count_tokens(*, sync: bool, beta: bool = False, **params: t.Any) -> t.Any:
+    client = sync_api_key_client if sync else async_api_key_client
+    messages: t.Any = client.beta.messages if beta else client.messages
+    result = messages.count_tokens(
+        **{"messages": [{"role": "user", "content": "Hello"}], "model": COUNT_TOKENS_MODEL, **params}
+    )
+    return result if sync else await result
+
+
+def invoke_model_body(request: httpx2.Request) -> dict[str, t.Any]:
+    """The body that a CountTokens request asks Bedrock to count."""
+    body = json.loads(request.content)
+    assert body == {"input": {"invokeModel": {"body": body["input"]["invokeModel"]["body"]}}}
+    return cast("dict[str, t.Any]", json.loads(base64.b64decode(body["input"]["invokeModel"]["body"], validate=True)))
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_sends_an_invoke_model_body(sync: bool, beta: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+    messages = [{"role": "user", "content": "Héllo, 世界 👋"}]
+    tools = [{"name": "get_weather", "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}}}]
+
+    await count_tokens(sync=sync, beta=beta, messages=messages, system="Be brief.", tools=tools)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert call.request.headers["content-type"] == "application/json"
+    body = invoke_model_body(call.request)
+    assert body.pop("anthropic_beta", []) == call.request.headers.get_list("anthropic-beta", split_commas=True)
+    assert body == {
+        "anthropic_version": ANTHROPIC_API_VERSION,
+        "max_tokens": 1024,
+        "messages": messages,
+        "system": "Be brief.",
+        "tools": tools,
+    }
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize(
+    ("beta", "count_type"),
+    [pytest.param(False, MessageTokensCount, id="stable"), pytest.param(True, BetaMessageTokensCount, id="beta")],
+)
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_returns_the_count(
+    sync: bool,
+    beta: bool,
+    count_type: "type[MessageTokensCount] | type[BetaMessageTokensCount]",
+    respx_mock: MockRouter,
+) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    count = await count_tokens(sync=sync, beta=beta)
+
+    assert isinstance(count, count_type)
+    assert count.input_tokens == 42
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_api_key_auth(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert call.request.headers["Authorization"] == "Bearer test-api-key"
+    assert "x-amz-date" not in call.request.headers
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_sends_the_betas_in_the_body(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync, beta=True, betas=["first-beta", "second-beta"])
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    betas = invoke_model_body(call.request)["anthropic_beta"]
+    assert betas[:2] == ["first-beta", "second-beta"]
+    assert betas == call.request.headers.get_list("anthropic-beta", split_commas=True)
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({"user_profile_id": "uprof_test"}, id="argument"),
+        pytest.param({"extra_headers": {"Anthropic-User-Profile-Id": "uprof_test"}}, id="extra-headers"),
+    ],
+)
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_leaves_the_user_profile_id_out(
+    sync: bool, beta: bool, params: dict[str, t.Any], respx_mock: MockRouter
+) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync, beta=beta, **params)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert "anthropic-user-profile-id" not in call.request.headers
+    assert "user_profile_id" not in invoke_model_body(call.request)
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_leaves_the_client_user_profile_id_out(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+    client = (sync_api_key_client if sync else async_api_key_client).with_options(
+        default_headers={"anthropic-user-profile-id": "uprof_client"}
+    )
+
+    count = client.messages.count_tokens(messages=[{"role": "user", "content": "Hello"}], model=COUNT_TOKENS_MODEL)
+    if not sync:
+        await cast("t.Awaitable[object]", count)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert "anthropic-user-profile-id" not in call.request.headers
+    assert "user_profile_id" not in invoke_model_body(call.request)
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_keeps_a_user_profile_id_from_extra_body(
+    sync: bool, beta: bool, respx_mock: MockRouter
+) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(
+        sync=sync, beta=beta, user_profile_id="uprof_header", extra_body={"user_profile_id": "uprof_body"}
+    )
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert "anthropic-user-profile-id" not in call.request.headers
+    assert invoke_model_body(call.request)["user_profile_id"] == "uprof_body"
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize(
+    ("params", "max_tokens"),
+    [
+        pytest.param({"thinking": {"type": "enabled", "budget_tokens": 2048}}, 2049, id="budget-above-default"),
+        pytest.param({"thinking": {"type": "enabled", "budget_tokens": 1024}}, 1025, id="budget-at-default"),
+        pytest.param({"thinking": {"type": "enabled", "budget_tokens": 1023}}, 1024, id="budget-below-default"),
+        pytest.param({"thinking": {"type": "adaptive"}}, 1024, id="adaptive"),
+        pytest.param({"thinking": {"type": "disabled"}}, 1024, id="disabled"),
+        pytest.param({"extra_body": {"max_tokens": 5}}, 5, id="extra-body"),
+        pytest.param(
+            {"thinking": {"type": "enabled", "budget_tokens": 2048}, "extra_body": {"max_tokens": 5}},
+            5,
+            id="extra-body-below-budget",
+        ),
+    ],
+)
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_max_tokens(
+    sync: bool, params: dict[str, t.Any], max_tokens: int, respx_mock: MockRouter
+) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync, **params)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert invoke_model_body(call.request)["max_tokens"] == max_tokens
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_extra_body_anthropic_version_wins(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync, extra_body={"anthropic_version": "2000-01-01"})
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert invoke_model_body(call.request)["anthropic_version"] == "2000-01-01"
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_retries_send_the_same_body(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(
+        side_effect=[
+            httpx2.Response(503, json={"message": "Service unavailable"}, headers={"retry-after-ms": "10"}),
+            httpx2.Response(200, json={"inputTokens": 42}),
+        ]
+    )
+
+    count = await count_tokens(sync=sync)
+
+    assert count.input_tokens == 42
+    first, second = cast("list[MockRequestCall]", respx_mock.calls)
+    assert first.request.content == second.request.content
+    assert invoke_model_body(second.request)["messages"] == [{"role": "user", "content": "Hello"}]
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_error_is_raised_as_it_is(sync: bool, respx_mock: MockRouter) -> None:
+    error = {"message": "The provided model doesn't support counting tokens."}
+    route = respx_mock.post(
+        "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-haiku-4-5-20251001-v1:0/count-tokens"
+    ).mock(return_value=httpx2.Response(400, json=error))
+
+    with pytest.raises(BadRequestError) as exc_info:
+        await count_tokens(sync=sync, model="us.anthropic.claude-haiku-4-5-20251001-v1:0")
+
+    assert route.call_count == 1
+    assert exc_info.value.body == error
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_application_inference_profile(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(url__regex=r".*/count-tokens").mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(
+        sync=sync, model="arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/jf2sje1c0jnb"
+    )
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert (
+        call.request.url
+        == "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile%2Fjf2sje1c0jnb/count-tokens"
+    )
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize(("model", "segment"), SEMICOLON_MODEL_SEGMENTS)
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_model_with_semicolon_that_is_not_a_dot_segment_is_sent_raw(
+    sync: bool, beta: bool, model: str, segment: bytes, respx_mock: MockRouter
+) -> None:
+    respx_mock.post(url__regex=r".*/count-tokens").mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    await count_tokens(sync=sync, beta=beta, model=model)
+
+    [call] = cast("list[MockRequestCall]", respx_mock.calls)
+    assert call.request.url.raw_path == b"/model/" + segment + b"/count-tokens"
+
+
+@pytest.mark.respx(assert_all_called=False)
+@pytest.mark.parametrize(
+    ("model", "message"),
+    [
+        *[(model, f"Expected a non-empty value for `model` but received {model!r}") for model in EMPTY_MODELS],
+        *[(model, "dot-segment") for model in DOT_SEGMENT_MODELS],
+    ],
+)
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_rejects_the_models_that_invoke_rejects(
+    sync: bool, beta: bool, model: str, message: str, respx_mock: MockRouter
+) -> None:
+    route = respx_mock.post(re.compile(r"https://bedrock-runtime\.us-east-1\.amazonaws\.com/.*")).mock(
+        return_value=httpx2.Response(200, json={"inputTokens": 42})
+    )
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        await count_tokens(sync=sync, beta=beta, model=model)
+
+    assert route.call_count == 0
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_response_wrappers_parse_the_count(sync: bool, beta: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+
+    if sync:
+        messages = sync_api_key_client.beta.messages if beta else sync_api_key_client.messages
+        raw_count = messages.with_raw_response.count_tokens(
+            messages=[{"role": "user", "content": "Hello"}], model=COUNT_TOKENS_MODEL
+        ).parse()
+        with messages.with_streaming_response.count_tokens(
+            messages=[{"role": "user", "content": "Hello"}], model=COUNT_TOKENS_MODEL
+        ) as response:
+            streamed_count = response.parse()
+    else:
+        async_messages = async_api_key_client.beta.messages if beta else async_api_key_client.messages
+        raw_response = await async_messages.with_raw_response.count_tokens(
+            messages=[{"role": "user", "content": "Hello"}], model=COUNT_TOKENS_MODEL
+        )
+        raw_count = await raw_response.parse()
+        async with async_messages.with_streaming_response.count_tokens(
+            messages=[{"role": "user", "content": "Hello"}], model=COUNT_TOKENS_MODEL
+        ) as async_response:
+            streamed_count = await async_response.parse()
+
+    assert raw_count.input_tokens == 42
+    assert streamed_count.input_tokens == 42
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_keeps_the_rest_of_the_response(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42, "other": "kept"}))
+
+    assert (await count_tokens(sync=sync)).to_dict() == {"input_tokens": 42, "other": "kept"}
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_request_of_the_callers_own_keeps_its_response(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+    path = f"/model/{COUNT_TOKENS_MODEL}/count-tokens"
+    body = {"input": {"invokeModel": {"body": base64.b64encode(b'{"max_tokens":1,"messages":[]}').decode()}}}
+
+    if sync:
+        response = sync_api_key_client.post(path, body=body, cast_to=object)
+    else:
+        response = await async_api_key_client.post(path, body=body, cast_to=object)
+
+    assert response == {"inputTokens": 42}
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_count_tokens_rewrite_leaves_control_plane_requests_alone(sync: bool, respx_mock: MockRouter) -> None:
+    respx_mock.post("https://bedrock.us-east-1.amazonaws.com/anthropic/v1/example").mock(
+        return_value=httpx2.Response(200, json={"inputTokens": 42})
+    )
+    respx_mock.post(COUNT_TOKENS_URL).mock(return_value=httpx2.Response(200, json={"inputTokens": 42}))
+    body = {"model": COUNT_TOKENS_MODEL, "messages": [{"role": "user", "content": "Hello"}]}
+    options = make_request_options(qualifiers={"bedrock": "true"})
+
+    if sync:
+        response = sync_api_key_client.post("/v1/example", body=body, cast_to=object, options=options)
+    else:
+        response = await async_api_key_client.post("/v1/example", body=body, cast_to=object, options=options)
+    count = await count_tokens(sync=sync)
+
+    control_plane_call, count_call = cast("list[MockRequestCall]", respx_mock.calls)
+    assert json.loads(control_plane_call.request.content) == body
+    assert response == {"inputTokens": 42}
+    assert invoke_model_body(count_call.request)["messages"] == body["messages"]
+    assert count.input_tokens == 42
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_batches_are_refused(sync: bool) -> None:
+    with pytest.raises(AnthropicError, match="The Batch API is not supported in Bedrock yet"):
+        if sync:
+            sync_api_key_client.messages.batches.list()
+        else:
+            await async_api_key_client.messages.batches.list()

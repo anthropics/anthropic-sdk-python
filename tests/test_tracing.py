@@ -15,6 +15,7 @@ from opentelemetry.propagators.textmap import TextMapPropagator
 from anthropic import Anthropic, AsyncAnthropic
 from anthropic._types import OpenTelemetryClientOption, ResolvedOpenTelemetryOptions
 from anthropic._tracing import global_tracer_provider_loads
+from anthropic._streaming import Stream, AsyncStream
 from anthropic._base_client import make_request_options
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
@@ -206,6 +207,33 @@ async def test_each_request_carries_the_trace_context(new_client: NewClient, pro
     assert client.open_telemetry["propagation"] is True
     assert server.traceparents == [TRACEPARENT, TRACEPARENT]
     assert propagator.injected > 0
+
+
+async def test_a_request_sent_while_the_stream_is_open_is_a_resend(new_client: NewClient) -> None:
+    provider = RecordingProvider()
+    client = new_client(Server(), open_telemetry={"tracer_provider": provider})
+    options = make_request_options(span_name="test")
+    resends: list[Callable[[], Any]] = []
+
+    def middleware(request: Any, call_next: Any) -> Any:
+        resends.append(lambda: call_next(request))
+        return call_next(request)
+
+    async def async_middleware(request: Any, call_next: Any) -> Any:
+        return await middleware(request, call_next)
+
+    if isinstance(client, Anthropic):
+        client = client.with_options(middleware=[middleware])
+        with client.get("/foo", cast_to=object, options=options, stream=True, stream_cls=Stream[object]):
+            resends[0]()
+    else:
+        client = client.with_options(middleware=[async_middleware])
+        stream = await client.get("/foo", cast_to=object, options=options, stream=True, stream_cls=AsyncStream[object])
+        async with stream:
+            await resends[0]()
+
+    (span,) = provider.spans
+    assert span.attributes["http.request.resend_count"] == 1
 
 
 async def test_propagation_off_changes_only_the_headers(new_client: NewClient, propagator: CountingPropagator) -> None:

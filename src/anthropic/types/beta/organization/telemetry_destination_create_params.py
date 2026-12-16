@@ -54,7 +54,4 @@ class TelemetryDestinationCreateParams(TypedDict, total=False):
     """
 
     betas: List[AnthropicBetaParam]
-    """
-    This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-    in this header.
-    """
+    """Optional header to specify the beta version(s) you want to use."""
