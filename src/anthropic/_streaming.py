@@ -12,6 +12,7 @@ from datetime import timedelta
 from contextlib import contextmanager
 from typing_extensions import Self, Protocol, TypeGuard, override, get_origin, runtime_checkable
 
+import anyio
 import httpx2
 
 from ._utils import extract_type_var_from_base
@@ -261,7 +262,9 @@ class AsyncStream(Generic[_T]):
                 response.is_closed = True
             else:
                 # Ensure the response is closed even if the consumer doesn't read all data
-                await response.aclose()
+                # or the task is cancelled mid-stream.
+                with anyio.CancelScope(shield=True):
+                    await response.aclose()
 
     async def __aenter__(self) -> Self:
         return self
@@ -282,7 +285,8 @@ class AsyncStream(Generic[_T]):
         """
         if (observer := self._observer) is not None:
             observer.end("closed")
-        await self.response.aclose()
+        with anyio.CancelScope(shield=True):
+            await self.response.aclose()
 
 
 class ServerSentEvent:
