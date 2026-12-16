@@ -531,6 +531,10 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -994,6 +998,10 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1456,6 +1464,10 @@ class Messages(SyncAPIResource):
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
+
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 
@@ -2451,6 +2463,10 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2948,6 +2964,10 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3411,6 +3431,10 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3873,6 +3897,10 @@ class AsyncMessages(AsyncAPIResource):
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
+
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 
@@ -4867,6 +4895,10 @@ class AsyncMessages(AsyncAPIResource):
           BetaMCPServerNameInvalidError:
 
           MediaProcessingFailedError:
+
+          BetaOrganizationMCPServersDisabledError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 

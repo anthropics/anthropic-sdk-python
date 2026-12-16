@@ -420,6 +420,8 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -805,6 +807,8 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -1189,6 +1193,8 @@ class Messages(SyncAPIResource):
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 
@@ -1852,6 +1858,8 @@ class Messages(SyncAPIResource):
 
           MediaProcessingFailedError:
 
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2293,6 +2301,8 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -2678,6 +2688,8 @@ class AsyncMessages(AsyncAPIResource):
 
           MediaProcessingFailedError:
 
+          OrganizationMediaURLsDisabledError:
+
           OrganizationOnHoldError:
 
           OrganizationURLFetchDisabledError:
@@ -3062,6 +3074,8 @@ class AsyncMessages(AsyncAPIResource):
           MediaDownloadFailedError:
 
           MediaProcessingFailedError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 
@@ -3723,6 +3737,8 @@ class AsyncMessages(AsyncAPIResource):
           DocumentTextLimitExceededError:
 
           MediaProcessingFailedError:
+
+          OrganizationMediaURLsDisabledError:
 
           OrganizationOnHoldError:
 

@@ -57,6 +57,7 @@ from .shared import (
     WorkspaceHumanReviewDisabledError as WorkspaceHumanReviewDisabledError,
     ClaudeCodeKeyCreatorNotMemberError as ClaudeCodeKeyCreatorNotMemberError,
     CMEKContextUnavailableErrorDetails as CMEKContextUnavailableErrorDetails,
+    OrganizationMediaURLsDisabledError as OrganizationMediaURLsDisabledError,
     ClaudeCodeVersionTooOldErrorDetails as ClaudeCodeVersionTooOldErrorDetails,
     RequestBodyEncodingUnsupportedError as RequestBodyEncodingUnsupportedError,
     RequestJSONValuesLimitExceededError as RequestJSONValuesLimitExceededError,
@@ -72,6 +73,7 @@ from .shared import (
     WorkspaceHumanReviewDisabledErrorDetails as WorkspaceHumanReviewDisabledErrorDetails,
     ClaudeCodeKeyCreatorNotMemberErrorDetails as ClaudeCodeKeyCreatorNotMemberErrorDetails,
     LinkedOrganizationBillingUnavailableError as LinkedOrganizationBillingUnavailableError,
+    OrganizationMediaURLsDisabledErrorDetails as OrganizationMediaURLsDisabledErrorDetails,
     RequestBodyEncodingUnsupportedErrorDetails as RequestBodyEncodingUnsupportedErrorDetails,
     RequestJSONValuesLimitExceededErrorDetails as RequestJSONValuesLimitExceededErrorDetails,
     RequestBodyTooLargeAfterDecodingErrorDetails as RequestBodyTooLargeAfterDecodingErrorDetails,
@@ -814,6 +816,9 @@ from .available_tools_limit_exceeded_error_details import (
 from .bash_code_execution_tool_result_error_object import (
     BashCodeExecutionToolResultErrorObject as BashCodeExecutionToolResultErrorObject,
 )
+from .beta_organization_mcp_servers_disabled_error import (
+    BetaOrganizationMCPServersDisabledError as BetaOrganizationMCPServersDisabledError,
+)
 from .beta_organization_not_enrolled_in_beta_error import (
     BetaOrganizationNotEnrolledInBetaError as BetaOrganizationNotEnrolledInBetaError,
 )
@@ -930,6 +935,9 @@ from .text_editor_code_execution_str_replace_result_block import (
 )
 from .text_editor_code_execution_tool_result_error_object import (
     TextEditorCodeExecutionToolResultErrorObject as TextEditorCodeExecutionToolResultErrorObject,
+)
+from .beta_organization_mcp_servers_disabled_error_details import (
+    BetaOrganizationMCPServersDisabledErrorDetails as BetaOrganizationMCPServersDisabledErrorDetails,
 )
 from .beta_organization_not_enrolled_in_beta_error_details import (
     BetaOrganizationNotEnrolledInBetaErrorDetails as BetaOrganizationNotEnrolledInBetaErrorDetails,
