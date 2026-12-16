@@ -80,8 +80,7 @@ class Workspaces(SyncAPIResource):
           page: Opaque cursor from a previous response's `next_page`. Leave it out to get the
               first page.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -160,8 +159,7 @@ class Workspaces(SyncAPIResource):
 
           workspace_id: ID of the workspace to add (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -239,8 +237,7 @@ class Workspaces(SyncAPIResource):
 
           workspace_id: ID of the workspace to remove (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -340,8 +337,7 @@ class AsyncWorkspaces(AsyncAPIResource):
           page: Opaque cursor from a previous response's `next_page`. Leave it out to get the
               first page.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -420,8 +416,7 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           workspace_id: ID of the workspace to add (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -499,8 +494,7 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           workspace_id: ID of the workspace to remove (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 

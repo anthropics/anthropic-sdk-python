@@ -50,6 +50,7 @@ from .user_remove_response import UserRemoveResponse as UserRemoveResponse
 from .allowed_inference_geo import AllowedInferenceGeo as AllowedInferenceGeo
 from .api_key_update_params import APIKeyUpdateParams as APIKeyUpdateParams
 from .rbac_role_list_params import RBACRoleListParams as RBACRoleListParams
+from .telemetry_destination import TelemetryDestination as TelemetryDestination
 from .workspace_list_params import WorkspaceListParams as WorkspaceListParams
 from .analytics_chat_metrics import AnalyticsChatMetrics as AnalyticsChatMetrics
 from .analytics_tool_actions import AnalyticsToolActions as AnalyticsToolActions
@@ -111,6 +112,7 @@ from .invite_already_exists_error import InviteAlreadyExistsError as InviteAlrea
 from .service_account_list_params import ServiceAccountListParams as ServiceAccountListParams
 from .spend_limit_seat_tier_scope import SpendLimitSeatTierScope as SpendLimitSeatTierScope
 from .spend_limit_workspace_scope import SpendLimitWorkspaceScope as SpendLimitWorkspaceScope
+from .telemetry_destination_state import TelemetryDestinationState as TelemetryDestinationState
 from .already_member_error_details import AlreadyMemberErrorDetails as AlreadyMemberErrorDetails
 from .analytics_claude_tag_metrics import AnalyticsClaudeTagMetrics as AnalyticsClaudeTagMetrics
 from .analytics_connector_activity import AnalyticsConnectorActivity as AnalyticsConnectorActivity
@@ -120,9 +122,11 @@ from .analytics_tool_action_counts import AnalyticsToolActionCounts as Analytics
 from .external_key_delete_response import ExternalKeyDeleteResponse as ExternalKeyDeleteResponse
 from .spend_limit_rbac_group_scope import SpendLimitRBACGroupScope as SpendLimitRBACGroupScope
 from .spend_limit_usage_tier_scope import SpendLimitUsageTierScope as SpendLimitUsageTierScope
+from .telemetry_destination_traces import TelemetryDestinationTraces as TelemetryDestinationTraces
 from .analytics_claude_code_metrics import AnalyticsClaudeCodeMetrics as AnalyticsClaudeCodeMetrics
 from .api_key_service_account_actor import APIKeyServiceAccountActor as APIKeyServiceAccountActor
 from .aws_external_key_config_param import AWSExternalKeyConfigParam as AWSExternalKeyConfigParam
+from .deleted_telemetry_destination import DeletedTelemetryDestination as DeletedTelemetryDestination
 from .gcp_external_key_config_param import GCPExternalKeyConfigParam as GCPExternalKeyConfigParam
 from .organization_rate_limit_value import OrganizationRateLimitValue as OrganizationRateLimitValue
 from .service_account_create_params import ServiceAccountCreateParams as ServiceAccountCreateParams
@@ -150,10 +154,13 @@ from .organization_compliance_settings import OrganizationComplianceSettings as 
 from .plugin_marketplace_update_params import PluginMarketplaceUpdateParams as PluginMarketplaceUpdateParams
 from .service_account_workspace_member import ServiceAccountWorkspaceMember as ServiceAccountWorkspaceMember
 from .spend_limit_scoped_api_key_actor import SpendLimitScopedAPIKeyActor as SpendLimitScopedAPIKeyActor
+from .telemetry_destination_workspaces import TelemetryDestinationWorkspaces as TelemetryDestinationWorkspaces
 from .workspace_policy_violation_error import WorkspacePolicyViolationError as WorkspacePolicyViolationError
 from .compliance_settings_state_enabled import ComplianceSettingsStateEnabled as ComplianceSettingsStateEnabled
 from .plugin_target_organization_member import PluginTargetOrganizationMember as PluginTargetOrganizationMember
 from .spend_limit_auto_raise_reverts_to import SpendLimitAutoRaiseRevertsTo as SpendLimitAutoRaiseRevertsTo
+from .telemetry_destination_list_params import TelemetryDestinationListParams as TelemetryDestinationListParams
+from .telemetry_destination_test_result import TelemetryDestinationTestResult as TelemetryDestinationTestResult
 from .analytics_connector_cowork_metrics import AnalyticsConnectorCoworkMetrics as AnalyticsConnectorCoworkMetrics
 from .analytics_connector_office_metrics import AnalyticsConnectorOfficeMetrics as AnalyticsConnectorOfficeMetrics
 from .compliance_settings_state_disabled import ComplianceSettingsStateDisabled as ComplianceSettingsStateDisabled
@@ -164,6 +171,10 @@ from .external_key_unattached_attachment import ExternalKeyUnattachedAttachment 
 from .key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails as KeyProfileMismatchErrorDetails
 from .plugin_marketplace_retrieve_params import PluginMarketplaceRetrieveParams as PluginMarketplaceRetrieveParams
 from .registration_pending_error_details import RegistrationPendingErrorDetails as RegistrationPendingErrorDetails
+from .telemetry_destination_content_mode import TelemetryDestinationContentMode as TelemetryDestinationContentMode
+from .telemetry_destination_state_params import TelemetryDestinationStateParams as TelemetryDestinationStateParams
+from .telemetry_destination_test_failure import TelemetryDestinationTestFailure as TelemetryDestinationTestFailure
+from .telemetry_destination_test_success import TelemetryDestinationTestSuccess as TelemetryDestinationTestSuccess
 from .user_profile_cleared_error_details import UserProfileClearedErrorDetails as UserProfileClearedErrorDetails
 from .workspace_created_incomplete_error import WorkspaceCreatedIncompleteError as WorkspaceCreatedIncompleteError
 from .analytics_skill_claude_code_metrics import AnalyticsSkillClaudeCodeMetrics as AnalyticsSkillClaudeCodeMetrics
@@ -172,11 +183,18 @@ from .invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
 from .organization_rate_limit_batch_group import OrganizationRateLimitBatchGroup as OrganizationRateLimitBatchGroup
 from .organization_rate_limit_files_group import OrganizationRateLimitFilesGroup as OrganizationRateLimitFilesGroup
 from .organization_rate_limit_model_group import OrganizationRateLimitModelGroup as OrganizationRateLimitModelGroup
+from .telemetry_destination_create_params import TelemetryDestinationCreateParams as TelemetryDestinationCreateParams
+from .telemetry_destination_state_enabled import TelemetryDestinationStateEnabled as TelemetryDestinationStateEnabled
+from .telemetry_destination_test_response import TelemetryDestinationTestResponse as TelemetryDestinationTestResponse
+from .telemetry_destination_traces_params import TelemetryDestinationTracesParams as TelemetryDestinationTracesParams
+from .telemetry_destination_update_params import TelemetryDestinationUpdateParams as TelemetryDestinationUpdateParams
 from .analytics_plugin_claude_code_metrics import AnalyticsPluginClaudeCodeMetrics as AnalyticsPluginClaudeCodeMetrics
 from .external_key_validation_failed_error import ExternalKeyValidationFailedError as ExternalKeyValidationFailedError
 from .organization_rate_limit_skills_group import OrganizationRateLimitSkillsGroup as OrganizationRateLimitSkillsGroup
 from .plugin_marketplace_validation_report import PluginMarketplaceValidationReport as PluginMarketplaceValidationReport
 from .rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError as RBACGroupGrantsOwnerAccessError
+from .telemetry_destination_state_disabled import TelemetryDestinationStateDisabled as TelemetryDestinationStateDisabled
+from .telemetry_destination_workspaces_all import TelemetryDestinationWorkspacesAll as TelemetryDestinationWorkspacesAll
 from .analytics_chat_cowork_unified_metrics import (
     AnalyticsChatCoworkUnifiedMetrics as AnalyticsChatCoworkUnifiedMetrics,
 )
@@ -185,6 +203,12 @@ from .analytics_single_day_activity_summary import (
 )
 from .storage_attached_during_archive_error import (
     StorageAttachedDuringArchiveError as StorageAttachedDuringArchiveError,
+)
+from .telemetry_destination_delivery_health import (
+    TelemetryDestinationDeliveryHealth as TelemetryDestinationDeliveryHealth,
+)
+from .telemetry_destination_disabled_reason import (
+    TelemetryDestinationDisabledReason as TelemetryDestinationDisabledReason,
 )
 from .workspace_member_limit_exceeded_error import (
     WorkspaceMemberLimitExceededError as WorkspaceMemberLimitExceededError,
@@ -222,6 +246,9 @@ from .compliance_settings_state_enabled_param import (
 from .external_key_validation_timed_out_error import (
     ExternalKeyValidationTimedOutError as ExternalKeyValidationTimedOutError,
 )
+from .telemetry_destination_workspaces_params import (
+    TelemetryDestinationWorkspacesParams as TelemetryDestinationWorkspacesParams,
+)
 from .compliance_settings_state_disabled_param import (
     ComplianceSettingsStateDisabledParam as ComplianceSettingsStateDisabledParam,
 )
@@ -233,6 +260,12 @@ from .organization_rate_limit_web_search_group import (
 )
 from .spend_limit_auto_raise_reverts_to_amount import (
     SpendLimitAutoRaiseRevertsToAmount as SpendLimitAutoRaiseRevertsToAmount,
+)
+from .telemetry_destination_workspaces_exclude import (
+    TelemetryDestinationWorkspacesExclude as TelemetryDestinationWorkspacesExclude,
+)
+from .telemetry_destination_workspaces_include import (
+    TelemetryDestinationWorkspacesInclude as TelemetryDestinationWorkspacesInclude,
 )
 from .workspace_policy_violation_error_details import (
     WorkspacePolicyViolationErrorDetails as WorkspacePolicyViolationErrorDetails,
@@ -252,6 +285,9 @@ from .analytics_connector_office_product_metrics import (
 from .plugin_marketplace_validate_archive_params import (
     PluginMarketplaceValidateArchiveParams as PluginMarketplaceValidateArchiveParams,
 )
+from .telemetry_destination_state_enabled_params import (
+    TelemetryDestinationStateEnabledParams as TelemetryDestinationStateEnabledParams,
+)
 from .workspace_created_incomplete_error_details import (
     WorkspaceCreatedIncompleteErrorDetails as WorkspaceCreatedIncompleteErrorDetails,
 )
@@ -260,6 +296,12 @@ from .analytics_skill_chat_cowork_unified_metrics import (
 )
 from .spend_limit_auto_raise_reverts_to_inherited import (
     SpendLimitAutoRaiseRevertsToInherited as SpendLimitAutoRaiseRevertsToInherited,
+)
+from .telemetry_destination_state_disabled_params import (
+    TelemetryDestinationStateDisabledParams as TelemetryDestinationStateDisabledParams,
+)
+from .telemetry_destination_workspaces_all_params import (
+    TelemetryDestinationWorkspacesAllParams as TelemetryDestinationWorkspacesAllParams,
 )
 from .analytics_plugin_chat_cowork_unified_metrics import (
     AnalyticsPluginChatCoworkUnifiedMetrics as AnalyticsPluginChatCoworkUnifiedMetrics,
@@ -272,6 +314,12 @@ from .plugin_marketplace_validation_plugin_warning import (
 )
 from .rbac_group_grants_owner_access_error_details import (
     RBACGroupGrantsOwnerAccessErrorDetails as RBACGroupGrantsOwnerAccessErrorDetails,
+)
+from .telemetry_destination_disabled_reason_caller import (
+    TelemetryDestinationDisabledReasonCaller as TelemetryDestinationDisabledReasonCaller,
+)
+from .telemetry_destination_signal_delivery_health import (
+    TelemetryDestinationSignalDeliveryHealth as TelemetryDestinationSignalDeliveryHealth,
 )
 from .plugin_marketplace_validate_repository_params import (
     PluginMarketplaceValidateRepositoryParams as PluginMarketplaceValidateRepositoryParams,
@@ -291,6 +339,9 @@ from .analytics_chat_cowork_unified_sessions_metrics import (
 from .external_key_in_workspace_policy_error_details import (
     ExternalKeyInWorkspacePolicyErrorDetails as ExternalKeyInWorkspacePolicyErrorDetails,
 )
+from .telemetry_destination_disabled_reason_redirect import (
+    TelemetryDestinationDisabledReasonRedirect as TelemetryDestinationDisabledReasonRedirect,
+)
 from .workspace_api_key_limit_exceeded_error_details import (
     WorkspaceAPIKeyLimitExceededErrorDetails as WorkspaceAPIKeyLimitExceededErrorDetails,
 )
@@ -299,6 +350,12 @@ from .analytics_connector_chat_cowork_unified_metrics import (
 )
 from .external_key_validation_timed_out_error_details import (
     ExternalKeyValidationTimedOutErrorDetails as ExternalKeyValidationTimedOutErrorDetails,
+)
+from .telemetry_destination_workspaces_exclude_params import (
+    TelemetryDestinationWorkspacesExcludeParams as TelemetryDestinationWorkspacesExcludeParams,
+)
+from .telemetry_destination_workspaces_include_params import (
+    TelemetryDestinationWorkspacesIncludeParams as TelemetryDestinationWorkspacesIncludeParams,
 )
 from .analytics_skill_chat_cowork_unified_chat_metrics import (
     AnalyticsSkillChatCoworkUnifiedChatMetrics as AnalyticsSkillChatCoworkUnifiedChatMetrics,
@@ -317,6 +374,12 @@ from .analytics_connector_chat_cowork_unified_chat_metrics import (
 )
 from .analytics_skill_chat_cowork_unified_sessions_metrics import (
     AnalyticsSkillChatCoworkUnifiedSessionsMetrics as AnalyticsSkillChatCoworkUnifiedSessionsMetrics,
+)
+from .telemetry_destination_disabled_reason_invalid_address import (
+    TelemetryDestinationDisabledReasonInvalidAddress as TelemetryDestinationDisabledReasonInvalidAddress,
+)
+from .telemetry_destination_disabled_reason_sustained_failure import (
+    TelemetryDestinationDisabledReasonSustainedFailure as TelemetryDestinationDisabledReasonSustainedFailure,
 )
 from .analytics_connector_chat_cowork_unified_sessions_metrics import (
     AnalyticsConnectorChatCoworkUnifiedSessionsMetrics as AnalyticsConnectorChatCoworkUnifiedSessionsMetrics,

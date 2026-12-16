@@ -120,8 +120,7 @@ class TelemetryDestinations(SyncAPIResource):
           traces: The settings for the traces that the destination receives. If you leave it out,
               every setting takes its default.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -186,8 +185,7 @@ class TelemetryDestinations(SyncAPIResource):
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -303,8 +301,7 @@ class TelemetryDestinations(SyncAPIResource):
               The API refuses an update that changes the type or sends `workspace_ids` while
               the destination's list has more than 750 workspaces.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -387,8 +384,7 @@ class TelemetryDestinations(SyncAPIResource):
               match. An ID that isn't the ID of one of the organization's workspaces doesn't
               match any destination, not even one whose type is `all`.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -455,8 +451,7 @@ class TelemetryDestinations(SyncAPIResource):
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -519,8 +514,7 @@ class TelemetryDestinations(SyncAPIResource):
         Args:
           destination_id: ID of the destination to test (starts with `tdst_`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -643,8 +637,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           traces: The settings for the traces that the destination receives. If you leave it out,
               every setting takes its default.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -709,8 +702,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -826,8 +818,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               The API refuses an update that changes the type or sends `workspace_ids` while
               the destination's list has more than 750 workspaces.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -910,8 +901,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               match. An ID that isn't the ID of one of the organization's workspaces doesn't
               match any destination, not even one whose type is `all`.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -978,8 +968,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -1042,8 +1031,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Args:
           destination_id: ID of the destination to test (starts with `tdst_`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 

@@ -1446,6 +1446,71 @@ Methods:
 - <code title="post /v1/organizations/plugin_marketplaces/validate_archive">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">validate_archive</a>(\*\*<a href="src/anthropic/types/organization/plugin_marketplace_validate_archive_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace_validation_report.py">PluginMarketplaceValidationReport</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_repository">client.organization.plugin_marketplaces.<a href="./src/anthropic/resources/organization/plugin_marketplaces.py">validate_repository</a>(\*\*<a href="src/anthropic/types/organization/plugin_marketplace_validate_repository_params.py">params</a>) -> <a href="./src/anthropic/types/organization/plugin_marketplace_validation_report.py">PluginMarketplaceValidationReport</a></code>
 
+## TelemetryDestinations
+
+Types:
+
+```python
+from anthropic.types.organization import (
+    DeletedTelemetryDestination,
+    TelemetryDestination,
+    TelemetryDestinationContentMode,
+    TelemetryDestinationDeliveryHealth,
+    TelemetryDestinationDisabledReason,
+    TelemetryDestinationDisabledReasonCaller,
+    TelemetryDestinationDisabledReasonInvalidAddress,
+    TelemetryDestinationDisabledReasonRedirect,
+    TelemetryDestinationDisabledReasonSustainedFailure,
+    TelemetryDestinationSignalDeliveryHealth,
+    TelemetryDestinationState,
+    TelemetryDestinationStateDisabled,
+    TelemetryDestinationStateDisabledParams,
+    TelemetryDestinationStateEnabled,
+    TelemetryDestinationStateEnabledParams,
+    TelemetryDestinationStateParams,
+    TelemetryDestinationTestFailure,
+    TelemetryDestinationTestResponse,
+    TelemetryDestinationTestResult,
+    TelemetryDestinationTestSuccess,
+    TelemetryDestinationTraces,
+    TelemetryDestinationTracesParams,
+    TelemetryDestinationWorkspaces,
+    TelemetryDestinationWorkspacesAll,
+    TelemetryDestinationWorkspacesAllParams,
+    TelemetryDestinationWorkspacesExclude,
+    TelemetryDestinationWorkspacesExcludeParams,
+    TelemetryDestinationWorkspacesInclude,
+    TelemetryDestinationWorkspacesIncludeParams,
+    TelemetryDestinationWorkspacesParams,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/telemetry_destinations">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">create</a>(\*\*<a href="src/anthropic/types/organization/telemetry_destination_create_params.py">params</a>) -> <a href="./src/anthropic/types/organization/telemetry_destination.py">TelemetryDestination</a></code>
+- <code title="get /v1/organizations/telemetry_destinations/{destination_id}">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">retrieve</a>(destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destination.py">TelemetryDestination</a></code>
+- <code title="post /v1/organizations/telemetry_destinations/{destination_id}">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">update</a>(destination_id, \*\*<a href="src/anthropic/types/organization/telemetry_destination_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/telemetry_destination.py">TelemetryDestination</a></code>
+- <code title="get /v1/organizations/telemetry_destinations">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">list</a>(\*\*<a href="src/anthropic/types/organization/telemetry_destination_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/telemetry_destination.py">SyncPageCursor[TelemetryDestination]</a></code>
+- <code title="delete /v1/organizations/telemetry_destinations/{destination_id}">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">delete</a>(destination_id) -> <a href="./src/anthropic/types/organization/deleted_telemetry_destination.py">DeletedTelemetryDestination</a></code>
+- <code title="post /v1/organizations/telemetry_destinations/{destination_id}/test">client.organization.telemetry_destinations.<a href="./src/anthropic/resources/organization/telemetry_destinations/telemetry_destinations.py">test</a>(destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destination_test_response.py">TelemetryDestinationTestResponse</a></code>
+
+### Workspaces
+
+Types:
+
+```python
+from anthropic.types.organization.telemetry_destinations import (
+    DeletedTelemetryDestinationWorkspace,
+    TelemetryDestinationWorkspace,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/telemetry_destinations/{destination_id}/workspaces">client.organization.telemetry_destinations.workspaces.<a href="./src/anthropic/resources/organization/telemetry_destinations/workspaces.py">list</a>(destination_id, \*\*<a href="src/anthropic/types/organization/telemetry_destinations/workspace_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/telemetry_destinations/telemetry_destination_workspace.py">SyncPageCursor[TelemetryDestinationWorkspace]</a></code>
+- <code title="post /v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">client.organization.telemetry_destinations.workspaces.<a href="./src/anthropic/resources/organization/telemetry_destinations/workspaces.py">add</a>(workspace_id, \*, destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destinations/telemetry_destination_workspace.py">TelemetryDestinationWorkspace</a></code>
+- <code title="delete /v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">client.organization.telemetry_destinations.workspaces.<a href="./src/anthropic/resources/organization/telemetry_destinations/workspaces.py">remove</a>(workspace_id, \*, destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destinations/deleted_telemetry_destination_workspace.py">DeletedTelemetryDestinationWorkspace</a></code>
+
 # Beta
 
 Types:
