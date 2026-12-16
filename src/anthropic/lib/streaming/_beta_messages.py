@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import builtins
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Type, Generic, Callable, cast
@@ -13,7 +14,7 @@ from anthropic.types.beta.beta_mcp_tool_use_block import BetaMCPToolUseBlock
 from anthropic.types.beta.beta_server_tool_use_block import BetaServerToolUseBlock
 
 from ..._types import NotGiven, not_given
-from ..._utils import consume_sync_iterator, consume_async_iterator
+from ..._utils import is_dict, is_list, consume_sync_iterator, consume_async_iterator
 from ..._compat import cached_property
 from ..._models import construct_type, construct_type_unchecked
 from .._tracing import share_message_snapshot, withhold_message_snapshot
@@ -144,17 +145,20 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         return self.__final_message_snapshot
 
     def __stream__(self) -> Iterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
+        request_headers: httpx2.Headers | None = None
         for sse_event in self._raw_stream:
             if self.__final_message_snapshot is None and sse_event.type != "message_start":
                 yield cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", sse_event)
                 continue
 
             try:
+                if request_headers is None:
+                    request_headers = beta_request_headers(self.response.request)
                 self.__final_message_snapshot = accumulate_event(
                     event=sse_event,
                     current_snapshot=self.__final_message_snapshot,
                     json_bufs=self.__json_bufs,
-                    request_headers=self.response.request.headers,
+                    request_headers=request_headers,
                     output_format=self.__output_format,
                 )
             except Exception:
@@ -318,17 +322,20 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         return self.__final_message_snapshot
 
     async def __stream__(self) -> AsyncIterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
+        request_headers: httpx2.Headers | None = None
         async for sse_event in self._raw_stream:
             if self.__final_message_snapshot is None and sse_event.type != "message_start":
                 yield cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", sse_event)
                 continue
 
             try:
+                if request_headers is None:
+                    request_headers = beta_request_headers(self.response.request)
                 self.__final_message_snapshot = accumulate_event(
                     event=sse_event,
                     current_snapshot=self.__final_message_snapshot,
                     json_bufs=self.__json_bufs,
-                    request_headers=self.response.request.headers,
+                    request_headers=request_headers,
                     output_format=self.__output_format,
                 )
             except Exception:
@@ -487,6 +494,25 @@ def build_events(
         events_to_fire.append(cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", event))
 
     return events_to_fire
+
+
+def beta_request_headers(request: httpx2.Request) -> httpx2.Headers:
+    if "anthropic-beta" in request.headers:
+        return request.headers
+
+    # Bedrock carries betas in the body's `anthropic_beta` array rather than the header
+    try:
+        content = request.content
+        body: object = json.loads(content) if b'"anthropic_beta"' in content else None
+    except Exception:
+        return request.headers
+    betas = body.get("anthropic_beta") if is_dict(body) else None
+    if not is_list(betas):
+        return request.headers
+
+    headers = request.headers.copy()
+    headers["anthropic-beta"] = ",".join(beta for beta in betas if isinstance(beta, str))
+    return headers
 
 
 TRACKS_TOOL_INPUT = (
