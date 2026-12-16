@@ -216,6 +216,20 @@ class TestFoundryResourceFromEnvironment:
         with pytest.raises(ValueError, match="base_url and resource are mutually exclusive"):
             client_class(api_key="foundry-key")
 
+    async def test_token_that_is_not_a_string_is_not_printed(self) -> None:
+        token = ("secret-token", 1767225600)
+
+        client = AnthropicFoundry(resource="example-resource", azure_ad_token_provider=lambda: token)  # type: ignore
+        with pytest.raises(ValueError, match="tuple") as sync_error:
+            client._prepare_options(FinalRequestOptions(method="post", url="/v1/messages"))
+
+        async_client = AsyncAnthropicFoundry(resource="example-resource", azure_ad_token_provider=lambda: token)  # type: ignore
+        with pytest.raises(ValueError, match="tuple") as async_error:
+            await async_client._prepare_options(FinalRequestOptions(method="post", url="/v1/messages"))
+
+        for error in (sync_error, async_error):
+            assert "secret-token" not in str(error.value)
+
 
 class TestFoundryDoesNotLeakAnthropicAPIKey:
     """A stray ANTHROPIC_API_KEY in the environment must never be sent to the
