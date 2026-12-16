@@ -5,6 +5,7 @@ from typing_extensions import override
 
 import httpx2
 import pytest
+import httpcore2
 
 from anthropic import (
     Anthropic,
@@ -12,6 +13,12 @@ from anthropic import (
     AsyncAnthropic,
     APITimeoutError,
     APIConnectionError,
+)
+from anthropic._response import (
+    APIResponse,
+    AsyncAPIResponse,
+    to_streamed_response_wrapper,
+    async_to_streamed_response_wrapper,
 )
 from anthropic._streaming import Stream, AsyncStream, ServerSentEvent
 from anthropic._exceptions import APIStatusError
@@ -220,8 +227,30 @@ async def test_special_new_line_character(
 READ_FAILURES: dict[str, tuple[type[Exception], type[APIConnectionError], str]] = {
     "dropped": (httpx2.RemoteProtocolError, APIConnectionError, "Connection to example.com failed: failed"),
     "timed out": (httpx2.ReadTimeout, APITimeoutError, "Request to example.com timed out after 5s"),
-    "not an httpx2 error": (RuntimeError, APIConnectionError, "Connection error."),
+    "not an httpx2 error": (httpcore2.ConnectionNotAvailable, APIConnectionError, "Connection error."),
 }
+
+
+RAW_READS = ["read", "iter_lines", "http_response"]
+
+
+def read_raw(response: APIResponse[Any], read: str) -> None:
+    if read == "read":
+        response.read()
+    elif read == "iter_lines":
+        list(response.iter_lines())
+    else:
+        response.http_response.read()
+
+
+async def async_read_raw(response: AsyncAPIResponse[Any], read: str) -> None:
+    if read == "read":
+        await response.read()
+    elif read == "iter_lines":
+        async for _ in response.iter_lines():
+            pass
+    else:
+        await response.http_response.aread()
 
 
 # The test suite turns warnings, and exceptions that nothing can catch, into failures, so every test checks for silence.
@@ -291,12 +320,52 @@ class TestSync:
         assert str(exc_info.value) == message
         assert exc_info.value.__cause__ is body.error
 
-    def test_sdk_error_from_read_is_not_wrapped(self, client: Anthropic) -> None:
-        body = FailingBody(AnthropicError("failed"))
+    @pytest.mark.parametrize("read", RAW_READS)
+    def test_failed_read_of_raw_response_raises_connection_error(self, client: Anthropic, read: str) -> None:
+        body = FailingBody(httpx2.RemoteProtocolError("dropped"))
+
+        with to_streamed_response_wrapper(requester(client, body))() as response:
+            with pytest.raises(APIConnectionError) as exc_info:
+                read_raw(response, read)
+
+        assert exc_info.value.__cause__ is body.error
+
+    @pytest.mark.parametrize("stream", [True, False], ids=["streamed", "not streamed"])
+    def test_cut_off_error_body_raises_status_error(self, client: Anthropic, stream: bool) -> None:
+        requests: list[httpx2.Request] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(400, stream=FailingBody(httpx2.RemoteProtocolError("dropped")))
+
+        client = client.with_options(http_client=httpx2.Client(transport=httpx2.MockTransport(respond)))
+
+        with pytest.raises(APIStatusError) as exc_info:
+            client.get("/stream", cast_to=object, stream=stream, stream_cls=Stream[object])
+
+        assert exc_info.value.status_code == 400
+        assert len(requests) == 1
+
+    def test_response_without_stream(self, client: Anthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        response = httpx2.Response(200, request=httpx2.Request("GET", "https://example.com"))
+        del response.stream
+
+        def send(*_: object, **__: object) -> httpx2.Response:
+            return response
+
+        monkeypatch.setattr(httpx2.Client, "send", send)
+
+        stream = client.get("/stream", cast_to=object, stream=True, stream_cls=Stream[object])
+
+        assert stream.response is response
+
+    @pytest.mark.parametrize("error", [AnthropicError, RuntimeError])
+    def test_other_error_from_read_is_not_wrapped(self, client: Anthropic, error: type[Exception]) -> None:
+        body = FailingBody(error("failed"))
         stream = requester(client, body)()
         next(stream)
 
-        with pytest.raises(AnthropicError) as exc_info:
+        with pytest.raises(error) as exc_info:
             next(stream)
 
         assert exc_info.value is body.error
@@ -367,12 +436,58 @@ class TestAsync:
         assert str(exc_info.value) == message
         assert exc_info.value.__cause__ is body.error
 
-    async def test_sdk_error_from_read_is_not_wrapped(self, async_client: AsyncAnthropic) -> None:
-        body = FailingBody(AnthropicError("failed"))
+    @pytest.mark.parametrize("read", RAW_READS)
+    async def test_failed_read_of_raw_response_raises_connection_error(
+        self, async_client: AsyncAnthropic, read: str
+    ) -> None:
+        body = FailingBody(httpx2.RemoteProtocolError("dropped"))
+
+        async with async_to_streamed_response_wrapper(async_requester(async_client, body))() as response:
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_read_raw(response, read)
+
+        assert exc_info.value.__cause__ is body.error
+
+    @pytest.mark.parametrize("stream", [True, False], ids=["streamed", "not streamed"])
+    async def test_cut_off_error_body_raises_status_error(self, async_client: AsyncAnthropic, stream: bool) -> None:
+        requests: list[httpx2.Request] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(400, stream=FailingBody(httpx2.RemoteProtocolError("dropped")))
+
+        async_client = async_client.with_options(
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+        )
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await async_client.get("/stream", cast_to=object, stream=stream, stream_cls=AsyncStream[object])
+
+        assert exc_info.value.status_code == 400
+        assert len(requests) == 1
+
+    async def test_response_without_stream(self, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        response = httpx2.Response(200, request=httpx2.Request("GET", "https://example.com"))
+        del response.stream
+
+        async def send(*_: object, **__: object) -> httpx2.Response:
+            return response
+
+        monkeypatch.setattr(httpx2.AsyncClient, "send", send)
+
+        stream = await async_client.get("/stream", cast_to=object, stream=True, stream_cls=AsyncStream[object])
+
+        assert stream.response is response
+
+    @pytest.mark.parametrize("error", [AnthropicError, RuntimeError])
+    async def test_other_error_from_read_is_not_wrapped(
+        self, async_client: AsyncAnthropic, error: type[Exception]
+    ) -> None:
+        body = FailingBody(error("failed"))
         stream = await async_requester(async_client, body)()
         await anext(stream)
 
-        with pytest.raises(AnthropicError) as exc_info:
+        with pytest.raises(error) as exc_info:
             await anext(stream)
 
         assert exc_info.value is body.error

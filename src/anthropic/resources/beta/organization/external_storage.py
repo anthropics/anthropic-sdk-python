@@ -17,9 +17,7 @@ from ...._response import (
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.beta.organization import (
-    external_storage_create_params,
-)
+from ....types.beta.organization import external_storage_create_params
 from ....types.anthropic_beta_param import AnthropicBetaParam
 from ....types.beta.organization.beta_external_storage import BetaExternalStorage
 from ....types.beta.organization.beta_deleted_external_storage import BetaDeletedExternalStorage

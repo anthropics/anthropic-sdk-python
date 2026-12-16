@@ -61,7 +61,8 @@ class WorkspaceCreateParams(TypedDict, total=False):
 
     Every inference request through the Workspace must then name this user profile;
     the API rejects a request that names none or a different one. The user profile
-    can't be replaced or removed later; only deleting the user profile clears it.
+    can't be replaced or removed later, and it can't be deleted until every
+    Workspace that has it is archived.
     """
 
     betas: List[AnthropicBetaParam]

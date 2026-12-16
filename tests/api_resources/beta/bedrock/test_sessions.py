@@ -9,13 +9,8 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsDeletedSession,
-)
-from anthropic.types.beta.bedrock import (
-    BetaManagedAgentsBedrockSession,
-    BetaManagedAgentsBedrockSessionListItem,
-)
+from anthropic.types.beta import BetaManagedAgentsDeletedSession
+from anthropic.types.beta.bedrock import BetaManagedAgentsBedrockSession, BetaManagedAgentsBedrockSessionListItem
 from anthropic.resources.beta.bedrock.bedrock import Bedrock, AsyncBedrock
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")

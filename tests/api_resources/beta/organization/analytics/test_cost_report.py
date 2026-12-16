@@ -20,7 +20,7 @@ class TestCostReport:
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
         cost_report = client.beta.organization.analytics.cost_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncReportPageCursor[BetaAnalyticsCostReportTimeBucket], cost_report, path=["response"])
@@ -28,7 +28,7 @@ class TestCostReport:
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         cost_report = client.beta.organization.analytics.cost_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             bucket_width="1d",
             claude_tag_categories=["engaged"],
             claude_tag_user_ids=["U0123ABCDEF"],
@@ -51,7 +51,7 @@ class TestCostReport:
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
         response = client.beta.organization.analytics.cost_report.with_raw_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
 
@@ -63,7 +63,7 @@ class TestCostReport:
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
         with client.beta.organization.analytics.cost_report.with_streaming_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -83,7 +83,7 @@ class TestAsyncCostReport:
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
         cost_report = await async_client.beta.organization.analytics.cost_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncReportPageCursor[BetaAnalyticsCostReportTimeBucket], cost_report, path=["response"])
@@ -91,7 +91,7 @@ class TestAsyncCostReport:
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         cost_report = await async_client.beta.organization.analytics.cost_report.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             bucket_width="1d",
             claude_tag_categories=["engaged"],
             claude_tag_user_ids=["U0123ABCDEF"],
@@ -114,7 +114,7 @@ class TestAsyncCostReport:
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.analytics.cost_report.with_raw_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         )
 
@@ -126,7 +126,7 @@ class TestAsyncCostReport:
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.analytics.cost_report.with_streaming_response.list(
-            starting_at=parse_datetime("2019-12-27T18:11:19.117Z"),
+            starting_at=parse_datetime("2026-09-01T00:00:00Z"),
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed

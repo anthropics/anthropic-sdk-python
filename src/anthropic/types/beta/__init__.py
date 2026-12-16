@@ -121,6 +121,7 @@ from .beta_server_tool_caller import BetaServerToolCaller as BetaServerToolCalle
 from .beta_tool_bash_20241022 import BetaToolBash20241022 as BetaToolBash20241022
 from .beta_tool_bash_20250124 import BetaToolBash20250124 as BetaToolBash20250124
 from .beta_user_message_param import BetaUserMessageParam as BetaUserMessageParam
+from .beta_wait_tool_20261101 import BetaWaitTool20261101 as BetaWaitTool20261101
 from .beta_webhook_event_data import BetaWebhookEventData as BetaWebhookEventData
 from .environment_list_params import EnvironmentListParams as EnvironmentListParams
 from .beta_browser_find_config import BetaBrowserFindConfig as BetaBrowserFindConfig
@@ -201,6 +202,7 @@ from .beta_output_tokens_details import BetaOutputTokensDetails as BetaOutputTok
 from .beta_server_tool_use_block import BetaServerToolUseBlock as BetaServerToolUseBlock
 from .beta_thinking_config_param import BetaThinkingConfigParam as BetaThinkingConfigParam
 from .beta_tool_choice_any_param import BetaToolChoiceAnyParam as BetaToolChoiceAnyParam
+from .beta_user_profile_programs import BetaUserProfilePrograms as BetaUserProfilePrograms
 from .beta_web_fetch_block_param import BetaWebFetchBlockParam as BetaWebFetchBlockParam
 from .beta_web_fetch_url_sources import BetaWebFetchURLSources as BetaWebFetchURLSources
 from .deployment_run_list_params import DeploymentRunListParams as DeploymentRunListParams
@@ -248,6 +250,7 @@ from .beta_compaction_config_param import BetaCompactionConfigParam as BetaCompa
 from .beta_computer_hold_key_input import BetaComputerHoldKeyInput as BetaComputerHoldKeyInput
 from .beta_computer_tool_use_block import BetaComputerToolUseBlock as BetaComputerToolUseBlock
 from .beta_file_image_source_param import BetaFileImageSourceParam as BetaFileImageSourceParam
+from .beta_invalid_tag_value_error import BetaInvalidTagValueError as BetaInvalidTagValueError
 from .beta_managed_agents_schedule import BetaManagedAgentsSchedule as BetaManagedAgentsSchedule
 from .beta_mcp_tool_default_config import BetaMCPToolDefaultConfig as BetaMCPToolDefaultConfig
 from .beta_message_iteration_usage import BetaMessageIterationUsage as BetaMessageIterationUsage
@@ -260,6 +263,7 @@ from .beta_server_tools_capability import BetaServerToolsCapability as BetaServe
 from .beta_token_task_budget_param import BetaTokenTaskBudgetParam as BetaTokenTaskBudgetParam
 from .beta_tool_result_block_param import BetaToolResultBlockParam as BetaToolResultBlockParam
 from .beta_tool_uses_trigger_param import BetaToolUsesTriggerParam as BetaToolUsesTriggerParam
+from .beta_user_profile_cyber_tier import BetaUserProfileCyberTier as BetaUserProfileCyberTier
 from .beta_web_fetch_tool_20250910 import BetaWebFetchTool20250910 as BetaWebFetchTool20250910
 from .beta_web_fetch_tool_20260209 import BetaWebFetchTool20260209 as BetaWebFetchTool20260209
 from .beta_web_fetch_tool_20260309 import BetaWebFetchTool20260309 as BetaWebFetchTool20260309
@@ -294,7 +298,9 @@ from .beta_raw_message_stream_event import BetaRawMessageStreamEvent as BetaRawM
 from .beta_server_tool_caller_param import BetaServerToolCallerParam as BetaServerToolCallerParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param as BetaToolBash20241022Param
 from .beta_tool_bash_20250124_param import BetaToolBash20250124Param as BetaToolBash20250124Param
-from .beta_user_profile_trust_grant import BetaUserProfileTrustGrant as BetaUserProfileTrustGrant
+from .beta_user_profile_efs_feature import BetaUserProfileEfsFeature as BetaUserProfileEfsFeature
+from .beta_user_profile_efs_program import BetaUserProfileEfsProgram as BetaUserProfileEfsProgram
+from .beta_wait_tool_20261101_param import BetaWaitTool20261101Param as BetaWaitTool20261101Param
 from .beta_web_fetch_url_source_all import BetaWebFetchURLSourceAll as BetaWebFetchURLSourceAll
 from .beta_web_search_tool_20250305 import BetaWebSearchTool20250305 as BetaWebSearchTool20250305
 from .beta_web_search_tool_20260209 import BetaWebSearchTool20260209 as BetaWebSearchTool20260209
@@ -374,6 +380,7 @@ from .beta_tool_computer_use_20250124 import BetaToolComputerUse20250124 as Beta
 from .beta_tool_computer_use_20251124 import BetaToolComputerUse20251124 as BetaToolComputerUse20251124
 from .beta_tool_reference_block_param import BetaToolReferenceBlockParam as BetaToolReferenceBlockParam
 from .beta_unrestricted_network_param import BetaUnrestrictedNetworkParam as BetaUnrestrictedNetworkParam
+from .beta_user_profile_cyber_program import BetaUserProfileCyberProgram as BetaUserProfileCyberProgram
 from .beta_advisor_tool_20260301_param import BetaAdvisorTool20260301Param as BetaAdvisorTool20260301Param
 from .beta_browser_double_click_config import BetaBrowserDoubleClickConfig as BetaBrowserDoubleClickConfig
 from .beta_browser_find_tool_use_block import BetaBrowserFindToolUseBlock as BetaBrowserFindToolUseBlock
@@ -416,6 +423,7 @@ from .beta_server_tool_caller_20260120 import BetaServerToolCaller20260120 as Be
 from .beta_server_tool_use_block_param import BetaServerToolUseBlockParam as BetaServerToolUseBlockParam
 from .beta_tool_change_tool_definition import BetaToolChangeToolDefinition as BetaToolChangeToolDefinition
 from .beta_user_profile_enrollment_url import BetaUserProfileEnrollmentURL as BetaUserProfileEnrollmentURL
+from .beta_user_profile_program_status import BetaUserProfileProgramStatus as BetaUserProfileProgramStatus
 from .beta_web_fetch_tool_result_block import BetaWebFetchToolResultBlock as BetaWebFetchToolResultBlock
 from .beta_web_fetch_url_source_except import BetaWebFetchURLSourceExcept as BetaWebFetchURLSourceExcept
 from .beta_web_fetch_url_sources_param import BetaWebFetchURLSourcesParam as BetaWebFetchURLSourcesParam
@@ -533,6 +541,7 @@ from .beta_computer_left_click_drag_config import BetaComputerLeftClickDragConfi
 from .beta_computer_left_mouse_down_config import BetaComputerLeftMouseDownConfig as BetaComputerLeftMouseDownConfig
 from .beta_computer_toolset_20260801_param import BetaComputerToolset20260801Param as BetaComputerToolset20260801Param
 from .beta_context_management_config_param import BetaContextManagementConfigParam as BetaContextManagementConfigParam
+from .beta_invalid_tag_value_error_details import BetaInvalidTagValueErrorDetails as BetaInvalidTagValueErrorDetails
 from .beta_managed_agents_bash_tool_config import BetaManagedAgentsBashToolConfig as BetaManagedAgentsBashToolConfig
 from .beta_managed_agents_edit_tool_config import BetaManagedAgentsEditToolConfig as BetaManagedAgentsEditToolConfig
 from .beta_managed_agents_effort_low_param import BetaManagedAgentsEffortLowParam as BetaManagedAgentsEffortLowParam
@@ -548,6 +557,10 @@ from .beta_tool_text_editor_20241022_param import BetaToolTextEditor20241022Para
 from .beta_tool_text_editor_20250124_param import BetaToolTextEditor20250124Param as BetaToolTextEditor20250124Param
 from .beta_tool_text_editor_20250429_param import BetaToolTextEditor20250429Param as BetaToolTextEditor20250429Param
 from .beta_tool_text_editor_20250728_param import BetaToolTextEditor20250728Param as BetaToolTextEditor20250728Param
+from .beta_user_profile_cyber_requirements import BetaUserProfileCyberRequirements as BetaUserProfileCyberRequirements
+from .beta_user_profile_enforcement_action import BetaUserProfileEnforcementAction as BetaUserProfileEnforcementAction
+from .beta_user_profile_enforcement_status import BetaUserProfileEnforcementStatus as BetaUserProfileEnforcementStatus
+from .beta_user_profile_policy_attestation import BetaUserProfilePolicyAttestation as BetaUserProfilePolicyAttestation
 from .beta_web_fetch_url_source_none_param import BetaWebFetchURLSourceNoneParam as BetaWebFetchURLSourceNoneParam
 from .beta_web_fetch_url_source_only_param import BetaWebFetchURLSourceOnlyParam as BetaWebFetchURLSourceOnlyParam
 from .beta_advisor_tool_result_error_object import BetaAdvisorToolResultErrorObject as BetaAdvisorToolResultErrorObject
@@ -572,6 +585,9 @@ from .beta_fallback_message_iteration_usage import (
 )
 from .beta_human_review_not_available_error import BetaHumanReviewNotAvailableError as BetaHumanReviewNotAvailableError
 from .beta_invalid_config_type_change_error import BetaInvalidConfigTypeChangeError as BetaInvalidConfigTypeChangeError
+from .beta_legal_attestation_required_error import (
+    BetaLegalAttestationRequiredError as BetaLegalAttestationRequiredError,
+)
 from .beta_managed_agents_agent_tool_config import BetaManagedAgentsAgentToolConfig as BetaManagedAgentsAgentToolConfig
 from .beta_managed_agents_always_ask_policy import BetaManagedAgentsAlwaysAskPolicy as BetaManagedAgentsAlwaysAskPolicy
 from .beta_managed_agents_auto_policy_param import BetaManagedAgentsAutoPolicyParam as BetaManagedAgentsAutoPolicyParam
@@ -749,6 +765,9 @@ from .beta_managed_agents_effort_medium_param import (
 from .beta_managed_agents_model_config_params import (
     BetaManagedAgentsModelConfigParams as BetaManagedAgentsModelConfigParams,
 )
+from .beta_managed_agents_session_async_tools import (
+    BetaManagedAgentsSessionAsyncTools as BetaManagedAgentsSessionAsyncTools,
+)
 from .beta_managed_agents_session_usage_event import (
     BetaManagedAgentsSessionUsageEvent as BetaManagedAgentsSessionUsageEvent,
 )
@@ -871,6 +890,9 @@ from .beta_tool_search_tool_result_block_param import (
 )
 from .beta_tool_search_tool_result_error_param import (
     BetaToolSearchToolResultErrorParam as BetaToolSearchToolResultErrorParam,
+)
+from .beta_user_profile_enforcement_action_ban import (
+    BetaUserProfileEnforcementActionBan as BetaUserProfileEnforcementActionBan,
 )
 from .beta_web_fetch_url_source_tool_reference import (
     BetaWebFetchURLSourceToolReference as BetaWebFetchURLSourceToolReference,
@@ -1115,6 +1137,12 @@ from .beta_managed_agents_session_resource_config import (
 from .beta_response_browser_scroll_tool_use_block import (
     BetaResponseBrowserScrollToolUseBlock as BetaResponseBrowserScrollToolUseBlock,
 )
+from .beta_user_profile_enforcement_action_reason import (
+    BetaUserProfileEnforcementActionReason as BetaUserProfileEnforcementActionReason,
+)
+from .beta_user_profile_policy_attestation_params import (
+    BetaUserProfilePolicyAttestationParams as BetaUserProfilePolicyAttestationParams,
+)
 from .beta_webhook_deployment_archived_event_data import (
     BetaWebhookDeploymentArchivedEventData as BetaWebhookDeploymentArchivedEventData,
 )
@@ -1229,6 +1257,9 @@ from .beta_human_review_not_available_error_details import (
 from .beta_invalid_config_type_change_error_details import (
     BetaInvalidConfigTypeChangeErrorDetails as BetaInvalidConfigTypeChangeErrorDetails,
 )
+from .beta_legal_attestation_required_error_details import (
+    BetaLegalAttestationRequiredErrorDetails as BetaLegalAttestationRequiredErrorDetails,
+)
 from .beta_managed_agents_always_allow_policy_param import (
     BetaManagedAgentsAlwaysAllowPolicyParam as BetaManagedAgentsAlwaysAllowPolicyParam,
 )
@@ -1289,6 +1320,9 @@ from .beta_managed_agents_multiagent_advisor_enabled import (
 from .beta_managed_agents_session_agent_update_param import (
     BetaManagedAgentsSessionAgentUpdateParam as BetaManagedAgentsSessionAgentUpdateParam,
 )
+from .beta_managed_agents_session_async_tools_params import (
+    BetaManagedAgentsSessionAsyncToolsParams as BetaManagedAgentsSessionAsyncToolsParams,
+)
 from .beta_managed_agents_session_multiagent20261001 import (
     BetaManagedAgentsSessionMultiagent20261001 as BetaManagedAgentsSessionMultiagent20261001,
 )
@@ -1309,6 +1343,9 @@ from .beta_response_browser_scroll_to_tool_use_block import (
 )
 from .beta_response_computer_hold_key_tool_use_block import (
     BetaResponseComputerHoldKeyToolUseBlock as BetaResponseComputerHoldKeyToolUseBlock,
+)
+from .beta_user_profile_enforcement_action_next_step import (
+    BetaUserProfileEnforcementActionNextStep as BetaUserProfileEnforcementActionNextStep,
 )
 from .beta_user_profile_external_user_details_params import (
     BetaUserProfileExternalUserDetailsParams as BetaUserProfileExternalUserDetailsParams,
@@ -1352,6 +1389,9 @@ from .beta_managed_agents_multiagent_workflows_params import (
 from .beta_managed_agents_outcome_evaluation_resource import (
     BetaManagedAgentsOutcomeEvaluationResource as BetaManagedAgentsOutcomeEvaluationResource,
 )
+from .beta_managed_agents_session_async_tools_enabled import (
+    BetaManagedAgentsSessionAsyncToolsEnabled as BetaManagedAgentsSessionAsyncToolsEnabled,
+)
 from .beta_managed_agents_web_fetch_url_source_except import (
     BetaManagedAgentsWebFetchURLSourceExcept as BetaManagedAgentsWebFetchURLSourceExcept,
 )
@@ -1375,6 +1415,12 @@ from .beta_response_tool_change_mcp_toolset_reference import (
 )
 from .beta_tool_search_tool_search_result_block_param import (
     BetaToolSearchToolSearchResultBlockParam as BetaToolSearchToolSearchResultBlockParam,
+)
+from .beta_user_profile_policy_attestation_definition import (
+    BetaUserProfilePolicyAttestationDefinition as BetaUserProfilePolicyAttestationDefinition,
+)
+from .beta_user_profile_policy_attestation_list_match import (
+    BetaUserProfilePolicyAttestationListMatch as BetaUserProfilePolicyAttestationListMatch,
 )
 from .beta_web_search_tool_request_error_object_param import (
     BetaWebSearchToolRequestErrorObjectParam as BetaWebSearchToolRequestErrorObjectParam,
@@ -1415,6 +1461,9 @@ from .beta_managed_agents_multiagent_subagents_enabled import (
 from .beta_managed_agents_multiagent_workflows_enabled import (
     BetaManagedAgentsMultiagentWorkflowsEnabled as BetaManagedAgentsMultiagentWorkflowsEnabled,
 )
+from .beta_managed_agents_session_async_tools_disabled import (
+    BetaManagedAgentsSessionAsyncToolsDisabled as BetaManagedAgentsSessionAsyncToolsDisabled,
+)
 from .beta_managed_agents_session_multiagent_subagents import (
     BetaManagedAgentsSessionMultiagentSubagents as BetaManagedAgentsSessionMultiagentSubagents,
 )
@@ -1447,6 +1496,12 @@ from .beta_response_computer_mouse_move_tool_use_block import (
 )
 from .beta_response_computer_screenshot_tool_use_block import (
     BetaResponseComputerScreenshotToolUseBlock as BetaResponseComputerScreenshotToolUseBlock,
+)
+from .beta_user_profile_enforcement_action_restriction import (
+    BetaUserProfileEnforcementActionRestriction as BetaUserProfileEnforcementActionRestriction,
+)
+from .beta_user_profile_policy_attestation_unspecified import (
+    BetaUserProfilePolicyAttestationUnspecified as BetaUserProfilePolicyAttestationUnspecified,
 )
 from .beta_webhook_deployment_run_succeeded_event_data import (
     BetaWebhookDeploymentRunSucceededEventData as BetaWebhookDeploymentRunSucceededEventData,
@@ -1682,6 +1737,12 @@ from .beta_response_computer_left_click_drag_tool_use_block import (
 from .beta_response_computer_left_mouse_down_tool_use_block import (
     BetaResponseComputerLeftMouseDownToolUseBlock as BetaResponseComputerLeftMouseDownToolUseBlock,
 )
+from .beta_user_profile_policy_attestation_definition_param import (
+    BetaUserProfilePolicyAttestationDefinitionParam as BetaUserProfilePolicyAttestationDefinitionParam,
+)
+from .beta_user_profile_policy_attestation_list_match_param import (
+    BetaUserProfilePolicyAttestationListMatchParam as BetaUserProfilePolicyAttestationListMatchParam,
+)
 from .beta_web_search_tool_result_block_param_content_param import (
     BetaWebSearchToolResultBlockParamContentParam as BetaWebSearchToolResultBlockParamContentParam,
 )
@@ -1697,6 +1758,9 @@ from .beta_managed_agents_multiagent_predefined_agent_params import (
 from .beta_managed_agents_service_account_execution_identity import (
     BetaManagedAgentsServiceAccountExecutionIdentity as BetaManagedAgentsServiceAccountExecutionIdentity,
 )
+from .beta_managed_agents_session_async_tools_enabled_params import (
+    BetaManagedAgentsSessionAsyncToolsEnabledParams as BetaManagedAgentsSessionAsyncToolsEnabledParams,
+)
 from .beta_managed_agents_agent_toolset_default_config_params import (
     BetaManagedAgentsAgentToolsetDefaultConfigParams as BetaManagedAgentsAgentToolsetDefaultConfigParams,
 )
@@ -1708,6 +1772,9 @@ from .beta_managed_agents_multiagent_subagents_enabled_params import (
 )
 from .beta_managed_agents_multiagent_workflows_enabled_params import (
     BetaManagedAgentsMultiagentWorkflowsEnabledParams as BetaManagedAgentsMultiagentWorkflowsEnabledParams,
+)
+from .beta_managed_agents_session_async_tools_disabled_params import (
+    BetaManagedAgentsSessionAsyncToolsDisabledParams as BetaManagedAgentsSessionAsyncToolsDisabledParams,
 )
 from .beta_managed_agents_session_creation_rejected_run_error import (
     BetaManagedAgentsSessionCreationRejectedRunError as BetaManagedAgentsSessionCreationRejectedRunError,

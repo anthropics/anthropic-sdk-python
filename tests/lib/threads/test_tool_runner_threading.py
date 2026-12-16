@@ -32,6 +32,7 @@ from .helpers import (
     FALLBACK_ITERATIONS,
     CONTEXT_MANAGEMENT_BETA,
     STRUCTURED_OUTPUTS_BETA,
+    RUNNER_CHANGES_OF_NO_FIELD,
     NEW_SYSTEM_WITH_ANOTHER_HISTORY,
     Forecast,
     LoopBody,
@@ -218,6 +219,58 @@ class TestToolRunnerThreading:
             history,
             [*history, tool_use("toolu_e"), tool_result("toolu_e")],
         ]
+
+    @RESPONSE_KINDS
+    def test_runner_keeps_threading_when_the_thread_is_lost_again_after_a_request_field_changed(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            respond("msg_a", tool_use_id="toolu_a"),
+            THREAD_NOT_FOUND,
+            respond("msg_c", tool_use_id="toolu_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e", tool_use_id="toolu_e"),
+            respond("msg_f", "Sunny."),
+        )
+        runner = make_runner(stream=stream)
+
+        next(runner)
+        runner.set_messages_params(lambda params: {**params, "max_tokens": 2048})
+        next(runner)
+        runner.set_messages_params(lambda params: {**params, "max_tokens": 4096})
+        runner.until_done()
+
+        assert [(body.get("thread"), body["max_tokens"]) for body in request_bodies(respx_mock)] == [
+            (CREATE, MAX_TOKENS),
+            (continue_from("msg_a"), 2048),
+            (CREATE, 2048),
+            (continue_from("msg_c"), 4096),
+            (CREATE, 4096),
+            (continue_from("msg_e"), 4096),
+        ]
+
+    @RESPONSE_KINDS
+    @RUNNER_CHANGES_OF_NO_FIELD
+    def test_runner_continues_without_a_thread_when_the_thread_is_lost_again_and_no_request_field_changed(
+        self, respx_mock: MockRouter, change: Callable[[Any], object], respond: Any, stream: bool
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            respond("msg_a", tool_use_id="toolu_a"),
+            THREAD_NOT_FOUND,
+            respond("msg_c", tool_use_id="toolu_c"),
+            THREAD_NOT_FOUND,
+            respond("msg_e", "Sunny."),
+        )
+        runner = make_runner(stream=stream, betas=[INLINE_TOOLS_BETA])
+
+        next(runner)
+        next(runner)
+        change(runner)
+        runner.until_done()
+
+        assert request_threads(respx_mock)[2:] == [CREATE, continue_from("msg_c"), None]
 
     @RESPONSE_KINDS
     def test_runner_goes_on_under_a_new_thread_after_a_reply_from_a_fallback_model(

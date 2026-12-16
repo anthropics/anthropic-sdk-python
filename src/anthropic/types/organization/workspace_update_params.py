@@ -45,8 +45,8 @@ class WorkspaceUpdateParams(TypedDict, total=False):
 
     Every inference request through the Workspace must then name this user profile;
     the API rejects a request that names none or a different one. Once set, it can't
-    be replaced or removed (sending the same ID again changes nothing); only
-    deleting the user profile clears it. It can't be set on a Workspace whose
-    External Key isn't bound to this user profile. The default Workspace can't have
-    a user profile.
+    be replaced or removed (sending the same ID again changes nothing), and the user
+    profile can't be deleted until every Workspace that has it is archived. It can't
+    be set on a Workspace whose External Key isn't bound to this user profile. The
+    default Workspace can't have a user profile.
     """

@@ -476,7 +476,7 @@ def build_events(
         content_block = message_snapshot.content[event.index]
 
         event_to_fire = build(
-            ParsedBetaContentBlockStopEvent,
+            ParsedBetaContentBlockStopEvent[ResponseFormatT],
             type="content_block_stop",
             index=event.index,
             content_block=content_block,

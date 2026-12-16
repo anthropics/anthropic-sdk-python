@@ -7,6 +7,7 @@ from .beta_managed_agents_budget_limit import BetaManagedAgentsBudgetLimit
 from .beta_managed_agents_session_agent import BetaManagedAgentsSessionAgent
 from .beta_managed_agents_session_stats import BetaManagedAgentsSessionStats
 from .beta_managed_agents_session_usage import BetaManagedAgentsSessionUsage
+from .beta_managed_agents_session_async_tools import BetaManagedAgentsSessionAsyncTools
 from .sessions.beta_managed_agents_session_resource import BetaManagedAgentsSessionResource
 from .beta_managed_agents_outcome_evaluation_resource import BetaManagedAgentsOutcomeEvaluationResource
 
@@ -26,6 +27,12 @@ class BetaManagedAgentsSession(BaseModel):
 
     archived_at: Optional[datetime] = None
     """When the session was archived. Null if not archived."""
+
+    async_tools: BetaManagedAgentsSessionAsyncTools
+    """
+    Whether the agent can keep working and respond to messages while its tool calls
+    run.
+    """
 
     budget: Optional[BetaManagedAgentsBudgetLimit] = None
     """The session's enforced spend ceiling, or null when no budget is set."""

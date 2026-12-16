@@ -5,8 +5,8 @@ from typing_extensions import Literal
 from ....._models import BaseModel
 from .beta_compliance_review_transcript import BetaComplianceReviewTranscript
 from .beta_compliance_review_case_status import BetaComplianceReviewCaseStatus
+from .beta_compliance_review_refusal_action import BetaComplianceReviewRefusalAction
 from .beta_compliance_review_policy_category import BetaComplianceReviewPolicyCategory
-from .beta_compliance_review_enforcement_action import BetaComplianceReviewEnforcementAction
 
 __all__ = ["BetaComplianceReviewCase"]
 
@@ -22,8 +22,11 @@ class BetaComplianceReviewCase(BaseModel):
     created_at: datetime
     """When Anthropic sent the case. The time you have to respond starts here."""
 
-    enforcement_action: Optional[BetaComplianceReviewEnforcementAction] = None
-    """The action that Anthropic took before it sent the case. Null when it took none."""
+    enforcement_action: Optional[BetaComplianceReviewRefusalAction] = None
+    """The action that Anthropic took before it sent the case.
+
+    Null when none of this field's types applied to the case at that time.
+    """
 
     organization_id: str
     """

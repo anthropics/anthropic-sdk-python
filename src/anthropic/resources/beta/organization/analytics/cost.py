@@ -18,9 +18,8 @@ from ....._response import (
 )
 from .....pagination import SyncReportPageCursor, AsyncReportPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaAnalyticsTimeBucketWidth, BetaAnalyticsUsageCostSortOrder
 from .....types.anthropic_beta_param import AnthropicBetaParam
-from .....types.beta.organization.analytics import BetaAnalyticsCostOrderBy
+from .....types.beta.organization.analytics import cost_list_params
 from .....types.beta.organization.beta_analytics_speed import BetaAnalyticsSpeed
 from .....types.beta.organization.beta_analytics_actor_type import BetaAnalyticsActorType
 from .....types.beta.organization.beta_analytics_service_tier import BetaAnalyticsServiceTier
@@ -65,6 +64,7 @@ class Cost(SyncAPIResource):
         actor_types: Optional[List[BetaAnalyticsActorType]] | Omit = omit,
         agent_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         api_key_ids: Optional[SequenceNotStr[str]] | Omit = omit,
+        claude_project_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]] | Omit = omit,
         claude_tag_user_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         context_windows: Optional[List[BetaAnalyticsContextWindow]] | Omit = omit,
@@ -72,7 +72,7 @@ class Cost(SyncAPIResource):
         ending_at: Union[str, datetime, None] | Omit = omit,
         environment_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         exclude_deleted_users: bool | Omit = omit,
-        group_by: Optional[List[BetaAnalyticsCostGroupBy]] | Omit = omit,
+        group_by: Optional[List[Union[BetaAnalyticsCostGroupBy, str]]] | Omit = omit,
         inference_geos: Optional[List[BetaAnalyticsInferenceGeoFilter]] | Omit = omit,
         limit: int | Omit = omit,
         models: Optional[SequenceNotStr[str]] | Omit = omit,
@@ -86,6 +86,7 @@ class Cost(SyncAPIResource):
         session_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         slack_channel_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         speeds: Optional[List[BetaAnalyticsSpeed]] | Omit = omit,
+        tags: cost_list_params.Tags | Omit = omit,
         time_bucket_width: Optional[BetaAnalyticsTimeBucketWidth] | Omit = omit,
         user_profile_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         workspace_ids: Optional[SequenceNotStr[str]] | Omit = omit,
@@ -114,8 +115,9 @@ class Cost(SyncAPIResource):
         a 400 error.
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           actor_ids: Filter to usage attributed to specific identities, by tagged ID: a `user_...`,
               `svac_...` (service account), or `apikey_...` ID. An `apikey_` entry matches
@@ -136,6 +138,10 @@ class Cost(SyncAPIResource):
               `group_by[]=api_key_id` to break out per-key values; usage without a key has a
               null `api_key_id`.
 
+          claude_project_ids: Filter to usage in specific claude.ai Projects, by Project ID (for example
+              `claude_proj_...` or `chan_...`), matched exactly. Usage outside a Project never
+              matches. Use `group_by[]=claude_project_id` to break out per-Project values.
+
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
               with no category never matches. Use `group_by[]=claude_tag_category` to break
               out per-category values.
@@ -154,7 +160,9 @@ class Cost(SyncAPIResource):
 
           ending_at: End of range, exclusive. Required when `time_bucket_width` is set. Without
               `time_bucket_width`, defaults to the earlier of now and `starting_at` + 31 days.
-              The range may span at most 31 days.
+              The range may span at most 31 days. With `claude_project_id` or a tag in
+              `group_by[]`, the limit can be lower and `ending_at` can be required: see the
+              `claude_project_id` row field and `group_by[]`.
 
           environment_ids: Filter to usage incurred by Claude Managed Agents sessions that ran in specific
               environments. Use `group_by[]=environment_id` to break out per-environment
@@ -174,7 +182,23 @@ class Cost(SyncAPIResource):
               session time); `token_type` returns one row per token type, each with
               `cost_type: "tokens"`; combining both returns the per-token-type rows plus the
               web-search, code-execution and session-usage rows. When omitted, a single row
-              aggregates the whole range.
+              aggregates the whole range. Also takes up to 5 claude.ai Project tags, as
+              `tags.claude_project[<key>]`, such as `tags.claude_project[cost_code]`; these
+              don't count toward the 5 dimensions. `tags.claude_apps[<key>]` tags work the
+              same way, and the two kinds share the limit of 5. A `tags.claude_apps[<key>]`
+              tag shows the chat or session's value for usage with no `claude_project_id`, and
+              otherwise the Project's value. If the Project has no value for the key, it's
+              null. A value set on a chat or session while it's in that Project may or may not
+              count. With `time_bucket_width` "1h" or "1m", `group_by[]` takes only 1 tag.
+              Grouping by a tag has the date-range limits given on the `claude_project_id` row
+              field, and cannot be combined with `group_by[]=rbac_group_id` or the
+              `rbac_group_ids[]` filter. For those date-range limits, one
+              `tags.claude_apps[<key>]` key counts as grouping by Project. Beside
+              `claude_project_id`, it needs daily buckets or none. Beside a Project tag or
+              another `tags.claude_apps[<key>]` key, it counts as another dimension for those
+              limits, though not toward the 5 dimensions. For a parent organization's API key,
+              or where the organization can't use these tags, a request that groups by one
+              gets a 400.
 
           inference_geos: Filter to specific inference regions. `not_available` matches rows where the
               region is unset. Use `group_by[]=inference_geo` to break out per-region values.
@@ -224,13 +248,24 @@ class Cost(SyncAPIResource):
           speeds: Filter to fast or standard inference mode. Use `group_by[]=speed` to break out
               per-mode values.
 
+          tags: Filters by tag value. `tags[claude_project][cost_code][]=CC4410` matches the
+              tags of the claude.ai Project the usage ran in.
+              `tags[claude_apps][cost_code][]=CC4410` matches the value that
+              `tags.claude_apps[cost_code]` shows in `group_by[]`. Values for one key combine
+              with OR, and different keys combine with AND. An empty value matches usage with
+              no value for that key. A request may hold at most 20 values across all keys. A
+              filter's keys and values are part of the URL, so they can appear in request
+              logs. For a parent organization's API key, or where the organization can't use
+              these tags, a request with this filter gets a 400.
+
           time_bucket_width: Time-bucket granularity. When set, rows are returned per time bucket (one per
               bucket and dimension combination with usage) and each row's `starting_at` and
               `ending_at` are that bucket's bounds; the time bucket counts toward `limit`.
               `ending_at` is required when `time_bucket_width` is set, and with
-              `time_bucket_width="1m"` the range may span at most 24 hours. When omitted, each
-              row aggregates the requested range with `starting_at` and `ending_at` each
-              rounded down to the hour.
+              `time_bucket_width="1m"` the range may span at most 24 hours, or 6 hours when
+              `group_by[]` has `claude_project_id` or a tag. When omitted, each row aggregates
+              the requested range with `starting_at` and `ending_at` each rounded down to the
+              hour.
 
           user_profile_ids: Filter to usage attributed to specific user profiles, by tagged user profile ID
               (`uprof_...`). Use `group_by[]=user_profile_id` to break out per-profile values.
@@ -274,6 +309,7 @@ class Cost(SyncAPIResource):
                     "actor_types": actor_types,
                     "agent_ids": agent_ids,
                     "api_key_ids": api_key_ids,
+                    "claude_project_ids": claude_project_ids,
                     "claude_tag_categories": claude_tag_categories,
                     "claude_tag_user_ids": claude_tag_user_ids,
                     "context_windows": context_windows,
@@ -295,6 +331,7 @@ class Cost(SyncAPIResource):
                     "session_ids": session_ids,
                     "slack_channel_ids": slack_channel_ids,
                     "speeds": speeds,
+                    "tags": tags,
                     "time_bucket_width": time_bucket_width,
                     "user_profile_ids": user_profile_ids,
                     "workspace_ids": workspace_ids,
@@ -335,6 +372,7 @@ class AsyncCost(AsyncAPIResource):
         actor_types: Optional[List[BetaAnalyticsActorType]] | Omit = omit,
         agent_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         api_key_ids: Optional[SequenceNotStr[str]] | Omit = omit,
+        claude_project_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]] | Omit = omit,
         claude_tag_user_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         context_windows: Optional[List[BetaAnalyticsContextWindow]] | Omit = omit,
@@ -342,7 +380,7 @@ class AsyncCost(AsyncAPIResource):
         ending_at: Union[str, datetime, None] | Omit = omit,
         environment_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         exclude_deleted_users: bool | Omit = omit,
-        group_by: Optional[List[BetaAnalyticsCostGroupBy]] | Omit = omit,
+        group_by: Optional[List[Union[BetaAnalyticsCostGroupBy, str]]] | Omit = omit,
         inference_geos: Optional[List[BetaAnalyticsInferenceGeoFilter]] | Omit = omit,
         limit: int | Omit = omit,
         models: Optional[SequenceNotStr[str]] | Omit = omit,
@@ -356,6 +394,7 @@ class AsyncCost(AsyncAPIResource):
         session_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         slack_channel_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         speeds: Optional[List[BetaAnalyticsSpeed]] | Omit = omit,
+        tags: cost_list_params.Tags | Omit = omit,
         time_bucket_width: Optional[BetaAnalyticsTimeBucketWidth] | Omit = omit,
         user_profile_ids: Optional[SequenceNotStr[str]] | Omit = omit,
         workspace_ids: Optional[SequenceNotStr[str]] | Omit = omit,
@@ -384,8 +423,9 @@ class AsyncCost(AsyncAPIResource):
         a 400 error.
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           actor_ids: Filter to usage attributed to specific identities, by tagged ID: a `user_...`,
               `svac_...` (service account), or `apikey_...` ID. An `apikey_` entry matches
@@ -406,6 +446,10 @@ class AsyncCost(AsyncAPIResource):
               `group_by[]=api_key_id` to break out per-key values; usage without a key has a
               null `api_key_id`.
 
+          claude_project_ids: Filter to usage in specific claude.ai Projects, by Project ID (for example
+              `claude_proj_...` or `chan_...`), matched exactly. Usage outside a Project never
+              matches. Use `group_by[]=claude_project_id` to break out per-Project values.
+
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
               with no category never matches. Use `group_by[]=claude_tag_category` to break
               out per-category values.
@@ -424,7 +468,9 @@ class AsyncCost(AsyncAPIResource):
 
           ending_at: End of range, exclusive. Required when `time_bucket_width` is set. Without
               `time_bucket_width`, defaults to the earlier of now and `starting_at` + 31 days.
-              The range may span at most 31 days.
+              The range may span at most 31 days. With `claude_project_id` or a tag in
+              `group_by[]`, the limit can be lower and `ending_at` can be required: see the
+              `claude_project_id` row field and `group_by[]`.
 
           environment_ids: Filter to usage incurred by Claude Managed Agents sessions that ran in specific
               environments. Use `group_by[]=environment_id` to break out per-environment
@@ -444,7 +490,23 @@ class AsyncCost(AsyncAPIResource):
               session time); `token_type` returns one row per token type, each with
               `cost_type: "tokens"`; combining both returns the per-token-type rows plus the
               web-search, code-execution and session-usage rows. When omitted, a single row
-              aggregates the whole range.
+              aggregates the whole range. Also takes up to 5 claude.ai Project tags, as
+              `tags.claude_project[<key>]`, such as `tags.claude_project[cost_code]`; these
+              don't count toward the 5 dimensions. `tags.claude_apps[<key>]` tags work the
+              same way, and the two kinds share the limit of 5. A `tags.claude_apps[<key>]`
+              tag shows the chat or session's value for usage with no `claude_project_id`, and
+              otherwise the Project's value. If the Project has no value for the key, it's
+              null. A value set on a chat or session while it's in that Project may or may not
+              count. With `time_bucket_width` "1h" or "1m", `group_by[]` takes only 1 tag.
+              Grouping by a tag has the date-range limits given on the `claude_project_id` row
+              field, and cannot be combined with `group_by[]=rbac_group_id` or the
+              `rbac_group_ids[]` filter. For those date-range limits, one
+              `tags.claude_apps[<key>]` key counts as grouping by Project. Beside
+              `claude_project_id`, it needs daily buckets or none. Beside a Project tag or
+              another `tags.claude_apps[<key>]` key, it counts as another dimension for those
+              limits, though not toward the 5 dimensions. For a parent organization's API key,
+              or where the organization can't use these tags, a request that groups by one
+              gets a 400.
 
           inference_geos: Filter to specific inference regions. `not_available` matches rows where the
               region is unset. Use `group_by[]=inference_geo` to break out per-region values.
@@ -494,13 +556,24 @@ class AsyncCost(AsyncAPIResource):
           speeds: Filter to fast or standard inference mode. Use `group_by[]=speed` to break out
               per-mode values.
 
+          tags: Filters by tag value. `tags[claude_project][cost_code][]=CC4410` matches the
+              tags of the claude.ai Project the usage ran in.
+              `tags[claude_apps][cost_code][]=CC4410` matches the value that
+              `tags.claude_apps[cost_code]` shows in `group_by[]`. Values for one key combine
+              with OR, and different keys combine with AND. An empty value matches usage with
+              no value for that key. A request may hold at most 20 values across all keys. A
+              filter's keys and values are part of the URL, so they can appear in request
+              logs. For a parent organization's API key, or where the organization can't use
+              these tags, a request with this filter gets a 400.
+
           time_bucket_width: Time-bucket granularity. When set, rows are returned per time bucket (one per
               bucket and dimension combination with usage) and each row's `starting_at` and
               `ending_at` are that bucket's bounds; the time bucket counts toward `limit`.
               `ending_at` is required when `time_bucket_width` is set, and with
-              `time_bucket_width="1m"` the range may span at most 24 hours. When omitted, each
-              row aggregates the requested range with `starting_at` and `ending_at` each
-              rounded down to the hour.
+              `time_bucket_width="1m"` the range may span at most 24 hours, or 6 hours when
+              `group_by[]` has `claude_project_id` or a tag. When omitted, each row aggregates
+              the requested range with `starting_at` and `ending_at` each rounded down to the
+              hour.
 
           user_profile_ids: Filter to usage attributed to specific user profiles, by tagged user profile ID
               (`uprof_...`). Use `group_by[]=user_profile_id` to break out per-profile values.
@@ -544,6 +617,7 @@ class AsyncCost(AsyncAPIResource):
                     "actor_types": actor_types,
                     "agent_ids": agent_ids,
                     "api_key_ids": api_key_ids,
+                    "claude_project_ids": claude_project_ids,
                     "claude_tag_categories": claude_tag_categories,
                     "claude_tag_user_ids": claude_tag_user_ids,
                     "context_windows": context_windows,
@@ -565,6 +639,7 @@ class AsyncCost(AsyncAPIResource):
                     "session_ids": session_ids,
                     "slack_channel_ids": slack_channel_ids,
                     "speeds": speeds,
+                    "tags": tags,
                     "time_bucket_width": time_bucket_width,
                     "user_profile_ids": user_profile_ids,
                     "workspace_ids": workspace_ids,

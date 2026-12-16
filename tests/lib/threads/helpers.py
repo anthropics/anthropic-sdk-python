@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 from typing import Any, Callable, Iterable, Iterator, NamedTuple, cast, overload
-from typing_extensions import Literal, Protocol
+from typing_extensions import Literal, Protocol, override
 
 import httpx2
 import pytest
@@ -70,6 +70,23 @@ _in_place_edits: list[tuple[str, InPlaceEdit]] = [
 IN_PLACE_EDITS = pytest.mark.parametrize(
     ("field", "edit"), _in_place_edits, ids=["system_block_added", "system_block_edited", "tool_definition_edited"]
 )
+
+
+class DictProxy:
+    """Stands in for a dict as a lazy or wrapping proxy does: it reports `dict` as its class and is not one."""
+
+    def __init__(self, wrapped: dict[str, Any]) -> None:
+        self._wrapped = wrapped
+
+    @override
+    def __getattribute__(self, name: str) -> Any:
+        return dict if name == "__class__" else super().__getattribute__(name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._wrapped)
+
+    def items(self) -> Iterable[tuple[str, Any]]:
+        return self._wrapped.items()
 
 
 def make_thread(**fields: Any) -> BetaMessageThread[Any]:
@@ -794,6 +811,39 @@ ANSWERED_TURN_METHODS = pytest.mark.parametrize(
         ),
         "stream",
     ],
+)
+_turns_after_a_replay: dict[str, tuple[dict[str, Any], Callable[[Any], object], dict[str, Any], object]] = {
+    "field_updated": ({}, lambda thread: thread.update(max_tokens=2048), {}, CREATE),
+    "override_left_out": ({"max_tokens": 2048}, lambda _: None, {}, CREATE),
+    "override_given": ({}, lambda _: None, {"max_tokens": 2048}, CREATE),
+    "nothing_changed": ({}, lambda _: None, {}, None),
+    "same_override": ({"max_tokens": 2048}, lambda _: None, {"max_tokens": 2048}, None),
+    "field_updated_to_the_same_value": ({}, lambda thread: thread.update(max_tokens=MAX_TOKENS), {}, None),
+    "empty_update": ({}, lambda thread: thread.update(), {}, None),
+    "message_appended": ({}, lambda thread: thread.append(user("More")), {}, None),
+    "request_option_updated": ({}, lambda thread: thread.update(timeout=30), {}, None),
+    "timeout_given": ({}, lambda _: None, {"timeout": 30}, None),
+    "extra_headers_given": ({}, lambda _: None, {"extra_headers": {"x-trace": "1"}}, None),
+}
+TURNS_AFTER_A_REPLAY = pytest.mark.parametrize(
+    ("replay_overrides", "change", "overrides", "resent_with"),
+    list(_turns_after_a_replay.values()),
+    ids=list(_turns_after_a_replay),
+)
+"""The overrides of a replay, what the caller does after it, the overrides of the next turn, and the `thread` that turn
+is sent again with once the server has not found its thread either."""
+
+
+def _same_params(params: Any) -> Any:
+    return params
+
+
+_runner_changes_of_no_field: dict[str, Callable[[Any], object]] = {
+    "same_params": lambda runner: runner.set_messages_params(_same_params),
+    "tool_added": lambda runner: runner.add_tools({"name": "noop", "input_schema": {"type": "object"}}),
+}
+RUNNER_CHANGES_OF_NO_FIELD = pytest.mark.parametrize(
+    "change", list(_runner_changes_of_no_field.values()), ids=list(_runner_changes_of_no_field)
 )
 FAILURES_BEFORE_A_REPLY = pytest.mark.parametrize(
     "failure",

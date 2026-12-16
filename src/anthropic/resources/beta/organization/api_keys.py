@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 from typing_extensions import Literal
 
 import httpx2
 
-from ...._types import Body, Omit, Query, Headers, NotGiven, omit, not_given
+from ...._types import Body, Omit, Query, Headers, NotGiven, SequenceNotStr, omit, not_given
 from ...._utils import path_template
 from ...._compat import cached_property
 from ...._resource import SyncAPIResource, AsyncAPIResource
@@ -18,6 +18,8 @@ from ...._response import (
 from ....pagination import SyncPage, AsyncPage
 from ...._base_client import AsyncPaginator, make_request_options
 from ....types.beta.organization.beta_api_key import BetaAPIKey
+from ....types.beta.organization.beta_api_key_type import BetaAPIKeyType
+from ....types.beta.organization.beta_deleted_api_key import BetaDeletedAPIKey
 
 __all__ = ["APIKeys", "AsyncAPIKeys"]
 
@@ -151,7 +153,9 @@ class APIKeys(SyncAPIResource):
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
         created_by_user_id: Optional[str] | Omit = omit,
+        key_types: List[BetaAPIKeyType] | Omit = omit,
         limit: int | Omit = omit,
+        principal_ids: SequenceNotStr[str] | Omit = omit,
         status: Optional[Literal["active", "archived", "expired", "inactive"]] | Omit = omit,
         workspace_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -173,9 +177,14 @@ class APIKeys(SyncAPIResource):
 
           created_by_user_id: Filter by the ID of the User who created the object.
 
+          key_types: Filter by type of API key. Admin API keys are listed only if you ask for them.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          principal_ids: Filter by the ID of the user or service account that the API key acts as. An
+              empty value matches the API keys that act as neither.
 
           status: Filter by API key status.
 
@@ -201,7 +210,9 @@ class APIKeys(SyncAPIResource):
                     "after_id": after_id,
                     "before_id": before_id,
                     "created_by_user_id": created_by_user_id,
+                    "key_types": key_types,
                     "limit": limit,
+                    "principal_ids": principal_ids,
                     "status": status,
                     "workspace_id": workspace_id,
                 },
@@ -210,6 +221,54 @@ class APIKeys(SyncAPIResource):
                 span_route="/v1/organizations/api_keys",
             ),
             model=BetaAPIKey,
+        )
+
+    def delete(
+        self,
+        api_key_id: str,
+        *,
+        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
+        # The extra values given here take precedence over values defined on the client or passed to this method.
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+    ) -> BetaDeletedAPIKey:
+        """Only an Admin API key can be deleted.
+
+        Archive any other API key instead.
+
+        Requires an API key that acts as a user or service account.
+
+        Args:
+          api_key_id: ID of the API key.
+
+          extra_headers: Send extra headers
+
+          extra_query: Add additional query parameters to the request
+
+          extra_body: Add additional JSON properties to the request
+
+          timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
+        """
+        if not api_key_id:
+            raise ValueError(f"Expected a non-empty value for `api_key_id` but received {api_key_id!r}")
+        return self._delete(
+            path_template("/v1/organizations/api_keys/{api_key_id}", api_key_id=api_key_id),
+            options=make_request_options(
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.api_keys.delete",
+                span_route="/v1/organizations/api_keys/{api_key_id}",
+                span_attributes={"anthropic.organization.api_key.id": api_key_id},
+            ),
+            cast_to=BetaDeletedAPIKey,
         )
 
 
@@ -342,7 +401,9 @@ class AsyncAPIKeys(AsyncAPIResource):
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
         created_by_user_id: Optional[str] | Omit = omit,
+        key_types: List[BetaAPIKeyType] | Omit = omit,
         limit: int | Omit = omit,
+        principal_ids: SequenceNotStr[str] | Omit = omit,
         status: Optional[Literal["active", "archived", "expired", "inactive"]] | Omit = omit,
         workspace_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -364,9 +425,14 @@ class AsyncAPIKeys(AsyncAPIResource):
 
           created_by_user_id: Filter by the ID of the User who created the object.
 
+          key_types: Filter by type of API key. Admin API keys are listed only if you ask for them.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          principal_ids: Filter by the ID of the user or service account that the API key acts as. An
+              empty value matches the API keys that act as neither.
 
           status: Filter by API key status.
 
@@ -392,7 +458,9 @@ class AsyncAPIKeys(AsyncAPIResource):
                     "after_id": after_id,
                     "before_id": before_id,
                     "created_by_user_id": created_by_user_id,
+                    "key_types": key_types,
                     "limit": limit,
+                    "principal_ids": principal_ids,
                     "status": status,
                     "workspace_id": workspace_id,
                 },
@@ -401,6 +469,54 @@ class AsyncAPIKeys(AsyncAPIResource):
                 span_route="/v1/organizations/api_keys",
             ),
             model=BetaAPIKey,
+        )
+
+    async def delete(
+        self,
+        api_key_id: str,
+        *,
+        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
+        # The extra values given here take precedence over values defined on the client or passed to this method.
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+    ) -> BetaDeletedAPIKey:
+        """Only an Admin API key can be deleted.
+
+        Archive any other API key instead.
+
+        Requires an API key that acts as a user or service account.
+
+        Args:
+          api_key_id: ID of the API key.
+
+          extra_headers: Send extra headers
+
+          extra_query: Add additional query parameters to the request
+
+          extra_body: Add additional JSON properties to the request
+
+          timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
+        """
+        if not api_key_id:
+            raise ValueError(f"Expected a non-empty value for `api_key_id` but received {api_key_id!r}")
+        return await self._delete(
+            path_template("/v1/organizations/api_keys/{api_key_id}", api_key_id=api_key_id),
+            options=make_request_options(
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.api_keys.delete",
+                span_route="/v1/organizations/api_keys/{api_key_id}",
+                span_attributes={"anthropic.organization.api_key.id": api_key_id},
+            ),
+            cast_to=BetaDeletedAPIKey,
         )
 
 
@@ -417,6 +533,9 @@ class APIKeysWithRawResponse:
         self.list = to_raw_response_wrapper(
             api_keys.list,
         )
+        self.delete = to_raw_response_wrapper(
+            api_keys.delete,
+        )
 
 
 class AsyncAPIKeysWithRawResponse:
@@ -431,6 +550,9 @@ class AsyncAPIKeysWithRawResponse:
         )
         self.list = async_to_raw_response_wrapper(
             api_keys.list,
+        )
+        self.delete = async_to_raw_response_wrapper(
+            api_keys.delete,
         )
 
 
@@ -447,6 +569,9 @@ class APIKeysWithStreamingResponse:
         self.list = to_streamed_response_wrapper(
             api_keys.list,
         )
+        self.delete = to_streamed_response_wrapper(
+            api_keys.delete,
+        )
 
 
 class AsyncAPIKeysWithStreamingResponse:
@@ -461,4 +586,7 @@ class AsyncAPIKeysWithStreamingResponse:
         )
         self.list = async_to_streamed_response_wrapper(
             api_keys.list,
+        )
+        self.delete = async_to_streamed_response_wrapper(
+            api_keys.delete,
         )

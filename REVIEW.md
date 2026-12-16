@@ -4,6 +4,11 @@
 
 - A violation of this repository's `CLAUDE.md`. Quote the rule
 - A new public name, parameter or option that the PR description does not list
+- A new hand-written public name, parameter or option with a word in the wrong
+  case, unless it overrides or implements an existing one, or is the same option
+  on another client. In PascalCase and camelCase:
+  - An initialism must be in capitals (`APIKey`, `UserID`), unless it starts a camelCase name
+  - A product name that isn't an initialism must keep its capitals (`GitLab`)
 - A behavior change that still applies with the PR's feature switched off
 - A client-side copy of validation that the API does
 - A new runtime check of an API response, including a model's tool input, or a
@@ -46,8 +51,8 @@ the file belongs in the generator.
 
 - A new public method on `Messages` or `AsyncMessages` in
   `src/anthropic/resources/beta/messages/messages.py` that
-  `src/anthropic/lib/bedrock/_beta_messages.py` or
-  `src/anthropic/lib/vertex/_beta_messages.py` does not assign. An endpoint the
+  `src/anthropic/_cloud_clients/bedrock/_beta_messages.py` or
+  `src/anthropic/_cloud_clients/vertex/_beta_messages.py` does not assign. An endpoint the
   platform does not serve may be left off
 - A hand-written method that repeats a generated method's parameters, as
   `stream` and `parse` repeat `create`, with no `assert_signatures_in_sync` or

@@ -8,6 +8,15 @@ from .increase_request_approve_params import IncreaseRequestApproveParams as Inc
 from .increase_request_approve_response import IncreaseRequestApproveResponse as IncreaseRequestApproveResponse
 from .spend_limit_increase_request_actor import SpendLimitIncreaseRequestActor as SpendLimitIncreaseRequestActor
 from .spend_limit_increase_request_status import SpendLimitIncreaseRequestStatus as SpendLimitIncreaseRequestStatus
+from .spend_limit_increase_request_resolution import (
+    SpendLimitIncreaseRequestResolution as SpendLimitIncreaseRequestResolution,
+)
 from .spend_limit_increase_request_resolved_by import (
     SpendLimitIncreaseRequestResolvedBy as SpendLimitIncreaseRequestResolvedBy,
+)
+from .spend_limit_increase_request_decision_resolution import (
+    SpendLimitIncreaseRequestDecisionResolution as SpendLimitIncreaseRequestDecisionResolution,
+)
+from .spend_limit_increase_request_auto_approval_resolution import (
+    SpendLimitIncreaseRequestAutoApprovalResolution as SpendLimitIncreaseRequestAutoApprovalResolution,
 )

@@ -179,9 +179,10 @@ class EnvironmentWorker:
         Defaults to `anthropic.lib.environments.DEFAULT_MAX_IDLE` (60s). `None`
         disables it.
       max_concurrent_calls: Forwarded to the session tool runner — how many calls of
-        a session may run at once. Calls run one at a time by default, and the calls
-        of one session thread always do. `None` sets no limit. A value below 1 raises
-        `ValueError`.
+        a session may run at once. Calls run one at a time by default. The calls of
+        one session thread run one at a time, unless the session has async tools.
+        Then only its calls of the same agent toolset tool do, and `write` and `edit`
+        count as one tool. `None` sets no limit. A value below 1 raises `ValueError`.
       memory_sync_interval: How often (seconds) to sync the session's
         attached memory stores back while it runs — checked after each
         dispatched tool call, plus one final sync when the session ends
@@ -192,6 +193,8 @@ class EnvironmentWorker:
         endpoints.
         The worker also uploads when the session goes idle.
         A `write` or `edit` of a memory file fails unless the store saves it.
+        A `bash` call uploads the memory files that changed, and its result names
+        those that are not saved.
         A session that ends on an error or cancel instead gets a
         push-only flush — best-effort, bounded by
         `MEMORY_FLUSH_TIMEOUT` like the final sync, with a warning
@@ -555,6 +558,7 @@ class WorkItemRun:
             session=session,
         )
         env._write_memory_file = partial(self._memory.write_file, lock=self._memory_lock)
+        env._save_memory_files = partial(self._memory.save_changed_files, lock=self._memory_lock)
         try:
             await env.__aenter__()
             async with _run_session_tools(

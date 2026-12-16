@@ -7,30 +7,14 @@ from typing_extensions import Self, override
 import httpx2
 
 from ._qs import Querystring
-from ._types import (
-    Omit,
-    Timeout,
-    NotGiven,
-    RequestOptions,
-    OpenTelemetryClientOption,
-    not_given,
-)
-from ._utils import (
-    is_given,
-    is_mapping_t,
-    get_async_library,
-)
+from ._types import Omit, Timeout, NotGiven, RequestOptions, OpenTelemetryClientOption, not_given
+from ._utils import is_given, is_mapping_t, get_async_library
 from ._compat import cached_property
 from ._version import __version__
 from ._constants import ANTHROPIC_API_VERSION
 from ._streaming import Stream as Stream, AsyncStream as AsyncStream
 from ._middleware import MiddlewareInput
-from ._base_client import (
-    DEFAULT_MAX_RETRIES,
-    SyncAPIClient,
-    AsyncAPIClient,
-    merge_headers,
-)
+from ._base_client import DEFAULT_MAX_RETRIES, SyncAPIClient, AsyncAPIClient, merge_headers
 from .lib.credentials import (
     TokenCache,
     InMemoryConfig,
