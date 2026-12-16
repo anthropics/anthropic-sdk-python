@@ -72,6 +72,20 @@ RESPONSE_HEADER_ATTRIBUTES: Mapping[str, str] = {
 """Each attribute with the response header that it comes from."""
 
 
+class ResponseSums(TypedDict):
+    over: tuple[str, ...]
+    """The path to a list in the body of the response."""
+
+    types: tuple[str, ...]
+    """An entry of the list counts when its `type` is one of these."""
+
+    otherwise: tuple[str, ...]
+    """The path to the object that counts when no entry does."""
+
+    attributes: Mapping[str, Sequence[tuple[str, ...]]]
+    """Each attribute with the paths to the integers that it adds up from each entry."""
+
+
 class SpanAttributes(TypedDict, total=False):
     """The attributes that the spans with one span name have, each with where its value comes from.
 
@@ -93,6 +107,8 @@ class SpanAttributes(TypedDict, total=False):
     response: Mapping[str, tuple[tuple[str, ...], str]]
     """Fields of the body of the response."""
 
+    response_sums: ResponseSums
+
 
 SPAN_ATTRIBUTES: Mapping[str, SpanAttributes] = {
     "anthropic.messages.create": {
@@ -113,21 +129,31 @@ SPAN_ATTRIBUTES: Mapping[str, SpanAttributes] = {
         "response": {
             "gen_ai.response.id": (("id",), "string"),
             "gen_ai.response.model": (("model",), "string"),
-            "gen_ai.usage.cache_write.input_tokens": (("usage", "cache_creation_input_tokens"), "integer"),
-            "gen_ai.usage.cache_read.input_tokens": (("usage", "cache_read_input_tokens"), "integer"),
-            "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": (
-                ("usage", "cache_creation", "ephemeral_5m_input_tokens"),
-                "integer",
-            ),
-            "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": (
-                ("usage", "cache_creation", "ephemeral_1h_input_tokens"),
-                "integer",
-            ),
             "anthropic.response.service_tier": (("usage", "service_tier"), "string"),
-            "gen_ai.usage.output_tokens": (("usage", "output_tokens"), "integer"),
             "gen_ai.usage.reasoning.output_tokens": (("usage", "output_tokens_details", "thinking_tokens"), "integer"),
             "anthropic.message.stop_reason": (("stop_reason",), "string"),
             "anthropic.message.stop_details.category": (("stop_details", "category"), "string"),
+        },
+        "response_sums": {
+            "over": ("usage", "iterations"),
+            "types": ("message", "fallback_message"),
+            "otherwise": ("usage",),
+            "attributes": {
+                "gen_ai.usage.input_tokens": [
+                    ("input_tokens",),
+                    ("cache_read_input_tokens",),
+                    ("cache_creation_input_tokens",),
+                ],
+                "gen_ai.usage.output_tokens": [("output_tokens",)],
+                "gen_ai.usage.cache_read.input_tokens": [("cache_read_input_tokens",)],
+                "gen_ai.usage.cache_write.input_tokens": [("cache_creation_input_tokens",)],
+                "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": [
+                    ("cache_creation", "ephemeral_5m_input_tokens")
+                ],
+                "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": [
+                    ("cache_creation", "ephemeral_1h_input_tokens")
+                ],
+            },
         },
         "stream": "gen_ai.request.stream",
     },
@@ -295,9 +321,6 @@ class APICallResult:
 
     cast_to: object = None
 
-    resend_count: int = 0
-    """How many times the SDK sent the call's request again, as a retry or a fallback."""
-
     @property
     def final_attempt(self) -> httpx2.Response | None:
         """The response of the call's final attempt, which the error of a failed call carries."""
@@ -327,9 +350,10 @@ class APICall:
     def sending(self, request: httpx2.Request, options: FinalRequestOptions) -> None:
         """Counts `request`, which the SDK is about to send, and records the URL of the call's first request."""
         self.requests_sent += 1
-        if self.requests_sent != 1:
-            return
         try:
+            if self.requests_sent > 1:
+                self.span.set_attribute(HTTP_REQUEST_RESEND_COUNT, self.requests_sent - 1)
+                return
             set_url_attributes(
                 self.span,
                 request.url,
@@ -338,7 +362,7 @@ class APICall:
                 content=self.records_content,
             )
         except Exception:
-            log.debug("Could not record the URL of an API call on its span", exc_info=True)
+            log.debug("Could not record a request of an API call on its span", exc_info=True)
 
     def result(
         self,
@@ -357,7 +381,6 @@ class APICall:
             data=data,
             error=error,
             cast_to=cast_to,
-            resend_count=max(self.requests_sent - 1, 0),
         )
 
 
@@ -427,7 +450,6 @@ def end_api_call_span(span: Span, result: APICallResult) -> None:
     if not span.is_recording():
         return
     set_response_status_code(span, result)
-    set_resend_count(span, result)
     record_response(span, result)
     if result.error is not None:
         set_error_status(span, result.error)
@@ -452,7 +474,6 @@ def end_api_call_span_when_body_ends(
         end_api_call_span(span, result)
         return
     set_response_status_code(span, result)
-    set_resend_count(span, result)
     record_response(span, result)
     response.stream = span_ending_stream(response.stream, FirstEnd(observer or StreamedBodyObserver(span)))
 
@@ -643,15 +664,10 @@ def set_response_status_code(span: Span, result: APICallResult) -> None:
         span.set_attribute(HTTP_RESPONSE_STATUS_CODE, response.status_code)
 
 
-def set_resend_count(span: Span, result: APICallResult) -> None:
-    if result.resend_count:
-        span.set_attribute(HTTP_REQUEST_RESEND_COUNT, result.resend_count)
-
-
 def record_response(span: Span, result: APICallResult) -> None:
     """Sets what the call's response gives its span. Never raises.
 
-    That is the `RESPONSE_HEADER_ATTRIBUTES` and, for a call that succeeded, the `response` of its `SPAN_ATTRIBUTES`.
+    That is the `RESPONSE_HEADER_ATTRIBUTES` and, for a call that succeeded, what `set_response_attributes` sets.
     The body of a stream, and one that the application has yet to read, sets nothing here.
     """
     try:
@@ -661,21 +677,32 @@ def record_response(span: Span, result: APICallResult) -> None:
                 if value := response.headers.get(header):
                     span.set_attribute(attribute, value)
         span_name = result.options.span_name
-        if result.error is None and SPAN_ATTRIBUTES.get(span_name or "", {}).get("response"):
+        table = SPAN_ATTRIBUTES.get(span_name or "", {})
+        if result.error is None and ("response" in table or "response_sums" in table):
             set_response_attributes(span, span_name, response_data(result))
     except Exception:
         log.debug("Could not record the response of an API call on its span", exc_info=True)
 
 
 def set_response_attributes(span: Span, span_name: str | None, data: object) -> None:
-    """Sets the `response` attributes that `SPAN_ATTRIBUTES` gives the spans named `span_name`, from `data`.
+    """Sets the `response` and `response_sums` that `SPAN_ATTRIBUTES` gives the spans named `span_name`, from `data`.
 
     `data` is the body of a response, as a model or decoded. A field that it lacks, or whose type is not the
     attribute's, sets nothing.
     """
-    for attribute, (path, type) in SPAN_ATTRIBUTES.get(span_name or "", {}).get("response", {}).items():
+    table = SPAN_ATTRIBUTES.get(span_name or "", {})
+    for attribute, (path, type) in table.get("response", {}).items():
         if (value := attribute_value(dig(data, path), type)) is not None:
             span.set_attribute(attribute, value)
+
+    if sums := table.get("response_sums"):
+        listed = dig(data, sums["over"])
+        entries = [entry for entry in listed if dig(entry, ("type",)) in sums["types"]] if is_list(listed) else []
+        entries = entries or [dig(data, sums["otherwise"])]
+        for attribute, paths in sums["attributes"].items():
+            values = (attribute_value(dig(entry, path), "integer") for entry in entries for path in paths)
+            if integers := [value for value in values if isinstance(value, int)]:
+                span.set_attribute(attribute, sum(integers))
 
 
 def response_data(result: APICallResult) -> object:

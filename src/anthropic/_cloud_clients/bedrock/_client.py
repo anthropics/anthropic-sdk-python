@@ -1,21 +1,24 @@
 from __future__ import annotations
 
 import os
+import base64
 import urllib.parse
-from typing import Any, Union, Mapping, TypeVar, Sequence
+from typing import Any, Union, Mapping, TypeVar, Sequence, cast
 from typing_extensions import Self, override
 
 import httpx2
 
 from .._env import with_environment_headers
 from ._beta import Beta, AsyncBeta
-from ..._types import Omit, Headers, Timeout, NotGiven, OpenTelemetryClientOption, omit, not_given
+from ...types import MessageTokensCount
+from ..._types import Omit, Headers, Timeout, NotGiven, ResponseT, OpenTelemetryClientOption, omit, not_given
 from ..._utils import is_dict, is_list, asyncify, is_given, get_async_library
 from ..._compat import model_copy
 from ..._version import __version__
 from ..aws._auth import get_auth_headers
 from ..._constants import ANTHROPIC_API_VERSION
 from ..._streaming import Stream, SSEDecoder, AsyncStream
+from ...types.beta import BetaMessageTokensCount
 from ..._exceptions import AnthropicError
 from ..._middleware import MiddlewareInput
 from ..._base_client import (
@@ -27,6 +30,7 @@ from ..._base_client import (
     build_headers,
     merge_headers,
 )
+from ..._utils._json import openapi_dumps
 from ._stream_decoder import AWSEventStreamDecoder, to_sse_response
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
@@ -35,6 +39,17 @@ USER_PROFILE_ID_HEADER = "anthropic-user-profile-id"
 
 _HttpxClientT = TypeVar("_HttpxClientT", bound=Union[httpx2.Client, httpx2.AsyncClient])
 _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStream[Any]])
+
+
+def _count_tokens_body(invoke_model_body: dict[object, object]) -> dict[str, object]:
+    # Bedrock refuses a body that has no `max_tokens`, or whose `max_tokens` is not above the thinking budget.
+    max_tokens = 1024
+    thinking = invoke_model_body.get("thinking")
+    if is_dict(thinking) and (budget_tokens := cast("int | None", thinking.get("budget_tokens"))):
+        max_tokens = max(max_tokens, budget_tokens + 1)
+
+    body = {"max_tokens": max_tokens, **invoke_model_body}
+    return {"input": {"invokeModel": {"body": base64.b64encode(openapi_dumps(body)).decode()}}}
 
 
 def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping[str, str]) -> FinalRequestOptions:
@@ -48,7 +63,8 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
             if betas:
                 options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
 
-    if options.url in {"/v1/messages", "/v1/messages?beta=true"} and options.method == "post":
+    count_tokens = options.url in {"/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"}
+    if (count_tokens or options.url in {"/v1/messages", "/v1/messages?beta=true"}) and options.method == "post":
         if not is_dict(options.json_data):
             raise RuntimeError("Expected dictionary json_data for post /v1/messages endpoint")
 
@@ -56,7 +72,8 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
         user_profile_id = build_headers(custom_headers, headers)[0].get(USER_PROFILE_ID_HEADER)
         if user_profile_id is not None:
             options.headers = merge_headers(headers, {USER_PROFILE_ID_HEADER: omit})
-            options.json_data.setdefault("user_profile_id", user_profile_id)
+            if not count_tokens:
+                options.json_data.setdefault("user_profile_id", user_profile_id)
 
         model = options.json_data.pop("model", None)
         # A server that drops ";params" from a segment before routing sees only what precedes the first ";".
@@ -66,7 +83,9 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
 
         model = urllib.parse.quote(str(model), safe=":;")
         stream = options.json_data.pop("stream", False)
-        if stream:
+        if count_tokens:
+            options.url = f"/model/{model}/count-tokens"
+        elif stream:
             options.url = f"/model/{model}/invoke-with-response-stream"
         else:
             options.url = f"/model/{model}/invoke"
@@ -74,11 +93,11 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
         if before_params in (".", ".."):
             raise ValueError(f"Constructed path {options.url!r} contains dot-segment {model!r} which is not allowed")
 
+        if count_tokens:
+            options.json_data = _count_tokens_body(options.json_data)
+
     if options.url.startswith("/v1/messages/batches"):
         raise AnthropicError("The Batch API is not supported in Bedrock yet")
-
-    if options.url in {"/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"}:
-        raise AnthropicError("Token counting is not supported in Bedrock yet")
 
     return options
 
@@ -153,6 +172,14 @@ class BaseBedrockClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
         if self._middleware or (options is not None and uses_control_plane(options)):
             return SSEDecoder()
         return AWSEventStreamDecoder()
+
+    @override
+    def _process_response_data(self, *, data: object, cast_to: type[ResponseT], response: httpx2.Response) -> ResponseT:
+        if cast_to in (MessageTokensCount, BetaMessageTokensCount):
+            count = cast("dict[str, object]", data)
+            count["input_tokens"] = count.pop("inputTokens", None)
+
+        return super()._process_response_data(data=data, cast_to=cast_to, response=response)
 
 
 class AnthropicBedrock(BaseBedrockClient[httpx2.Client, Stream[Any]], SyncAPIClient):

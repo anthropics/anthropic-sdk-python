@@ -65,6 +65,7 @@ class StreamedMessage:
         self._snapshot: AnyMessage | None = None
         self._stopped = False
         self._has_message_delta = False
+        self._iterations: object = None
 
     def begin(self) -> None:
         self._parsed = True
@@ -87,6 +88,7 @@ class StreamedMessage:
             # After the accumulation, which can fail and leave the snapshot without what the event has.
             if event_type == "message_delta":
                 self._has_message_delta = True
+                self._iterations = get(get(event, "usage"), "iterations")
         except Exception:
             log.debug("Could not record a stream event on its span", exc_info=True)
 
@@ -102,6 +104,9 @@ class StreamedMessage:
                 set_response_attributes(
                     self._span, self._span_name, message if complete else without_message_delta_fields(message)
                 )
+                if complete and isinstance(message, Message):
+                    # A beta header adds the iterations, which the stable accumulator drops.
+                    set_response_attributes(self._span, self._span_name, {"usage": {"iterations": self._iterations}})
                 set_usage_sums(self._span, message, complete=complete, iterations=isinstance(message, BetaMessage))
             if self._content:
                 # Before `message_stop` the snapshot is partial: a `tool_use` block has the input parsed so far.

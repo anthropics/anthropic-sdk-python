@@ -36,10 +36,10 @@ class BedrockSessionCreateParams(TypedDict, total=False):
     Omit to create an uncapped session. Every model the session can run (the agent's
     model and the model of each agent in its `multiagent` roster) must have a list
     price, or the request fails with a 400 error. If the service does not support
-    this field, the request fails with a 400 error that says `budget` is an unknown
-    field, and the session is not created. A retry does not help. A session created
-    without this field has no spend ceiling, so send the request again without it
-    only if you accept that.
+    this field, the request fails with a 400 error that names `budget`, and the
+    session is not created. A retry does not help. A session created without this
+    field has no spend ceiling, so send the request again without it only if you
+    accept that.
     """
 
     execution_identity: BetaManagedAgentsAWSRoleExecutionIdentityParams

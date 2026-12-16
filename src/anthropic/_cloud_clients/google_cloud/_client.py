@@ -30,9 +30,8 @@ if TYPE_CHECKING:
 
 
 _ORIGIN = "https://claude.googleapis.com"
-_LOCATION_PATH_TEMPLATE = "/v1/projects/{project}/locations/{location}"
-_WORKSPACE_PATH_TEMPLATE = _LOCATION_PATH_TEMPLATE + "/workspaces/{workspace_id}/invoke"
-_ORGANIZATION_PATH_TEMPLATE = _LOCATION_PATH_TEMPLATE + "/claudeOrganization/invoke"
+_WORKSPACE_PATH_TEMPLATE = "/v1/projects/{project}/locations/{location}/workspaces/{workspace_id}/invoke"
+_ORGANIZATION_PATH_TEMPLATE = "/v1/projects/{project}/locations/{location}/claudeOrganization/invoke"
 
 # The gateway base URL; stays overridable via the `base_url` argument and env var.
 DEFAULT_URL_TEMPLATE = _ORIGIN + _WORKSPACE_PATH_TEMPLATE
@@ -40,8 +39,12 @@ DEFAULT_URL_TEMPLATE = _ORIGIN + _WORKSPACE_PATH_TEMPLATE
 # Organization-level routes are served from a base with no workspace in it.
 ORGANIZATION_URL_TEMPLATE = _ORIGIN + _ORGANIZATION_PATH_TEMPLATE
 
-USER_PROFILES_PATH = "/v1/user_profiles"
-_ORGANIZATION_PATH_PREFIXES = ("/v1/organizations/", "/v1/compliance/", USER_PROFILES_PATH + "/")
+_ORGANIZATION_PATHS = ("/v1/user_profiles",)
+_ORGANIZATION_PATH_PREFIXES = (
+    "/v1/compliance/",
+    "/v1/organizations/",
+    "/v1/user_profiles/",
+)
 
 _MISSING_PROJECT_MESSAGE = (
     "No `project` was provided and one could not be resolved from Google credentials. "
@@ -131,7 +134,7 @@ class BaseGoogleCloudClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
         if not merge_url.is_relative_url:
             return merge_url
 
-        if merge_url.path == USER_PROFILES_PATH or merge_url.path.startswith(_ORGANIZATION_PATH_PREFIXES):
+        if merge_url.path in _ORGANIZATION_PATHS or merge_url.path.startswith(_ORGANIZATION_PATH_PREFIXES):
             if self._project is None:
                 raise AnthropicError(_MISSING_PROJECT_MESSAGE)
             base = self._enforce_trailing_slash(
