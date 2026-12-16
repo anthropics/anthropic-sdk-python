@@ -22,7 +22,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -35,7 +35,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             display_name="x",
@@ -51,7 +51,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -68,7 +68,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -340,7 +340,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -353,7 +353,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             display_name="x",
@@ -369,7 +369,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -386,7 +386,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
