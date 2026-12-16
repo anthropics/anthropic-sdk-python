@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List
-from itertools import chain
 
 import httpx2
 
@@ -93,16 +92,9 @@ class Workspaces(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces", destination_id=destination_id
@@ -174,16 +166,9 @@ class Workspaces(SyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
@@ -252,16 +237,9 @@ class Workspaces(SyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._delete(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
@@ -350,16 +328,9 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces", destination_id=destination_id
@@ -431,16 +402,9 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
@@ -509,16 +473,9 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._delete(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",

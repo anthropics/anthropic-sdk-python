@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import Dict, List, Optional
-from itertools import chain
 
 import httpx2
 
@@ -131,16 +130,9 @@ class TelemetryDestinations(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             "/v1/organizations/telemetry_destinations",
             body={
@@ -198,16 +190,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -314,16 +299,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             body={
@@ -395,16 +373,9 @@ class TelemetryDestinations(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/telemetry_destinations",
             page=SyncPageCursor[BetaTelemetryDestination],
@@ -464,16 +435,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._delete(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -527,16 +491,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/test", destination_id=destination_id
@@ -648,16 +605,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             "/v1/organizations/telemetry_destinations",
             body={
@@ -715,16 +665,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._get(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -831,16 +774,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             body={
@@ -912,16 +848,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/telemetry_destinations",
             page=AsyncPageCursor[BetaTelemetryDestination],
@@ -981,16 +910,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._delete(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -1044,16 +966,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/test", destination_id=destination_id
