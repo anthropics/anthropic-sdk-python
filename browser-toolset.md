@@ -185,5 +185,5 @@ browser = MyBrowser(
 )
 ```
 
-- Create the upload roots first: a missing root grants nothing. Let nothing the model can reach write to them, because the check runs once, before the driver opens the file.
+- Create the upload roots first: a missing root grants nothing. A file must exist to be uploaded, and a symlink below a root must be relative and stay in that root. Let nothing the model can reach write to them, because the check runs once, before the driver opens the file.
 - Point the driver at one dedicated download directory, outside every upload root and out of reach of the model's other tools. `download_dir` does not move downloads: it bounds the paths the model may see, and only with `expose_download_paths=True`.

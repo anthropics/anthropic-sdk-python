@@ -549,9 +549,10 @@ class WorkItemRun:
         from ..tools.agent_toolset import AgentToolContext
 
         worker = self._worker
+        workdir = os.path.abspath(worker._workdir)
         env = AgentToolContext(
             workdir=worker._workdir,
-            allowed_roots=self._memory.roots,
+            allowed_roots=[root for root in self._memory.roots if not root.is_relative_to(workdir)],
             read_only_roots=self._memory.read_only_roots,
             max_file_bytes=worker._max_file_bytes,
             client=self._client,
