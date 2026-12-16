@@ -54,6 +54,13 @@ runs:
         2.Groups = secp384r1:secp384r1:?-secp384r1/?*X25519MLKEM768:?SecP384r1MLKEM1024/?P-521:?*P-384:?P-521:?none/?P-256:?P-256:?X25519
         2.SignatureAlgorithms = $SignatureAlgorithms:?mldsa65:?mldsa87
         EOF
+    - name: Turn off DSA signatures in TLS on Windows
+      if: runner.os == 'Windows'
+      continue-on-error: true
+      shell: powershell
+      run: |
+        $cng = Add-Type -Name Cng -Namespace TLS -PassThru -MemberDefinition '[DllImport("bcrypt.dll", CharSet = CharSet.Unicode)] public static extern int BCryptRemoveContextFunction(uint table, string context, uint kind, string function);'
+        $cng::BCryptRemoveContextFunction(1, 'SSL', 0x00010003, 'DSA/SHA1')
     - name: Set up TLS on macOS
       if: runner.os == 'macOS'
       continue-on-error: true
