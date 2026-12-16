@@ -4,6 +4,7 @@ import json
 from copy import copy
 from typing_extensions import Generic, TypeVar, Iterator, AsyncIterator
 
+import anyio
 import httpx2
 
 from .._compat import cached_property
@@ -136,7 +137,9 @@ class AsyncJSONLDecoder(Generic[_T]):
         except BaseException:
             # Successful exhaustion closes the response through HTTPX, but a decoding or
             # transport error leaves the connection open unless the consumer also closes it.
-            await self.close()
+            # A cancelled read must still let the transport finish asynchronous cleanup.
+            with anyio.CancelScope(shield=True):
+                await self.close()
             raise
 
     async def __anext__(self) -> _T:

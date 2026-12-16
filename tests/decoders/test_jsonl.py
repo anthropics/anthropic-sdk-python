@@ -173,6 +173,29 @@ async def test_closes_the_response_when_the_transport_fails(sync: bool) -> None:
     assert response.is_closed is True
 
 
+async def test_cancelled_read_finishes_closing_the_response() -> None:
+    class Stream(httpx2.AsyncByteStream):
+        @override
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"{}\n"
+            await anyio.sleep_forever()
+
+        @override
+        async def aclose(self) -> None:
+            await anyio.sleep(0)
+            closed.append(True)
+
+    closed: list[bool] = []
+    response = httpx2.Response(200, stream=Stream())
+    decoder = AsyncJSONLDecoder(line_type=object, raw_iterator=response.aiter_bytes(), http_response=response)
+    assert await decoder.__anext__() == {}
+    with anyio.CancelScope() as scope:
+        scope.cancel()
+        await decoder.__anext__()
+    assert scope.cancelled_caught
+    assert closed == [True]
+
+
 def make_jsonl_iterator(
     content: Iterator[bytes],
     *,
