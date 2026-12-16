@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import time
 import tempfile
 from typing import Iterator
 from pathlib import Path
@@ -301,6 +302,50 @@ class TestBetaLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    @pytest.mark.parametrize(
+        ("content", "old_str", "expected_lines"),
+        [
+            ("é\ré\r\né", "é", "1, 1, 2"),
+            ("é\né\né\né\né", "é\né", "1, 2, 3, 4"),
+            ("é\r\n🙂\n", "", "1, 1, 1, 2, 2, 3"),
+        ],
+    )
+    def test_str_replace_reports_the_line_of_every_occurrence(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool, content: str, old_str: str, expected_lines: str
+    ) -> None:
+        sync_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text=content, path="/memories/lines.txt")
+        )
+
+        with pytest.raises(ToolError) as exc_info:
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/lines.txt", old_str=old_str, new_str="x"
+                )
+            )
+        assert str(exc_info.value) == (
+            f"No replacement was performed. Multiple occurrences of old_str `{old_str}` in lines: {expected_lines}. "
+            "Please ensure it is unique"
+        )
+
+    def test_str_replace_lists_many_occurrences_in_linear_time(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
+    ) -> None:
+        sync_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text="a\n" * 200_000, path="/memories/big.txt")
+        )
+
+        started = time.monotonic()
+        with pytest.raises(ToolError) as exc_info:
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/big.txt", old_str="a", new_str="b"
+                )
+            )
+        assert time.monotonic() - started < 2
+        assert "in lines: 1, 2, 3, " in str(exc_info.value)
+        assert ", 199999, 200000. Please ensure it is unique" in str(exc_info.value)
 
     def test_str_replace_error_for_non_existent_file(
         self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
@@ -927,6 +972,54 @@ class TestBetaAsyncLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    @pytest.mark.parametrize(
+        ("content", "old_str", "expected_lines"),
+        [
+            ("é\ré\r\né", "é", "1, 1, 2"),
+            ("é\né\né\né\né", "é\né", "1, 2, 3, 4"),
+            ("é\r\n🙂\n", "", "1, 1, 1, 2, 2, 3"),
+        ],
+    )
+    async def test_str_replace_reports_the_line_of_every_occurrence(
+        self,
+        async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool,
+        content: str,
+        old_str: str,
+        expected_lines: str,
+    ) -> None:
+        await async_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text=content, path="/memories/lines.txt")
+        )
+
+        with pytest.raises(ToolError) as exc_info:
+            await async_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/lines.txt", old_str=old_str, new_str="x"
+                )
+            )
+        assert str(exc_info.value) == (
+            f"No replacement was performed. Multiple occurrences of old_str `{old_str}` in lines: {expected_lines}. "
+            "Please ensure it is unique"
+        )
+
+    async def test_str_replace_lists_many_occurrences_in_linear_time(
+        self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
+    ) -> None:
+        await async_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(command="create", file_text="a\n" * 200_000, path="/memories/big.txt")
+        )
+
+        started = time.monotonic()
+        with pytest.raises(ToolError) as exc_info:
+            await async_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace", path="/memories/big.txt", old_str="a", new_str="b"
+                )
+            )
+        assert time.monotonic() - started < 2
+        assert "in lines: 1, 2, 3, " in str(exc_info.value)
+        assert ", 199999, 200000. Please ensure it is unique" in str(exc_info.value)
 
     async def test_str_replace_error_for_non_existent_file(
         self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
