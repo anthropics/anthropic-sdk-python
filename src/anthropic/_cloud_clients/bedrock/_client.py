@@ -58,10 +58,11 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
 
-        if is_given(options.headers):
-            betas = build_headers(options.headers)[0].get("anthropic-beta")
-            if betas:
-                options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
+        betas = build_headers(custom_headers, options.headers if is_given(options.headers) else {})[0].get(
+            "anthropic-beta"
+        )
+        if betas:
+            options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
 
     count_tokens = options.url in {"/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"}
     if (count_tokens or options.url in {"/v1/messages", "/v1/messages?beta=true"}) and options.method == "post":
