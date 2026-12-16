@@ -531,6 +531,8 @@ class BashSession:
         self._proc = proc
         self._reader = _BashReader(proc)
         self._saved_output_dir: Path | None = None
+        self._unremoved_saved_output_dirs: list[Path] = []
+        """Directories a removal could not delete, kept so the next removal or `close()` retries them."""
 
         self._group: int | None = proc.pid
         """`None` once it was killed, because the id can then be reused."""
@@ -699,16 +701,26 @@ class BashSession:
         self._remove_saved_output()
         # Only the parent is resolved: a command can replace the new directory with a symlink to `/` at any time.
         parent = os.path.realpath(tempfile.gettempdir())
-        directory = self._saved_output_dir = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
-        return tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+        directory = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
+        try:
+            file = tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+        except OSError:
+            # `mkdtemp` needs no descriptor and succeeds where opening the file fails, as it does at the descriptor
+            # limit, so roll the directory back instead of leaving it behind untracked.
+            with suppress(OSError):
+                directory.rmdir()
+            raise
+        self._saved_output_dir = directory
+        return file
 
     def _remove_saved_output(self) -> None:
-        directory, self._saved_output_dir = self._saved_output_dir, None
-        if directory is not None:
-            shutil.rmtree(directory, ignore_errors=True)
-            # A command can have replaced it with a symlink, which `rmtree` refuses.
-            with suppress(OSError):
-                directory.unlink()
+        if self._saved_output_dir is not None:
+            self._unremoved_saved_output_dirs.append(self._saved_output_dir)
+            self._saved_output_dir = None
+        # A directory that could not be deleted stays tracked: the next command, and `close()`, retry it.
+        self._unremoved_saved_output_dirs = [
+            directory for directory in self._unremoved_saved_output_dirs if not _remove_directory(directory)
+        ]
 
 
 # Commands get the pipes from 30 and 31, numbers that scripts rarely use. They are copies of 10 and 11, where the shell
@@ -844,6 +856,15 @@ class _BashStream:
             except OSError as e:
                 self.close()
                 self._rest = e
+
+
+def _remove_directory(directory: Path) -> bool:
+    """Delete a saved-output directory, returning whether it is gone."""
+    shutil.rmtree(directory, ignore_errors=True)
+    # A command can have replaced it with a symlink, which `rmtree` refuses.
+    with suppress(OSError):
+        directory.unlink()
+    return not (directory.exists() or directory.is_symlink())
 
 
 def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str]) -> str:

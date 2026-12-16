@@ -4,8 +4,11 @@ import os
 import re
 import sys
 import time
+import errno
 import base64
+import shutil
 import signal
+import tempfile
 import threading
 import subprocess
 from types import SimpleNamespace
@@ -1742,6 +1745,54 @@ async def test_bash_long_output_is_cut_when_it_cannot_be_saved(bash: Any, monkey
     output = await bash.call({"command": "seq 50000"})
 
     assert output == f"{SEQ[:30_000]}\n\n... [43780 lines truncated] ..."
+
+
+async def test_bash_failed_output_file_leaves_no_directory(
+    bash: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "tmp"
+    parent.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(parent))
+    real = tempfile.NamedTemporaryFile
+
+    def open_fails(*args: Any, **kwargs: Any) -> Any:
+        # `mkdtemp` succeeds at the descriptor limit, opening the file inside it does not.
+        if Path(str(kwargs.get("dir", ""))).name.startswith("bash-output-"):
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("tempfile.NamedTemporaryFile", open_fails)
+
+    output = await bash.call({"command": "seq 50000"})
+
+    assert output.endswith(" lines truncated] ...")
+    assert list(parent.iterdir()) == []
+
+
+async def test_bash_removes_a_directory_it_could_not_delete_earlier(bash: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = saved_path(await bash.call({"command": "seq 50000"}))
+    real = shutil.rmtree
+    failed = False
+
+    def delete_fails_once(directory: Any, *args: Any, **kwargs: Any) -> None:
+        nonlocal failed
+        if Path(directory).name.startswith("bash-output-") and not failed:
+            failed = True
+            # `rmtree(..., ignore_errors=True)` swallows the failure and leaves the directory in place.
+            return
+        real(directory, *args, **kwargs)
+
+    monkeypatch.setattr("shutil.rmtree", delete_fails_once)
+
+    second = saved_path(await bash.call({"command": "seq 50000"}))
+    assert failed
+    assert first.parent.exists(), "the first directory survived, so it has to stay tracked"
+
+    monkeypatch.setattr("shutil.rmtree", real)
+    await aclose_runnable_tool(bash)
+
+    assert not first.parent.exists()
+    assert not second.parent.exists()
 
 
 async def test_bash_removes_an_output_file_that_could_not_be_completed(
