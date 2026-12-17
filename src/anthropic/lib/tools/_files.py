@@ -53,6 +53,13 @@ class LineRangeCollector:
         return self._line >= self._end
 
     def collect_from(self, chunk: bytes) -> None:
+        if self._line < self._start:
+            # A chunk reaching the start line may already contain part of that line.
+            last_line = self._line + chunk.count(b"\n")
+            if last_line < self._start:
+                self._line = last_line
+                return
+
         line_start = 0
         while line_start < len(chunk) and not self.range_is_collected():
             newline = chunk.find(b"\n", line_start)
