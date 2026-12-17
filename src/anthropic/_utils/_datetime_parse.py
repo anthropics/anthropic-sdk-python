@@ -58,6 +58,8 @@ def _parse_timezone(value: Optional[str]) -> Union[None, int, timezone]:
         return timezone.utc
     elif value is not None:
         offset_mins = int(value[-2:]) if len(value) > 3 else 0
+        if offset_mins >= 60:
+            raise ValueError("timezone offset minutes must be between 0 and 59")
         offset = 60 * int(value[1:3]) + offset_mins
         if value[0] == "-":
             offset = -offset
