@@ -122,6 +122,7 @@ from .types.beta_organization_mcp_servers_disabled_error import BetaOrganization
 from .types.beta_organization_not_enrolled_in_beta_error import BetaOrganizationNotEnrolledInBetaError
 from .types.organization.baa_confirmation_required_error import BAAConfirmationRequiredError
 from .types.organization.cannot_remove_last_member_error import CannotRemoveLastMemberError
+from .types.schema_compilation_rate_limit_exceeded_error import SchemaCompilationRateLimitExceededError
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
 from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
 from .types.shared.workspace_human_review_disabled_error import WorkspaceHumanReviewDisabledError
@@ -448,6 +449,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (429, "contract_spend_limit_reached"): ContractSpendLimitReachedError,
     (429, "enforced_spend_limit_reached"): EnforcedSpendLimitReachedError,
     (429, "ramp_limit_exceeded"): RampLimitExceededError,
+    (429, "schema_compilation_rate_limit_exceeded"): SchemaCompilationRateLimitExceededError,
     (503, "authorization_check_unavailable"): BetaAuthorizationCheckUnavailableError,
     (503, "block_not_recorded"): BetaBlockNotRecordedError,
     (503, "block_not_removed"): BetaBlockNotRemovedError,

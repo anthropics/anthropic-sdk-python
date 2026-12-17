@@ -468,6 +468,8 @@ class Messages(SyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -855,6 +857,8 @@ class Messages(SyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -1241,6 +1245,8 @@ class Messages(SyncAPIResource):
           EnforcedSpendLimitReachedError:
 
           RampLimitExceededError:
+
+          SchemaCompilationRateLimitExceededError:
 
           CMEKKeyUnreachableError:
 
@@ -2053,6 +2059,8 @@ class Messages(SyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -2530,6 +2538,8 @@ class Messages(SyncAPIResource):
           EnforcedSpendLimitReachedError:
 
           RampLimitExceededError:
+
+          SchemaCompilationRateLimitExceededError:
 
           CMEKKeyUnreachableError:
 
@@ -3039,6 +3049,8 @@ class AsyncMessages(AsyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -3426,6 +3438,8 @@ class AsyncMessages(AsyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -3812,6 +3826,8 @@ class AsyncMessages(AsyncAPIResource):
           EnforcedSpendLimitReachedError:
 
           RampLimitExceededError:
+
+          SchemaCompilationRateLimitExceededError:
 
           CMEKKeyUnreachableError:
 
@@ -4624,6 +4640,8 @@ class AsyncMessages(AsyncAPIResource):
 
           RampLimitExceededError:
 
+          SchemaCompilationRateLimitExceededError:
+
           CMEKKeyUnreachableError:
 
           StorageNotReadyError:
@@ -5101,6 +5119,8 @@ class AsyncMessages(AsyncAPIResource):
           EnforcedSpendLimitReachedError:
 
           RampLimitExceededError:
+
+          SchemaCompilationRateLimitExceededError:
 
           CMEKKeyUnreachableError:
 

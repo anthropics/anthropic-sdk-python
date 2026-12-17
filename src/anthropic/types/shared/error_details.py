@@ -105,6 +105,7 @@ from ..beta_organization_mcp_servers_disabled_error_details import BetaOrganizat
 from ..beta_organization_not_enrolled_in_beta_error_details import BetaOrganizationNotEnrolledInBetaErrorDetails
 from ..organization.baa_confirmation_required_error_details import BAAConfirmationRequiredErrorDetails
 from ..organization.cannot_remove_last_member_error_details import CannotRemoveLastMemberErrorDetails
+from ..schema_compilation_rate_limit_exceeded_error_details import SchemaCompilationRateLimitExceededErrorDetails
 from .linked_organization_billing_unavailable_error_details import LinkedOrganizationBillingUnavailableErrorDetails
 from .linked_organization_spend_limit_reached_error_details import LinkedOrganizationSpendLimitReachedErrorDetails
 from ..organization.org_api_key_limit_exceeded_error_details import OrgAPIKeyLimitExceededErrorDetails
@@ -313,6 +314,7 @@ ErrorDetails: TypeAlias = Annotated[
         ContractSpendLimitReachedErrorDetails,
         EnforcedSpendLimitReachedErrorDetails,
         RampLimitExceededErrorDetails,
+        SchemaCompilationRateLimitExceededErrorDetails,
         CMEKKeyUnreachableErrorDetails,
         StorageNotReadyErrorDetails,
         CompactionUnavailableErrorDetails,

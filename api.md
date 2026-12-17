@@ -367,6 +367,7 @@ from anthropic.types import (
     RedactedThinkingBlock,
     RedactedThinkingBlockParam,
     RefusalStopDetails,
+    SchemaCompilationRateLimitExceededErrorDetails,
     SearchResultBlockParam,
     ServerToolCaller,
     ServerToolCallerParam,
@@ -557,6 +558,7 @@ from anthropic.types import (
     ToolNameConflictError,
     ToolReferenceUnresolvedError,
     ThreadNotFoundError,
+    SchemaCompilationRateLimitExceededError,
     CompactionUnavailableError,
 )
 ```

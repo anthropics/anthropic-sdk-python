@@ -840,6 +840,9 @@ from .response_browser_triple_click_tool_use_block import (
 from .response_computer_right_click_tool_use_block import (
     ResponseComputerRightClickToolUseBlock as ResponseComputerRightClickToolUseBlock,
 )
+from .schema_compilation_rate_limit_exceeded_error import (
+    SchemaCompilationRateLimitExceededError as SchemaCompilationRateLimitExceededError,
+)
 from .text_editor_code_execution_tool_result_block import (
     TextEditorCodeExecutionToolResultBlock as TextEditorCodeExecutionToolResultBlock,
 )
@@ -944,6 +947,9 @@ from .beta_organization_not_enrolled_in_beta_error_details import (
 )
 from .code_execution_tool_result_block_param_content_param import (
     CodeExecutionToolResultBlockParamContentParam as CodeExecutionToolResultBlockParamContentParam,
+)
+from .schema_compilation_rate_limit_exceeded_error_details import (
+    SchemaCompilationRateLimitExceededErrorDetails as SchemaCompilationRateLimitExceededErrorDetails,
 )
 from .text_editor_code_execution_create_result_block_param import (
     TextEditorCodeExecutionCreateResultBlockParam as TextEditorCodeExecutionCreateResultBlockParam,
