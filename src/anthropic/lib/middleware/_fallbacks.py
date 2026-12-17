@@ -954,18 +954,13 @@ class _HopReader:
                     stop_details = _as_dict(delta.get("stop_details"))
                     if stop_details is not None:
                         stop_details.setdefault("recommended_model", None)
-                # Terminal hop. Replace iterations, don't append: this hop's own
-                # message_delta self-reports its iterations without a `model` (a
-                # fresh non-fallback request doesn't know it served a chain).
-                # Server-side `fallbacks` relabels the whole chain instead —
-                # refused hops as `message`, the serving hop as
-                # `fallback_message` — so the recorded chain replaces the
-                # self-report, with this hop's own entry relabeled as the
-                # `fallback_message` completer.
+                # Terminal hop. Its request doesn't know it served a chain, so its
+                # self-report has neither the refused hops nor the `fallback_message`
+                # label that server-side `fallbacks` gives.
                 usage = _as_dict(event.get("usage")) or {}
                 usage["iterations"] = [
                     *splice.iterations,
-                    _serving_iteration_entry(usage, splice.model),
+                    *_serving_iteration_entries(usage, self._start_usage, splice.model),
                 ]
                 event["usage"] = usage
                 _forward_input_transformations(event, self._suppressed_start_message())
@@ -1084,9 +1079,9 @@ class _ChainState:
     last_refusal: _Refusal
     last_start_event: Dict[str, Any] | None
     iterations: List[Dict[str, Any]]
-    """One `message` entry per hop that was reached and declined, in order — the
-    primary first. Failed hops are skipped (no usage came back); the serving hop
-    is appended as `fallback_message` when its message_delta arrives."""
+    """The entries of each hop that was reached and declined, in order — the
+    primary first. Failed hops are skipped (no usage came back); the serving hop's
+    are appended when its message_delta arrives."""
 
     def __init__(self, body: dict[str, Any]) -> None:
         self._body = body
@@ -1232,34 +1227,43 @@ def _forward_input_transformations(event: dict[str, Any], suppressed_start_messa
 def _declined_iteration_entries(refusal: _Refusal, model_label: str) -> list[dict[str, Any]]:
     """The `usage.iterations` entries a declined hop contributes to the chain.
 
-    The hop's refusal self-reports its iterations: adopt them, retyped to
-    `message` (every one of them declined — a server-stitched envelope labels
-    its last hop `fallback_message`). A single-entry self-report describes the
+    The hop's refusal self-reports its iterations: adopt them, with a
+    server-stitched envelope's `fallback_message` retyped to `message`, since
+    that hop declined too. A single-entry self-report describes the
     hop itself and gains its model — `model_label`, the caller-spelled primary
     or the chain entry's id — when the wire didn't name one; a multi-entry
     self-report (a server-tool loop) is kept verbatim. Without a self-report,
     one entry is built from the refusal's usage.
     """
-    reported = refusal.usage.get("iterations")
-    if isinstance(reported, list) and reported:
-        dict_entries = (_as_dict(entry) for entry in cast("List[Any]", reported))
-        entries: list[dict[str, Any]] = [{**entry, "type": "message"} for entry in dict_entries if entry is not None]
-        if entries:
-            if len(entries) == 1 and not isinstance(entries[0].get("model"), str):
-                entries[0]["model"] = model_label
+    entries = _reported_iteration_entries(refusal.usage)
+    for entry in entries:
+        if entry.get("type") == "fallback_message":
+            entry["type"] = "message"
+    if len(entries) == 1 and not isinstance(entries[0].get("model"), str):
+        entries[0]["model"] = model_label
+    return entries or [_to_iteration_usage("message", model_label, refusal.usage)]
+
+
+def _serving_iteration_entries(
+    delta_usage: dict[str, Any], start_usage: dict[str, Any] | None, model: str
+) -> list[dict[str, Any]]:
+    """The serving hop's self-reported iterations, with its last `message` relabeled
+    as the `fallback_message` completer, or with one built from its usage."""
+    entries = _reported_iteration_entries(delta_usage)
+    for entry in reversed(entries):
+        if entry.get("type") in ("message", "fallback_message"):
+            entry.update(type="fallback_message", model=entry.get("model") or model)
             return entries
-    return [_to_iteration_usage("message", model_label, refusal.usage)]
+    # A hop that only compacted has the compaction's usage in its message_start.
+    usage = delta_usage if entries else _backfill(delta_usage, start_usage)
+    return [*entries, _to_iteration_usage("fallback_message", model, usage)]
 
 
-def _serving_iteration_entry(delta_usage: dict[str, Any], model: str) -> dict[str, Any]:
-    """The serving hop's `fallback_message` completer entry: its own
-    self-reported iteration relabeled, or one built from its delta usage."""
-    reported = delta_usage.get("iterations")
-    if isinstance(reported, list) and reported:
-        last = _as_dict(cast("List[Any]", reported)[-1])
-        if last is not None:
-            return {**last, "type": "fallback_message", "model": last.get("model") or model}
-    return _to_iteration_usage("fallback_message", model, delta_usage)
+def _reported_iteration_entries(usage: dict[str, Any]) -> list[dict[str, Any]]:
+    reported = usage.get("iterations")
+    if not isinstance(reported, list):
+        return []
+    return [{**entry} for entry in map(_as_dict, cast("List[Any]", reported)) if entry is not None]
 
 
 class _BlockTracker:

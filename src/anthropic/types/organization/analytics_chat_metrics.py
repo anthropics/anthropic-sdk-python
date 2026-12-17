@@ -23,7 +23,7 @@ class AnalyticsChatMetrics(BaseModel):
     """Distinct claude.ai connectors this user used.
 
     Excludes calls whose connector could not be identified and all calls from
-    organizations with zero data retention. Approximate (HLL, typical error <2%) in
+    organizations with zero data retention. Approximate (typical error <2%) in
     date-range mode. Null on aggregated rows where a distinct count cannot be
     computed.
     """
@@ -31,15 +31,19 @@ class AnalyticsChatMetrics(BaseModel):
     distinct_conversation_count: Optional[int] = None
     """Number of distinct conversations the user participated in.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_files_uploaded_count: Optional[int] = None
-    """Number of distinct files uploaded.
+    """Number of distinct files linked to the user.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
-    where a distinct count cannot be computed.
+    This includes files they upload and images Claude's tools return while it works,
+    but usually not files Claude delivers to them in Chat. An image or PDF uploaded
+    to a chat while code execution and file creation is on often counts as two
+    files. Long text pasted into Chat usually counts as one file. Approximate
+    (typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    count cannot be computed.
     """
 
     distinct_projects_created_count: int
@@ -53,21 +57,21 @@ class AnalyticsChatMetrics(BaseModel):
     distinct_projects_used_count: Optional[int] = None
     """Number of distinct projects used.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_shared_artifacts_viewed_count: Optional[int] = None
     """Number of distinct shared artifacts the user viewed.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_skills_used_count: Optional[int] = None
     """Number of distinct skills used.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 

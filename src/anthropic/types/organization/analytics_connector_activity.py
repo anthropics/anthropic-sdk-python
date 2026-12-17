@@ -47,7 +47,7 @@ class AnalyticsConnectorActivity(BaseModel):
     """
     Number of distinct users who used the connector on the requested day, or, in
     date-range mode, over the requested window — recomputed as an exact distinct
-    count over the window's per-member daily rows, never a sum of per-day values.
+    count over the window, never a sum of per-day values.
     """
 
     individual_auth_distinct_user_count: Optional[int] = None

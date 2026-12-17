@@ -16,6 +16,7 @@ from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param
 from .beta_tool_bash_20250124_param import BetaToolBash20250124Param
+from .beta_wait_tool_20261101_param import BetaWaitTool20261101Param
 from .beta_memory_tool_20250818_param import BetaMemoryTool20250818Param
 from .beta_advisor_tool_20260301_param import BetaAdvisorTool20260301Param
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam
@@ -334,4 +335,5 @@ Tool: TypeAlias = Union[
     BetaToolSearchToolBm25_20251119Param,
     BetaToolSearchToolRegex20251119Param,
     BetaMCPToolsetParam,
+    BetaWaitTool20261101Param,
 ]

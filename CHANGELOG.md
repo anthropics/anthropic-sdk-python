@@ -1,5 +1,234 @@
 # Changelog
 
+## [2.22.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.21.0...v2.22.0) (2026-12-16)
+
+### Features
+
+* **api:** add IAM user and root user caller types for Amazon Bedrock
+* **api:** add plugin IDs to organization plugin analytics
+* **api:** add support for telemetry destinations outside beta
+* **api:** remove deprecated fields from beta telemetry destinations
+
+  The beta telemetry destinations resource no longer sends a beta value by default and has the same fields as the generally available API.
+
+  Read `last_error`, `last_error_at` and `last_success_at` under `delivery_health.traces` instead of directly under `delivery_health`. The API's response to a delete has `telemetry_destination_id` instead of `id`.
+
+* **bedrock:** support token counting on the Bedrock client
+
+
+### Bug Fixes
+
+* **client:** correct the token usage reported for server-side and streamed fallbacks, including on OpenTelemetry spans
+* **client:** count a fallback during a stream as a resend on OpenTelemetry spans
+* **client:** trim the API key and keep it out of header errors
+
+  An API key or auth token that starts or ends with a line break, or ends in a space, now works. For one with a line break inside, the traceback of the `APIConnectionError` no longer contains the key.
+
+
+### Chores
+
+* **docs:** clarify when Compliance Access Keys are accepted
+* **docs:** describe plugin retry codes, scan findings and rate limits
+* **docs:** name flat fees as a case where the Analytics API model field is null
+* **docs:** update field descriptions for Amazon Bedrock
+* **docs:** use us-east-1 in the External Storage region examples
+* **internal:** generate the platform clients
+* **internal:** keep a blank credential header when trimming
+* **internal:** load the platform clients' modules in lib with the package
+* **internal:** set up the dev container's TLS before its features
+* **internal:** stop two random failures of the session tool runner property tests
+* **internal:** update code owners
+* **internal:** use newer TLS settings for Python in the dev container
+
+
+### Documentation
+
+* **api:** clarify compaction block descriptions
+
+## [2.21.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.20.0...v2.21.0) (2026-12-14)
+
+### Features
+
+* **api:** add `skill_id`, `message_batch_id` and similar fields to delete responses and deprecate their `id`
+* **api:** add allow_on_chats_and_sessions to Project tag keys
+* **api:** add chat and session tags to the usage and cost reports
+* **api:** add Claude Meetings to the product filter of the usage and cost reports
+* **api:** add named resource IDs such as session_id to webhook event data and deprecate data.id
+* **api:** add read-only repositories to Claude Tag Bundles
+* **api:** add support for plugins and plugin marketplaces outside beta
+
+  The beta plugins methods and commands no longer send the
+  ce-plugins-2026-09-01 beta header, which the API no longer needs.
+
+  In the SDK libraries, for beta callers: the errors and details types for
+  plugin_name_taken, registration_pending, scan_failed, scan_pending,
+  skill_name_taken and unsupported_charset lose their Beta prefix and move out of
+  the beta namespace. Plugin types that were nested under each use are now shared
+  named types. An installation setting's target no longer has an
+  organization_member variant. Names for the gitlab
+  marketplace source and the cli component type now follow each language's
+  spelling of GitLab and CLI.
+
+  content_scan.reason is now an enum, and its values change from kebab-case to
+  snake_case: credential-exposure becomes credential_exposure. Code that
+  compares the old strings stops matching, with no error.
+
+  In the SDK libraries and the CLI, the beta method and command that write a
+  plugin's installation setting are renamed from set to update, the name they
+  have outside beta.
+
+  Names with the word sha now follow each language's spelling of SHA: commit_sha
+  and last_sync_read_sha on plugin marketplaces, and sha on the beta Managed
+  Agents commit checkout.
+
+* **api:** add telemetry_destination_id to the telemetry destination delete response and deprecate id
+* **api:** add the mcp_server_name_invalid error code
+* **api:** filter the API key list by type and principal, list Admin API keys, and add `key_type`
+* **api:** read, update and delete Admin API keys
+* **api:** report automatic approvals of spend-limit increases
+* **client:** add the refusal category to OpenTelemetry spans
+* **types:** accept a plain map for a custom tool's input schema
+
+
+### Bug Fixes
+
+* **api:** accept null traces when creating telemetry destinations
+* **api:** document the storage_quota_exceeded error on Skills uploads
+* **aws:** fall back to the AWS profile's region in `AnthropicAWS` and `AnthropicBedrockMantle`
+
+  With no `aws_region` argument and no `AWS_REGION` or `AWS_DEFAULT_REGION` variable, `AnthropicAWS`, `AnthropicBedrockMantle` and their async clients now use the region of the AWS profile (`aws_profile`, `AWS_PROFILE` or the default profile), as `AnthropicBedrock` already does. They used to raise `No AWS region was provided`, and still do when the profile has no region or doesn't exist. The lookup needs `boto3`. A client that needs no region, such as one with an API key and its own `base_url`, doesn't read the profile.
+
+* **bedrock:** convert streams to SSE on clients that have middleware
+* **files:** stop modifying the headers passed in a file tuple
+* **parsing:** accept `cache_control`, `container`, `inference_geo`, `user_profile_id` and `workspace_id` in `messages.parse()`
+* **parsing:** accept a JSON schema whose `type` is a list of types
+
+  `transform_schema()`, and so `messages.parse()` and `output_format`, raised `AssertionError` on a schema such as `{"type": ["string", "null"]}`. The list is now sent as written, and the schema's other keywords are handled as they are for each type in the list. A type name the SDK doesn't know is also sent as written, for the API to reject, where it used to raise `AssertionError`.
+
+* **tools:** say which arguments are invalid when a function tool rejects its input
+
+  When Claude calls a `beta_tool` or `beta_async_tool` function with input that doesn't fit the function's signature, the error now names each argument and what is wrong with it, for example `Invalid arguments for function get_weather: location: Missing required argument; units: Input should be 'c' or 'f'`. The tool runner sends that text to Claude in the `is_error` tool result, so Claude can correct the call. It used to read only `Invalid arguments for function get_weather`. Pydantic's copy of the rejected input is left out.
+
+
+### Performance Improvements
+
+* **threads:** spend less time checking `system` and `tools` on each turn
+
+  An object that reports `dict` as its class without being one, such as a wrapping or lazy proxy, is now compared as a mapping, so an equal one passed on a later turn continues the thread instead of being refused.
+
+
+### Chores
+
+* **api:** deprecate three delivery_health fields on telemetry destinations
+* **docs:** clarify when thinking deltas include estimated_tokens
+* **docs:** note deprecated fields in doc comments and help text
+* **internal:** change how the dev container sets TLS for Node.js
+* **internal:** keep sq out of the dev container
+* **internal:** read boolean client options from the environment in one way
+* **internal:** rename tracing internals
+* **internal:** say which files of the Bedrock client are generated
+* **internal:** tidy imports and layout of generated code
+* **internal:** use newer TLS settings in the dev container
+
+
+### Documentation
+
+* **tools:** correct the examples in the abstract memory tools' docstrings
+
+## [2.20.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.19.0...v2.20.0) (2026-12-10)
+
+### Features
+
+* **api:** add claude.ai Project filtering and grouping to the usage and cost reports
+* **api:** add delivery_health.traces to beta telemetry destinations
+* **api:** add Project tag filtering and grouping to the usage and cost reports
+* **api:** add support for Project tags in the Admin API
+
+
+### Bug Fixes
+
+* **client:** record the created resource's ID on spans for union responses
+
+
+### Chores
+
+* **docs:** clarify plugin usage and unified chat counts in analytics
+* **docs:** correct the descriptions of plugin warnings and `reach`
+
+  A warning in a marketplace validation report can be a note that leaves nothing out of the plugin. The descriptions no longer say that every warning is something left out.
+
+  A shell command marked with `!` in the text of a plugin's skills or commands can make the plugin's `reach` `privileged`. The description of `reach` now says so.
+
+* **docs:** simplify descriptions of analytics counts
+* **docs:** state the 456-day limit on how far back usage reports can start
+* **internal:** stop ten tests from failing at random
+* **internal:** support per-branch baselines in breaking change detection
+* **internal:** tell reviewers how public names are cased
+
+
+### Documentation
+
+* **api:** clarify when linked_billing_required is returned
+
+## [2.19.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.18.0...v2.19.0) (2026-12-09)
+
+### Features
+
+* **api:** add async tools and Managed Agents custom tool policies
+
+  Adds `status` on tool results, the `wait_20261101` tool and `capabilities.async_tools`. Managed Agents gains `async_tools` on sessions and deployments, and `permission_policy` on custom tools.
+
+* **api:** add Claude Tag Bundle repositories and plugins endpoints
+* **api:** add compliance_api_in_use error for compliance settings updates
+* **api:** add Connectors, Connector Requests and Connector Request Blocks to the Admin API
+* **api:** add cryptanalysis refusal category
+* **api:** add error codes for JSON value and document text limits
+* **api:** add session error types for images and documents that an agent went on without
+* **api:** add support for reading and replacing the IP allowlist
+* **api:** add the baa_confirmation_required error to workspace create and update
+* **api:** add the inference_geo_required error code to messages
+* **api:** add the linked_billing_required error code
+* **api:** add the media_download_failed and media_processing_failed error codes
+* **api:** name the compliance review case action refusal
+
+
+### Bug Fixes
+
+* **aws:** sign each request with one snapshot of the AWS credentials
+
+  `AnthropicBedrock`, `AnthropicBedrockMantle` and `AnthropicAWS` could sign a request with an access key, secret key and session token from different renewals of temporary AWS credentials, which AWS refuses with a 403. With an assumed role whose credentials last 15 minutes (`duration_seconds = 900`), every request failed this way.
+
+* **google-cloud:** send compliance routes to the organization endpoint
+* **parsing:** return an answer that parses to `[]`, `0` or `False` from `parsed_output` instead of `None`
+* **streaming:** end a stream that is silent for 5 minutes
+
+  Without a `timeout` of your own, a stream that sends nothing for 5 minutes now raises `anthropic.APITimeoutError`. It used to take 10 minutes. Opening the stream still has 10 minutes, and `DefaultAioHttpClient` is unchanged.
+
+* **threads:** keep threading when `thread_not_found` follows a change to the request
+
+
+### Chores
+
+* **api:** remove retired Claude Mythos Preview model
+* **docs:** add deprecation messages to deprecated fields
+* **docs:** clarify what the Analytics file count includes
+* **docs:** clarify when a plugin's skill name is already taken
+* **docs:** drop workspace removal advice from telemetry destinations
+* **docs:** say that Managed Agents keeps queued messages after an error
+* **docs:** use valid dates in Analytics API examples
+* **internal:** fix lint with anyio 4.14
+* **internal:** record the retry attempt on each request
+* **internal:** wait for the tool to start in session runner and environment worker tests
+
+
+### Documentation
+
+* **api:** list the supported order_by values for the analytics endpoints
+* **api:** name the action that a compliance review case records
+* **api:** say what to check when storage_not_ready lasts
+* **computer-use:** have the sample confirm ask before a click, scroll or drag presses a key
+* name the current permission for detaching External Storage
+
 ## [2.18.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.17.0...v2.18.0) (2026-12-07)
 
 ### Features

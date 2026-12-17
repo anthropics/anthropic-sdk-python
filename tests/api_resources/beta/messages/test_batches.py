@@ -11,11 +11,7 @@ from respx import MockRouter
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.beta.messages import (
-    BetaMessageBatch,
-    BetaDeletedMessageBatch,
-    BetaMessageBatchIndividualResponse,
-)
+from anthropic.types.beta.messages import BetaMessageBatch, BetaDeletedMessageBatch, BetaMessageBatchIndividualResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 

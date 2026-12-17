@@ -276,6 +276,8 @@ class Workspaces(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
@@ -668,6 +670,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:

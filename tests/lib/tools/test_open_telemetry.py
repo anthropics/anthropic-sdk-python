@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import asyncio
 from typing import Any, cast
+from weakref import WeakSet
 from collections.abc import Callable, Sequence
 from typing_extensions import Final, override
 
@@ -231,18 +232,28 @@ def instrument(monkeypatch: pytest.MonkeyPatch, spans: Spans, runner: object, me
 
 def slow_stream_closes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Makes closing a response stream wait, as closing a connection does, and lists each close as it
-    starts and finishes.
+    starts and finishes. A stream that an earlier test left open can be closed at any time, when it is
+    garbage-collected, so it isn't listed.
     """
-    close = AsyncStream[Any].close
+    init, close = cast(Any, AsyncStream).__init__, AsyncStream[Any].close
+    opened: WeakSet[AsyncStream[Any]] = WeakSet()
     closes: list[str] = []
 
+    def tracked_init(stream: AsyncStream[Any], *args: Any, **kwargs: Any) -> None:
+        opened.add(stream)
+        init(stream, *args, **kwargs)
+
     async def slow_close(stream: AsyncStream[Any]) -> None:
+        if stream not in opened:
+            return await close(stream)
+
         closes.append("started")
         for _ in range(3):
             await asyncio.sleep(0)
         await close(stream)
         closes.append("finished")
 
+    monkeypatch.setattr(AsyncStream, "__init__", tracked_init)
     monkeypatch.setattr(AsyncStream, "close", slow_close)
     return closes
 

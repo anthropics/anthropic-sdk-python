@@ -5,17 +5,7 @@ from typing import Mapping, Optional, cast
 import httpx2
 
 from ..._files import deepcopy_with_paths
-from ..._types import (
-    Body,
-    Omit,
-    Query,
-    Headers,
-    NotGiven,
-    FileTypes,
-    SequenceNotStr,
-    omit,
-    not_given,
-)
+from ..._types import Body, Omit, Query, Headers, NotGiven, FileTypes, SequenceNotStr, omit, not_given
 from ..._utils import extract_files, path_template, strip_not_given
 from .versions import (
     Versions,
@@ -114,6 +104,8 @@ class Skills(SyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           OrganizationOnHoldError:
+
+          StorageQuotaExceededError:
 
           CMEKContextUnavailableError:
         """
@@ -408,6 +400,8 @@ class AsyncSkills(AsyncAPIResource):
           CMEKKeyNetworkBlockedError:
 
           OrganizationOnHoldError:
+
+          StorageQuotaExceededError:
 
           CMEKContextUnavailableError:
         """

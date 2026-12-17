@@ -344,7 +344,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
                     return self._client.beta.messages.create(**arguments, stream=True)
                 return self._client.beta.messages.create(**arguments)
             except APIStatusError as error:
-                if not self._state.recovers_from(error):
+                if not self._state.recovers_from(error, overrides):
                     raise
 
 
@@ -557,7 +557,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
                     return await self._client.beta.messages.create(**arguments, stream=True)
                 return await self._client.beta.messages.create(**arguments)
             except APIStatusError as error:
-                if not self._state.recovers_from(error):
+                if not self._state.recovers_from(error, overrides):
                     raise
 
 

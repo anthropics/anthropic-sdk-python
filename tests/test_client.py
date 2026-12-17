@@ -5,12 +5,16 @@ import os
 import sys
 import copy
 import json
+import time
 import zlib
 import errno
+import select
 import signal
 import socket
 import asyncio
 import inspect
+import threading
+import traceback
 import dataclasses
 import tracemalloc
 from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
@@ -23,7 +27,7 @@ import pytest
 from respx import MockRouter
 from pydantic import ValidationError
 
-from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
+from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient
 from anthropic._types import Omit, Headers, Timeout, NotGiven, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions
@@ -43,6 +47,7 @@ from anthropic._base_client import (
     HTTPX_DEFAULT_TIMEOUT,
     BaseClient,
     OtherPlatform,
+    RequestOptions,
     DefaultHttpxClient,
     DefaultAsyncHttpxClient,
     get_platform,
@@ -559,6 +564,55 @@ class TestAnthropic:
             )
 
         assert response.http_request.extensions["timeout"]["read"] == 30
+
+    @pytest.mark.respx(base_url=base_url)
+    @pytest.mark.parametrize(
+        ("timeout", "options", "expected"),
+        [
+            pytest.param(not_given, {}, 300, id="unset"),
+            pytest.param(30, {}, 30, id="set on the client"),
+            pytest.param(DEFAULT_TIMEOUT, {}, DEFAULT_TIMEOUT.read, id="set to the default"),
+            pytest.param(not_given, {"timeout": 30}, 30, id="set on the request"),
+        ],
+    )
+    def test_default_stream_idle_timeout(
+        self, respx_mock: MockRouter, timeout: float | Timeout | NotGiven, options: RequestOptions, expected: float
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+        client = Anthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True, timeout=timeout)
+
+        stream = client.get("/foo", cast_to=object, stream=True, stream_cls=Stream[object], options=options)
+
+        assert stream.response.request.extensions["timeout"]["read"] == expected
+
+        stream.close()
+        client.close()
+
+    def test_silent_stream_times_out(self, client: Anthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("anthropic._base_client.DEFAULT_STREAM_IDLE_TIMEOUT", 0.1)
+
+        def serve() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                time.sleep(0.3)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                select.select([connection], [], [], 5)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+
+            stream = client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).get(
+                "/foo", cast_to=object, stream=True, stream_cls=Stream[object]
+            )
+
+            with pytest.raises(APITimeoutError):
+                for _ in stream:
+                    pass
+
+            thread.join()
 
     async def test_invalid_http_client(self) -> None:
         with pytest.raises(TypeError, match="Invalid `http_client` arg"):
@@ -1595,6 +1649,7 @@ class TestAnthropic:
         )
 
         assert response.http_request.headers.get("x-stainless-retry-count") == "42"
+        assert response.http_request.extensions["retries_taken"] == failures_before_success
 
     @pytest.mark.respx(base_url=base_url)
     def test_every_attempt_has_the_qualifiers(
@@ -2037,6 +2092,47 @@ class TestAnthropic:
 
         assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
         assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("value", "sent"),
+        [
+            ("made-up-secret\n", "made-up-secret"),
+            ("made-up-secret\r", "made-up-secret"),
+            ("made-up-secret\r\n", "made-up-secret"),
+            ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
+            ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_credential_header_is_trimmed(
+        self, respx_mock: MockRouter, client: Anthropic, value: str, sent: str
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+
+        response = client.with_options(default_headers={"X-Api-Key": value}).get("/foo", cast_to=httpx2.Response)
+
+        assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    def test_credential_header_of_only_a_line_break_is_rejected(self, client: Anthropic, value: str) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
+
+    @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
+    def test_invalid_credential_header_is_left_out_of_the_traceback(self, client: Anthropic, character: str) -> None:
+        headers = {"X-Api-Key": f"made-up-secret{character}more"}
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(
+                    base_url=f"http://127.0.0.1:{server.getsockname()[1]}", default_headers=headers, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert "made-up-secret" not in "".join(traceback.format_exception(exc_info.value))
+        assert "`x-api-key` header" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         ("error_class", "after"),
@@ -2516,6 +2612,66 @@ class TestAsyncAnthropic:
             )
 
         assert response.http_request.extensions["timeout"]["read"] == 30
+
+    @pytest.mark.respx(base_url=base_url)
+    @pytest.mark.parametrize(
+        ("timeout", "options", "expected"),
+        [
+            pytest.param(not_given, {}, 300, id="unset"),
+            pytest.param(30, {}, 30, id="set on the client"),
+            pytest.param(DEFAULT_TIMEOUT, {}, DEFAULT_TIMEOUT.read, id="set to the default"),
+            pytest.param(not_given, {"timeout": 30}, 30, id="set on the request"),
+        ],
+    )
+    async def test_default_stream_idle_timeout(
+        self, respx_mock: MockRouter, timeout: float | Timeout | NotGiven, options: RequestOptions, expected: float
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+        client = AsyncAnthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True, timeout=timeout)
+
+        stream = await client.get("/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object], options=options)
+
+        assert stream.response.request.extensions["timeout"]["read"] == expected
+
+        await stream.close()
+        await client.close()
+
+    async def test_silent_stream_times_out(self, async_client: AsyncAnthropic, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("anthropic._base_client.DEFAULT_STREAM_IDLE_TIMEOUT", 0.1)
+
+        def serve() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                time.sleep(0.3)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                select.select([connection], [], [], 5)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+
+            stream = await async_client.with_options(base_url=f"http://127.0.0.1:{port}", max_retries=0).get(
+                "/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]
+            )
+
+            with pytest.raises(APITimeoutError):
+                async for _ in stream:
+                    pass
+
+            thread.join()
+
+    async def test_aiohttp_stream_keeps_the_default_timeout(self, async_client: AsyncAnthropic) -> None:
+        transport = httpx2.MockTransport(mirror_request_content)
+        async with DefaultAioHttpClient(transport=transport) as http_client:
+            stream = await async_client.with_options(http_client=http_client).get(
+                "/foo", cast_to=object, stream=True, stream_cls=AsyncStream[object]
+            )
+
+            assert stream.response.request.extensions["timeout"]["read"] == DEFAULT_TIMEOUT.read
+
+            await stream.close()
 
     def test_invalid_http_client(self) -> None:
         with pytest.raises(TypeError, match="Invalid `http_client` arg"):
@@ -3571,6 +3727,7 @@ class TestAsyncAnthropic:
         )
 
         assert response.http_request.headers.get("x-stainless-retry-count") == "42"
+        assert response.http_request.extensions["retries_taken"] == failures_before_success
 
     @pytest.mark.respx(base_url=base_url)
     async def test_every_attempt_has_the_qualifiers(
@@ -4065,6 +4222,53 @@ class TestAsyncAnthropic:
 
         assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
         assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("value", "sent"),
+        [
+            ("made-up-secret\n", "made-up-secret"),
+            ("made-up-secret\r", "made-up-secret"),
+            ("made-up-secret\r\n", "made-up-secret"),
+            ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
+            ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    async def test_credential_header_is_trimmed(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, value: str, sent: str
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+
+        response = await async_client.with_options(default_headers={"X-Api-Key": value}).get(
+            "/foo", cast_to=httpx2.Response
+        )
+
+        assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    async def test_credential_header_of_only_a_line_break_is_rejected(
+        self, async_client: AsyncAnthropic, value: str
+    ) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            await async_client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
+
+    @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
+    async def test_invalid_credential_header_is_left_out_of_the_traceback(
+        self, async_client: AsyncAnthropic, character: str
+    ) -> None:
+        headers = {"X-Api-Key": f"made-up-secret{character}more"}
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(
+                    base_url=f"http://127.0.0.1:{server.getsockname()[1]}", default_headers=headers, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert "made-up-secret" not in "".join(traceback.format_exception(exc_info.value))
+        assert "`x-api-key` header" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         ("error_class", "after"),
