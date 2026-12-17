@@ -1394,6 +1394,21 @@ def test_blocked_sync_tool_is_abandoned_at_most_150_seconds_after_the_runner_sto
     assert trace.texts_sent("a")[0] == STOPPED
 
 
+def test_tool_timeout_overrides_the_default_325_second_limit() -> None:
+    trace = run(requiring_action(Call("a", "bash", seconds=500)), tool_timeout=10)
+
+    assert trace.yielded_at == [(10, "a")]
+    assert trace.calls[0].is_error
+    assert content(trace.calls[0]) == [text(TIMED_OUT)]
+
+
+def test_tool_timeout_none_uses_default_325_second_limit() -> None:
+    trace = run(requiring_action(Call("a", "bash", seconds=500)), tool_timeout=None)
+
+    assert trace.yielded_at == [(325, "a")]
+    assert trace.calls[0].is_error
+
+
 @ON_A_REAL_CLOCK
 @pytest.mark.filterwarnings("ignore:Async generator:ResourceWarning")  # trio's, for a stream that is left early
 @pytest.mark.parametrize("ending", ["interrupt", "terminate", "cancel_consumer"])

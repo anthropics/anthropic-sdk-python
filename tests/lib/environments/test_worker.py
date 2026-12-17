@@ -987,6 +987,16 @@ def test_max_concurrent_calls_below_one_is_rejected(worker: Callable[..., Enviro
         worker(AsyncAnthropic(api_key="key"), max_concurrent_calls=0)
 
 
+@pytest.mark.parametrize("worker", [EnvironmentWorker, by_method])
+def test_tool_timeout_overrides_the_per_call_deadline(worker: Callable[..., EnvironmentWorker]) -> None:
+    steps = [*requiring_action(Call("a", seconds=500))]
+
+    trace = run(steps, worker=worker, tool_timeout=10, until=20)
+
+    assert trace.api.session.trace.calls[0].is_error
+    assert [at for at, _, _ in trace.starts] == about([0])
+
+
 def test_worker_method_passes_its_options_on(tmp_path: Path) -> None:
     contexts: list[AgentToolContext] = []
     options: dict[str, Any] = {"workdir": tmp_path, "max_file_bytes": 9, "worker_id": "worker_7"}

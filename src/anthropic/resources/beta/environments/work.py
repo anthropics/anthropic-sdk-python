@@ -1391,6 +1391,7 @@ class AsyncWork(AsyncAPIResource):
         max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
+        tool_timeout: float | None = None,
         worker_id: str | None = None,
         extra_headers: Headers | None = None,
     ) -> EnvironmentWorker: ...
@@ -1410,6 +1411,7 @@ class AsyncWork(AsyncAPIResource):
         max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
+        tool_timeout: float | None = None,
         worker_id: str | None = None,
         extra_headers: Headers | None = None,
     ) -> EnvironmentWorker: ...
@@ -1427,6 +1429,7 @@ class AsyncWork(AsyncAPIResource):
         max_concurrent_calls: int | None | NotGiven = not_given,
         memory_sync_interval: float | None | NotGiven = not_given,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
+        tool_timeout: float | None = None,
         worker_id: str | None = None,
         extra_headers: Headers | None = None,
     ) -> EnvironmentWorker:
@@ -1479,6 +1482,9 @@ class AsyncWork(AsyncAPIResource):
             `DEFAULT_MEMORY_SYNC_INTERVAL` (15s) when not given.
           memory_sync_deletions: `"enabled"` (default), `"log_only"`, or
             `"disabled"`.
+          tool_timeout: Per-tool-call timeout in seconds. Each tool call is
+            cancelled after this many seconds if it has not returned. `None`
+            (default) uses `TOOL_TIMEOUT` (325 s).
           worker_id: Optional identifier sent on each poll. Defaults to a unique,
             hostname-prefixed id.
           extra_headers: Optional headers sent on every call the worker makes
@@ -1516,6 +1522,7 @@ class AsyncWork(AsyncAPIResource):
             max_concurrent_calls=max_concurrent_calls,
             memory_sync_interval=memory_sync_interval,
             memory_sync_deletions=memory_sync_deletions,
+            tool_timeout=tool_timeout,
             worker_id=worker_id,
             extra_headers=extra_headers,
         )
