@@ -424,3 +424,39 @@ def test_model_schema_generated_once_and_not_shared_between_calls() -> None:
 
     assert transform_schema(Model)["properties"]["choice"]["enum"] == ["a", "b"]
     assert generated == 1
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+def test_tuple_fields_with_prefix_items_and_boolean_items() -> None:
+    class Point(pydantic.BaseModel):
+        x: float
+        y: float
+
+    class Container(pydantic.BaseModel):
+        coords: tuple[float, float]
+        labeled: tuple[str, Point]
+
+    transformed = transform_schema(Container)
+    coords = transformed["properties"]["coords"]
+    assert coords["type"] == "array"
+    assert coords["prefixItems"] == [{"type": "number"}, {"type": "number"}]
+    assert "items" not in coords
+
+    labeled = transformed["properties"]["labeled"]
+    assert labeled["type"] == "array"
+    assert labeled["prefixItems"] == [{"type": "string"}, {"$ref": "#/$defs/Point"}]
+    assert "items" not in labeled
+    assert "$defs" in transformed
+    assert transformed["$defs"]["Point"]["additionalProperties"] is False
+
+    raw_schema_result = transform_schema(
+        {
+            "type": "array",
+            "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "string"}],
+            "items": False,
+        }
+    )
+    assert raw_schema_result == {
+        "type": "array",
+        "prefixItems": [{"type": "integer", "description": "{minimum: 0}"}, {"type": "string"}],
+    }

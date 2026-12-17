@@ -239,8 +239,12 @@ def transform_schema(
 
     if "array" in types:
         items = json_schema.pop("items", None)
-        if items is not None:
+        if isinstance(items, dict):
             strict_schema["items"] = transform_schema(items)
+
+        prefix_items = json_schema.pop("prefixItems", None)
+        if is_list(prefix_items):
+            strict_schema["prefixItems"] = [transform_schema(item) for item in prefix_items if isinstance(item, dict)]
 
         min_items = json_schema.pop("minItems", None)
         if min_items is not None and min_items == 0 or min_items == 1:
