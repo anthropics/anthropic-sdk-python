@@ -8,9 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization.claude_tag import (
-    BetaClaudeTagSlackWorkspace,
-)
+from anthropic.types.beta.organization.claude_tag import BetaClaudeTagSlackWorkspace
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -86,7 +84,7 @@ class TestSlackWorkspaces:
                 "enabled": True,
                 "environment_id": "x",
                 "guest_policy": {"type": "allow"},
-                "instructions": "instructions",
+                "instructions": "Keep replies short.",
                 "model": "x",
                 "reply_mode": {"type": "automatic"},
             },
@@ -248,7 +246,7 @@ class TestAsyncSlackWorkspaces:
                 "enabled": True,
                 "environment_id": "x",
                 "guest_policy": {"type": "allow"},
-                "instructions": "instructions",
+                "instructions": "Keep replies short.",
                 "model": "x",
                 "reply_mode": {"type": "automatic"},
             },

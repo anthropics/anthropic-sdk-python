@@ -46,6 +46,14 @@ from .plugins import (
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
 )
+from .projects import (
+    Projects,
+    AsyncProjects,
+    ProjectsWithRawResponse,
+    AsyncProjectsWithRawResponse,
+    ProjectsWithStreamingResponse,
+    AsyncProjectsWithStreamingResponse,
+)
 from .analytics import (
     Analytics,
     AsyncAnalytics,
@@ -130,6 +138,12 @@ __all__ = [
     "AsyncAppsWithRawResponse",
     "AppsWithStreamingResponse",
     "AsyncAppsWithStreamingResponse",
+    "Projects",
+    "AsyncProjects",
+    "ProjectsWithRawResponse",
+    "AsyncProjectsWithRawResponse",
+    "ProjectsWithStreamingResponse",
+    "AsyncProjectsWithStreamingResponse",
     "Connectors",
     "AsyncConnectors",
     "ConnectorsWithRawResponse",

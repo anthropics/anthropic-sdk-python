@@ -124,7 +124,7 @@ class _Resource:
 
         return _iter()
 
-    async def retrieve(self, memory_id: str, *, memory_store_id: str, view: str = "basic") -> Any:  # noqa: ARG002
+    async def retrieve(self, memory_id: str, *, memory_store_id: str, view: str = "basic", **_: Any) -> Any:  # noqa: ARG002
         path = memory_id.removeprefix("mem:")
         self._server.content_fetches.append(path)
         if self._server.fetch_hook is not None:
@@ -144,6 +144,8 @@ class _Resource:
             await self._server.upload_hook(bare)
         self._server.received.append(created(bare, content))
         self._check_size(content)
+        if bare in self._server.files:
+            raise _status_error(409)
         self._server.files[bare] = content
         return self._item(bare)
 
@@ -173,6 +175,7 @@ class _Resource:
         *,
         memory_store_id: str,  # noqa: ARG002
         expected_content_sha256: str | None = None,
+        **_: Any,
     ) -> Any:
         path = memory_id.removeprefix("mem:")
         self._server.received.append(("delete", path, expected_content_sha256))

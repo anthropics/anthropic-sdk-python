@@ -13,6 +13,8 @@ arranging remote state never touches it.
 from __future__ import annotations
 
 import os
+import re
+import errno
 from typing import Any
 from pathlib import Path
 
@@ -147,12 +149,24 @@ async def test_read_only_stores_are_never_written(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio()
-async def test_paths_that_escape_the_store_are_refused(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+async def test_paths_that_escape_the_store_are_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     caplog.set_level("WARNING", logger=LOGGER)
-    local, server, stores = await _downloaded(tmp_path, {"../evil.md": "boom", "ok.md": "fine"})
+    lstat = os.lstat
+    looked_up: list[str] = []
+
+    def recorded(path: Any, **options: Any) -> os.stat_result:
+        looked_up.append(str(path))
+        return lstat(path, **options)
+
+    monkeypatch.setattr(os, "lstat", recorded)
+    local, server, stores = await _downloaded(tmp_path, {"../evil.md": "boom", "..\\evil.md": "boom", "ok.md": "fine"})
 
     await run_sync(stores)
 
+    assert str(local.resolve() / "ok.md") in looked_up
+    assert [path for path in looked_up if "evil" in path] == []
     assert (local / "ok.md").read_text() == "fine"
     assert list(tmp_path.rglob("evil.md")) == []
     assert server.received == []
@@ -195,6 +209,7 @@ async def test_worker_lifecycle_cadence_and_dispose(tmp_path: Path, clock: Clock
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+@pytest.mark.usefixtures("lenient_disk")
 @pytest.mark.asyncio()
 async def test_write_and_edit_tools_refuse_read_only_roots(tmp_path: Path) -> None:
     from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_edit_tool, beta_write_tool
@@ -213,11 +228,99 @@ async def test_write_and_edit_tools_refuse_read_only_roots(tmp_path: Path) -> No
     with pytest.raises(ToolError, match="read-only"):
         await write.call({"file_path": str(ro / "new.md"), "content": "new"})
     with pytest.raises(ToolError, match="read-only"):
+        await write.call({"file_path": "MEMORY/notes/new.md", "content": "new"})
+    with pytest.raises(ToolError, match="read-only"):
         await edit.call({"file_path": str(ro / "facts.md"), "old_string": "immutable", "new_string": "x"})
     assert (ro / "facts.md").read_text() == "immutable"
     assert not (ro / "new.md").exists()
 
     # Paths outside the read-only root are unaffected.
+    await write.call({"file_path": "scratch.txt", "content": "ok"})
+    assert (tmp_path / "scratch.txt").read_text() == "ok"
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("inode", [0, 2**64 - 1, 2**128 - 1])
+async def test_names_decide_when_the_disk_cannot_tell_read_only_roots_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inode: int
+) -> None:
+    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
+    from anthropic.lib.tools._beta_functions import ToolError
+
+    ro = tmp_path.resolve() / "notes"
+    ro.mkdir()
+    (tmp_path / "NOTES").mkdir(exist_ok=True)
+    lstat = os.lstat
+
+    def unhelpful(path: Any, **options: Any) -> os.stat_result:
+        found = lstat(path, **options)
+        return os.stat_result((found.st_mode, inode, 0, *found[3:10]))
+
+    monkeypatch.setattr(os, "lstat", unhelpful)
+    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
+
+    with pytest.raises(ToolError, match="read-only"):
+        await write.call({"file_path": "NOTES/new.md", "content": "new"})
+    await write.call({"file_path": "scratch.txt", "content": "ok"})
+    assert (tmp_path / "scratch.txt").read_text() == "ok"
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+@pytest.mark.asyncio()
+async def test_write_fails_when_a_read_only_root_cannot_be_looked_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
+    from anthropic.lib.tools._beta_functions import ToolError
+
+    ro = tmp_path.resolve() / "notes"
+    lstat = os.lstat
+
+    def denied(path: Any, **options: Any) -> os.stat_result:
+        if str(path) == str(ro):
+            raise PermissionError(errno.EACCES, "denied")
+        return lstat(path, **options)
+
+    monkeypatch.setattr(os, "lstat", denied)
+    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
+
+    with pytest.raises(ToolError, match=f"cannot check read-only directory {re.escape(str(ro))}"):
+        await write.call({"file_path": "scratch.txt", "content": "new"})
+    assert not (tmp_path / "scratch.txt").exists()
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+@pytest.mark.usefixtures("lenient_disk")
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("listable", [True, False])
+async def test_write_refuses_read_only_roots_on_a_disk_that_makes_up_an_inode_for_each_spelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listable: bool
+) -> None:
+    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
+    from anthropic.lib.tools._beta_functions import ToolError
+
+    ro = tmp_path.resolve() / "memory" / "notes"
+    ro.mkdir(parents=True)
+    lstat, listdir = os.lstat, os.listdir
+    inodes: dict[str, int] = {}
+
+    def inventive(path: Any, **options: Any) -> os.stat_result:
+        found = lstat(path, **options)
+        return os.stat_result((found.st_mode, inodes.setdefault(str(path), len(inodes) + 1), *found[2:10]))
+
+    def listing(path: str | Path = ".") -> list[str]:
+        if not listable:
+            raise PermissionError(errno.EACCES, "denied")
+        return listdir(path)
+
+    monkeypatch.setattr(os, "lstat", inventive)
+    monkeypatch.setattr(os, "listdir", listing)
+    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
+
+    for folder in ("memory/NOTES", "MEMORY/notes", "MEMORY/NOTES"):
+        with pytest.raises(ToolError, match="read-only"):
+            await write.call({"file_path": f"{folder}/new.md", "content": "new"})
     await write.call({"file_path": "scratch.txt", "content": "ok"})
     assert (tmp_path / "scratch.txt").read_text() == "ok"
 

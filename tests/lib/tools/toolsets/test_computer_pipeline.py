@@ -427,13 +427,13 @@ async def test_the_async_class_with_the_keyboard_off_runs_its_calls_with_no_conf
 
 
 def test_an_async_execute_override_on_the_sync_class_is_a_contract_error() -> None:
-    class Coroutine(FakeDesktop):
+    class AsyncExecute(FakeDesktop):
         @override
         async def execute(self, context: BetaToolsetCallContext, name: Any, input: Any) -> Any:  # type: ignore[override]
             return None
 
     with pytest.raises(ToolsetContractError, match="execute is async on the synchronous toolset"):
-        Coroutine()
+        AsyncExecute()
 
 
 async def test_a_plain_execute_override_on_the_async_class_is_a_contract_error() -> None:

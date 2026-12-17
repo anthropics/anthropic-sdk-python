@@ -8,7 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.beta.organization import BetaAPIKey
+from anthropic.types.beta.organization import BetaAPIKey, BetaDeletedAPIKey
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -121,7 +121,9 @@ class TestAPIKeys:
             after_id="after_id",
             before_id="before_id",
             created_by_user_id="created_by_user_id",
+            key_types=["user"],
             limit=1,
+            principal_ids=["string"],
             status="active",
             workspace_id="workspace_id",
             extra_query={"beta": "true"},
@@ -151,6 +153,47 @@ class TestAPIKeys:
             assert_matches_type(SyncPage[BetaAPIKey], api_key, path=["response"])
 
         assert cast(Any, response.is_closed) is True
+
+    @parametrize
+    def test_method_delete(self, client: Anthropic) -> None:
+        api_key = client.beta.organization.api_keys.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+    @parametrize
+    def test_raw_response_delete(self, client: Anthropic) -> None:
+        response = client.beta.organization.api_keys.with_raw_response.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        )
+
+        assert response.is_closed is True
+        assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+        api_key = response.parse()
+        assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+    @parametrize
+    def test_streaming_response_delete(self, client: Anthropic) -> None:
+        with client.beta.organization.api_keys.with_streaming_response.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        ) as response:
+            assert not response.is_closed
+            assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+
+            api_key = response.parse()
+            assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+        assert cast(Any, response.is_closed) is True
+
+    @parametrize
+    def test_path_params_delete(self, client: Anthropic) -> None:
+        with pytest.raises(ValueError, match=r"Expected a non-empty value for `api_key_id` but received ''"):
+            client.beta.organization.api_keys.with_raw_response.delete(
+                "",
+            )
 
 
 class TestAsyncAPIKeys:
@@ -263,7 +306,9 @@ class TestAsyncAPIKeys:
             after_id="after_id",
             before_id="before_id",
             created_by_user_id="created_by_user_id",
+            key_types=["user"],
             limit=1,
+            principal_ids=["string"],
             status="active",
             workspace_id="workspace_id",
             extra_query={"beta": "true"},
@@ -293,3 +338,44 @@ class TestAsyncAPIKeys:
             assert_matches_type(AsyncPage[BetaAPIKey], api_key, path=["response"])
 
         assert cast(Any, response.is_closed) is True
+
+    @parametrize
+    async def test_method_delete(self, async_client: AsyncAnthropic) -> None:
+        api_key = await async_client.beta.organization.api_keys.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+    @parametrize
+    async def test_raw_response_delete(self, async_client: AsyncAnthropic) -> None:
+        response = await async_client.beta.organization.api_keys.with_raw_response.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        )
+
+        assert response.is_closed is True
+        assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+        api_key = await response.parse()
+        assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+    @parametrize
+    async def test_streaming_response_delete(self, async_client: AsyncAnthropic) -> None:
+        async with async_client.beta.organization.api_keys.with_streaming_response.delete(
+            "api_key_id",
+            extra_query={"beta": "true"},
+        ) as response:
+            assert not response.is_closed
+            assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+
+            api_key = await response.parse()
+            assert_matches_type(BetaDeletedAPIKey, api_key, path=["response"])
+
+        assert cast(Any, response.is_closed) is True
+
+    @parametrize
+    async def test_path_params_delete(self, async_client: AsyncAnthropic) -> None:
+        with pytest.raises(ValueError, match=r"Expected a non-empty value for `api_key_id` but received ''"):
+            await async_client.beta.organization.api_keys.with_raw_response.delete(
+                "",
+            )

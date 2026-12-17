@@ -2,6 +2,7 @@ import io
 from pathlib import Path
 
 import anyio
+import httpx2
 import pytest
 from dirty_equals import IsDict, IsList, IsBytes, IsTuple
 
@@ -61,6 +62,27 @@ async def test_async_pathlib_in_file_tuple() -> None:
         {"file": ("custom.md", anyio.Path(readme_path), "text/markdown", {"X-Custom": "1"})}
     )
     assert result == IsDict({"file": IsTuple("custom.md", IsBytes(), "text/markdown", {"X-Custom": "1"})})
+
+
+def test_file_tuple_headers_are_not_mutated() -> None:
+    headers = {"X-Custom": "1"}
+    files = to_httpx_files({"file": ("a.txt", b"content", "text/plain", headers)})
+
+    body = httpx2.Request("POST", "http://localhost", files=files).read()
+
+    assert b"X-Custom: 1\r\nContent-Type: text/plain\r\n" in body
+    assert headers == {"X-Custom": "1"}
+
+
+@pytest.mark.asyncio
+async def test_async_file_tuple_headers_are_not_mutated() -> None:
+    headers = {"X-Custom": "1"}
+    files = await async_to_httpx_files({"file": ("a.txt", b"content", "text/plain", headers)})
+
+    body = await httpx2.Request("POST", "http://localhost", files=files).aread()
+
+    assert b"X-Custom: 1\r\nContent-Type: text/plain\r\n" in body
+    assert headers == {"X-Custom": "1"}
 
 
 def test_unnamed_file_tuple_uses_base_name() -> None:

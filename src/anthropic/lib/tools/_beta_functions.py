@@ -5,6 +5,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Union, Generic, TypeVar, Callable, Iterable, Coroutine, cast, overload
 from inspect import isawaitable, isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
+from traceback import walk_tb
 from collections.abc import Awaitable
 from typing_extensions import Literal, TypeAlias, override
 
@@ -268,6 +269,17 @@ class BaseFunctionTool(Generic[CallableT]):
     def _adapter(self) -> TypeAdapter[Any]:
         return TypeAdapter(self._func_with_validate)
 
+    def _invalid_arguments_message(self, exc: pydantic.ValidationError) -> str:
+        message = f"Invalid arguments for function {self.name}"
+
+        # A frame of the function means that its arguments were valid and its body raised the error, which may be
+        # about data the model did not write.
+        code = getattr(self.func, "__code__", None)
+        if code is None or any(frame.f_code is code for frame, _ in walk_tb(exc.__traceback__)):
+            return message
+
+        return f"{message}: {input_problems(exc)}"
+
 
 class BetaFunctionTool(BaseFunctionTool[FunctionT]):
     def call(self, input: object) -> BetaFunctionToolResultType:
@@ -278,9 +290,9 @@ class BetaFunctionTool(BaseFunctionTool[FunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return self._func_with_validate(**cast(Any, input))
+            return cast(Function, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            raise ValueError(self._invalid_arguments_message(e)) from e
 
 
 class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
@@ -292,9 +304,9 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return await self._func_with_validate(**cast(Any, input))
+            return await cast(AsyncFunction, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            raise ValueError(self._invalid_arguments_message(e)) from e
 
 
 def _is_sync_cm_factory(fn: object) -> bool:
@@ -565,7 +577,6 @@ def beta_async_tool(
                     "an @asynccontextmanager tool needs an explicit input_schema= "
                     "(its parameters can't be inferred until the context manager is entered)"
                 )
-            cm = cast(Any, fn)()
             state: dict[str, Any] = {"validated": None, "entered": False}
             enter_lock = anyio.Lock()
             tool_box: list[BetaAsyncFunctionTool[AsyncFunctionT]] = []
@@ -574,6 +585,7 @@ def beta_async_tool(
                 if not state["entered"]:
                     async with enter_lock:
                         if not state["entered"]:
+                            cm = cast(Any, fn)()
                             inner = await cm.__aenter__()
                             state["validated"] = pydantic.validate_call(inner)
                             state["entered"] = True
@@ -623,3 +635,14 @@ def beta_async_tool(
 
 BetaRunnableTool = Union[BetaFunctionTool[Any], BetaBuiltinFunctionTool]
 BetaAsyncRunnableTool = Union[BetaAsyncFunctionTool[Any], BetaAsyncBuiltinFunctionTool]
+
+
+def input_problems(exc: pydantic.ValidationError) -> str:
+    """Returns every failed field as `loc: message`, so that the model can correct all of them in one round trip. The
+    `input` of each error is left out."""
+    problems: list[str] = []
+    for error in exc.errors():
+        where = ".".join(str(part) for part in error["loc"])
+        first = error["msg"].splitlines()[0] if error["msg"] else "invalid input"
+        problems.append(f"{where}: {first}" if where else first)
+    return "; ".join(problems) or "invalid input"

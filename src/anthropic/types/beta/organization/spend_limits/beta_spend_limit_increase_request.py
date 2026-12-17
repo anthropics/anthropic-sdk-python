@@ -7,6 +7,7 @@ from ..beta_spend_summary import BetaSpendSummary
 from ..beta_spend_limit_period import BetaSpendLimitPeriod
 from .beta_spend_limit_increase_request_actor import BetaSpendLimitIncreaseRequestActor
 from .beta_spend_limit_increase_request_status import BetaSpendLimitIncreaseRequestStatus
+from .beta_spend_limit_increase_request_resolution import BetaSpendLimitIncreaseRequestResolution
 from .beta_spend_limit_increase_request_resolved_by import BetaSpendLimitIncreaseRequestResolvedBy
 
 __all__ = ["BetaSpendLimitIncreaseRequest"]
@@ -21,6 +22,9 @@ class BetaSpendLimitIncreaseRequest(BaseModel):
     created_at: datetime
 
     period: BetaSpendLimitPeriod
+
+    resolution: Optional[BetaSpendLimitIncreaseRequestResolution] = None
+    """How the request was resolved, or `null` while it is pending."""
 
     resolved_at: Optional[datetime] = None
 

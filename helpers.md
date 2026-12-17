@@ -243,30 +243,15 @@ The conversion functions raise `UnsupportedMCPValueError` if an MCP value cannot
 
 For running a managed agent's tools locally against a self-hosted environment, the SDK exposes three pieces:
 
-- `client.beta.environments.work.worker(...)` — the full worker (an `EnvironmentWorker`; also
-  constructible directly as `EnvironmentWorker(client, ...)` from `anthropic.lib.environments`):
-  polls the environment for work, and for each claimed session sets up the workdir + downloads the
-  session agent's skills, runs your tools against the session's `agent.tool_use` /
-  `agent.custom_tool_use` events while heartbeating the work-item lease, force-stops the work on
-  exit, and loops. `worker.handle_item(...)`
-  runs that same per-item flow for a single work item you've already claimed; with no arguments it
-  reads the work id / environment id / session id from `ANTHROPIC_WORK_ID` /
-  `ANTHROPIC_ENVIRONMENT_ID` / `ANTHROPIC_SESSION_ID` and the environment key from
-  `ANTHROPIC_ENVIRONMENT_KEY` (the env vars `ant worker poll --on-work` sets). `environment_id`
-  passed to `worker()` is only needed by `run()`'s poll loop; `environment_key` is the worker's
-  single credential — `handle_item()` falls back to the value passed to `worker()` and then to
-  `ANTHROPIC_ENVIRONMENT_KEY`. Async only; built on `anyio`, so it works under either `asyncio` or
-  `trio`.
-- `client.beta.sessions.events.tool_runner(...)` — the sessions-side counterpart to
-  `client.beta.messages.tool_runner`: a `SessionToolRunner`, an async iterable that attaches to a
-  session's event stream, runs the matching tool for each tool-call event — `agent.tool_use`
-  (built-in tools) answered with `user.tool_result`, and `agent.custom_tool_use` (custom tools)
-  answered with `user.custom_tool_result` — posts the result back, and yields one
-  `DispatchedToolCall` per completed call. Use it directly when you want to observe each dispatch
-  (the worker drives one internally). Async only.
-- `client.beta.environments.work.poller(...)` — the polling-only piece: claims work items,
-  ack's each one, and yields each claimed work item. Async only — available on `AsyncAnthropic`
-  (its `worker(...)` companion is async too, so the sync client does not expose either).
+- `client.beta.environments.work.worker(...)` — the full worker (an `EnvironmentWorker`): polls the
+  environment for work and, for each session, sets up the workdir and skills, runs your tools, and keeps
+  the work item alive until the session is done. `worker.handle_item(...)` does the same for one item
+  you've already claimed. Async only.
+- `client.beta.sessions.events.tool_runner(...)` — runs the matching tool for each call the session is
+  waiting on, posts the result, and yields a `DispatchedToolCall`. Use it directly to observe each call.
+  Async only. It sends no heartbeats for the work item; the worker does.
+- `client.beta.environments.work.poller(...)` — polling only: claims work items and yields each one.
+  Async only.
 
 The standard `agent_toolset_20260401` implementations (`bash`, `read`, `write`, `edit`, `glob`,
 `grep`) plus the workdir/skills `AgentToolContext` live in `anthropic.lib.tools.agent_toolset`.
@@ -274,7 +259,7 @@ The standard `agent_toolset_20260401` implementations (`bash`, `read`, `write`, 
 The high-level worker is one object:
 
 ```python
-import os, asyncio
+import os
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools import beta_async_tool
 from anthropic.lib.tools.agent_toolset import beta_agent_toolset_20260401
@@ -287,30 +272,25 @@ async def deploy(target: str) -> str:
     ...
 
 
-# `client.beta.environments.work.worker(...)` builds an `EnvironmentWorker`; you can also construct
-# one directly with `EnvironmentWorker(client, ...)` from `anthropic.lib.environments`.
 await client.beta.environments.work.worker(
     environment_id=os.environ["ANTHROPIC_ENVIRONMENT_ID"],
     environment_key=os.environ["ANTHROPIC_ENVIRONMENT_KEY"],
     workdir="/workspace",
-    # `tools` is a fixed list or a factory invoked per session with that session's `AgentToolContext`
-    # (use the factory form to bind `beta_agent_toolset_20260401` to the right session). Defaults to
-    # `beta_agent_toolset_20260401(env)`.
+    # A list, or a function of each session's `AgentToolContext`. Defaults to `beta_agent_toolset_20260401(env)`.
     tools=lambda env: [*beta_agent_toolset_20260401(env), deploy],
-).run()  # loops forever; cancel the task / wrap in asyncio.wait_for to bound it
+).run()  # loops until the task is cancelled
 ```
 
-If you already hold a claimed work item — e.g. an `ant worker poll --on-work` script handed one to a
-fresh process — call `handle_item` to run just the per-item flow (build the workdir + skills, run the
-session's tools while heartbeating the lease, force-stop on exit). Inside that command the work id /
-environment id / session id / environment key are already in the environment, so the sandbox case is
-just:
+If you already hold a claimed work item — e.g. an `ant beta:worker poll --on-work` script handed one to a
+fresh process — call `handle_item`. With no arguments it reads `ANTHROPIC_WORK_ID`,
+`ANTHROPIC_ENVIRONMENT_ID`, `ANTHROPIC_SESSION_ID` and `ANTHROPIC_ENVIRONMENT_KEY`, which that command sets:
 
 ```python
 await client.beta.environments.work.worker(workdir="/workspace", tools=tools).handle_item()
 ```
 
-Pass the values explicitly when you have the objects in hand (e.g. you iterate the poller yourself):
+Pass the values explicitly when you have the objects in hand (e.g. you iterate the poller yourself, with
+`auto_stop=False` because `handle_item` stops the item):
 
 ```python
 await client.beta.environments.work.worker(workdir="/workspace", tools=tools).handle_item(
@@ -318,6 +298,7 @@ await client.beta.environments.work.worker(workdir="/workspace", tools=tools).ha
     environment_id=work.environment_id,
     session_id=work.data.id,
     environment_key=environment_key,
+    work_secret=work.secret,
 )
 ```
 
@@ -335,8 +316,7 @@ async for work in client.beta.environments.work.poller(
 ):
     if work.data.type != "session":
         continue
-    # Fetch the session once; passing `client` and `session` makes `AgentToolContext` download
-    # each of the session agent's skills into `{workdir}/skills/<name>/` on enter.
+    # With `client` and `session`, `AgentToolContext` downloads the skills into `{workdir}/skills/`.
     session = await client.beta.sessions.retrieve(work.data.id)
     async with AgentToolContext(workdir="/workspace", client=client, session=session) as env:
         async for call in client.beta.sessions.events.tool_runner(
@@ -358,27 +338,20 @@ tools = [*beta_agent_toolset_20260401(env), deploy]
 tools = [t for t in beta_agent_toolset_20260401(env) if t.name != "bash"]
 ```
 
-> **Run stateful tools under the session tool runner, not the Messages tool runner.** The `bash`
-> tool owns a persistent `/bin/bash` subprocess that is only torn down by its `close` cleanup hook.
-> Only `client.beta.sessions.events.tool_runner(...)` (the `SessionToolRunner`) and the
-> `EnvironmentWorker` built on it call that hook. `client.beta.messages.tool_runner(...)` does
-> **not** call `close`, so handing it this toolset leaks one orphaned shell per run. Use the
-> session tool runner / environment worker for the agent toolset, or drop `bash` (as in the second
-> line above) before passing the toolset to the Messages tool runner.
+> **Don't pass `bash` to the Messages tool runner.** `client.beta.messages.tool_runner(...)` does not
+> call a tool's `close`, so it leaks a shell per run. Use the session tool runner or the worker, or drop
+> `bash` as above.
 
-> **Keep async tools non-blocking.** The environment worker heartbeats the work-item lease on the
-> same event loop that runs your async tools (`@beta_async_tool`), so a blocking call inside one can
-> cost the worker its lease. Push blocking or CPU-bound work to `anyio.to_thread.run_sync`, or write
-> a sync tool instead (`@beta_tool`, `BetaBuiltinFunctionTool`). Sync tools run on a worker thread
-> and may block freely, but must use `anyio.from_thread.run` to call async code. Each call has a
-> 150 s limit. A sync tool that runs past it is reported to the agent as timed out while its thread
-> keeps running, so a long-running sync tool should tolerate being called again before an earlier
-> run has returned.
+> **Calls run one at a time by default.** Pass a higher `max_concurrent_calls` (`None` for no limit) to
+> run the calls of different session threads concurrently. Your tools must then be safe to call
+> concurrently.
 
-The `bash` tool runs an unrestricted `/bin/bash` and executes file operations and shell commands
-directly on the host. Run the worker inside a container or other isolation boundary you control.
-(The file tools — `read`/`write`/`edit`/`glob`/`grep` — confine to the workdir with a symlink-aware
-check, so they are safe without a sandbox; `bash` is not.) `bash` does not inherit the runner's
-`ANTHROPIC_*` credentials; pass `AgentToolContext(env=...)` to control the subprocess environment.
+> **Writing tools.** Keep async tools non-blocking: run blocking work with `anyio.to_thread.run_sync`,
+> or write a sync tool (`@beta_tool`), which calls async code with `anyio.from_thread.run`. An interrupt
+> or the 325 s limit can cancel a call, so shield what an async tool awaits to clean up.
+
+The `bash` tool runs unrestricted commands on the host, so run the worker inside a container or other
+isolation boundary you control. The file tools are confined to the workdir. `bash` does not inherit the
+runner's `ANTHROPIC_*` variables; pass `AgentToolContext(env=...)` to set its environment.
 
 See [`examples/managed-agents-self-hosted-sandbox-worker.py`](examples/managed-agents-self-hosted-sandbox-worker.py) for a complete example.

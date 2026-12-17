@@ -7,6 +7,12 @@ __all__ = ["DeletedMessageBatch"]
 
 class DeletedMessageBatch(BaseModel):
     id: str
+    """Deprecated: Use `message_batch_id` instead; `id` always has the same value.
+
+    ID of the Message Batch.
+    """
+
+    message_batch_id: str
     """ID of the Message Batch."""
 
     type: Literal["message_batch_deleted"]
