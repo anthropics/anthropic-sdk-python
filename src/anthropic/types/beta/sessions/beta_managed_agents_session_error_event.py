@@ -9,6 +9,7 @@ from .beta_managed_agents_file_not_found_error_object import BetaManagedAgentsFi
 from .beta_managed_agents_media_rejected_error_object import BetaManagedAgentsMediaRejectedErrorObject
 from .beta_managed_agents_model_overloaded_error_object import BetaManagedAgentsModelOverloadedErrorObject
 from .beta_managed_agents_repository_clone_error_object import BetaManagedAgentsRepositoryCloneErrorObject
+from .beta_managed_agents_mcp_skills_skipped_error_object import BetaManagedAgentsMCPSkillsSkippedErrorObject
 from .beta_managed_agents_model_rate_limited_error_object import BetaManagedAgentsModelRateLimitedErrorObject
 from .beta_managed_agents_repository_checkout_error_object import BetaManagedAgentsRepositoryCheckoutErrorObject
 from .beta_managed_agents_model_request_failed_error_object import BetaManagedAgentsModelRequestFailedErrorObject
@@ -58,6 +59,7 @@ Error: TypeAlias = Annotated[
         BetaManagedAgentsImageDimensionsTooLargeErrorObject,
         BetaManagedAgentsFileNotFoundErrorObject,
         BetaManagedAgentsMediaRejectedErrorObject,
+        BetaManagedAgentsMCPSkillsSkippedErrorObject,
     ],
     UnionDiscriminator("type"),
 ]

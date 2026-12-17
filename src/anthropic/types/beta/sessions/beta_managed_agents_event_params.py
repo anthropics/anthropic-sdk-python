@@ -10,6 +10,9 @@ from .beta_managed_agents_user_tool_result_event_params import BetaManagedAgents
 from .beta_managed_agents_user_define_outcome_event_params import BetaManagedAgentsUserDefineOutcomeEventParams
 from .beta_managed_agents_user_tool_confirmation_event_params import BetaManagedAgentsUserToolConfirmationEventParams
 from .beta_managed_agents_user_custom_tool_result_event_params import BetaManagedAgentsUserCustomToolResultEventParams
+from .beta_managed_agents_user_mcp_skill_confirmation_event_params import (
+    BetaManagedAgentsUserMCPSkillConfirmationEventParams,
+)
 
 __all__ = ["BetaManagedAgentsEventParams"]
 
@@ -21,5 +24,6 @@ BetaManagedAgentsEventParams: TypeAlias = Union[
     BetaManagedAgentsUserDefineOutcomeEventParams,
     BetaManagedAgentsUserToolResultEventParams,
     BetaManagedAgentsSystemMessageEventParams,
+    BetaManagedAgentsUserMCPSkillConfirmationEventParams,
 ]
 """Union type for event parameters that can be sent to a session."""

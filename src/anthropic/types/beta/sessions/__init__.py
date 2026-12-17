@@ -33,6 +33,9 @@ from .beta_managed_agents_image_block_param import BetaManagedAgentsImageBlockPa
 from .beta_managed_agents_file_rubric_params import (
     BetaManagedAgentsFileRubricParams as BetaManagedAgentsFileRubricParams,
 )
+from .beta_managed_agents_mcp_skill_decision import (
+    BetaManagedAgentsMCPSkillDecision as BetaManagedAgentsMCPSkillDecision,
+)
 from .beta_managed_agents_session_event_type import (
     BetaManagedAgentsSessionEventType as BetaManagedAgentsSessionEventType,
 )
@@ -153,6 +156,9 @@ from .beta_managed_agents_delete_session_resource import (
 from .beta_managed_agents_file_image_source_param import (
     BetaManagedAgentsFileImageSourceParam as BetaManagedAgentsFileImageSourceParam,
 )
+from .beta_managed_agents_mcp_skill_decision_deny import (
+    BetaManagedAgentsMCPSkillDecisionDeny as BetaManagedAgentsMCPSkillDecisionDeny,
+)
 from .beta_managed_agents_search_result_citations import (
     BetaManagedAgentsSearchResultCitations as BetaManagedAgentsSearchResultCitations,
 )
@@ -162,6 +168,9 @@ from .beta_managed_agents_session_requires_action import (
 from .beta_managed_agents_agent_mcp_tool_use_event import (
     BetaManagedAgentsAgentMCPToolUseEvent as BetaManagedAgentsAgentMCPToolUseEvent,
 )
+from .beta_managed_agents_mcp_skill_decision_allow import (
+    BetaManagedAgentsMCPSkillDecisionAllow as BetaManagedAgentsMCPSkillDecisionAllow,
+)
 from .beta_managed_agents_model_rate_limited_error import (
     BetaManagedAgentsModelRateLimitedError as BetaManagedAgentsModelRateLimitedError,
 )
@@ -170,6 +179,9 @@ from .beta_managed_agents_workflow_run_error_event import (
 )
 from .beta_managed_agents_base64_image_source_param import (
     BetaManagedAgentsBase64ImageSourceParam as BetaManagedAgentsBase64ImageSourceParam,
+)
+from .beta_managed_agents_mcp_skill_decision_params import (
+    BetaManagedAgentsMCPSkillDecisionParams as BetaManagedAgentsMCPSkillDecisionParams,
 )
 from .beta_managed_agents_repository_checkout_error import (
     BetaManagedAgentsRepositoryCheckoutError as BetaManagedAgentsRepositoryCheckoutError,
@@ -200,6 +212,9 @@ from .beta_managed_agents_workflow_run_result_error import (
 )
 from .beta_managed_agents_agent_evaluated_permission import (
     BetaManagedAgentsAgentEvaluatedPermission as BetaManagedAgentsAgentEvaluatedPermission,
+)
+from .beta_managed_agents_agent_mcp_skill_read_event import (
+    BetaManagedAgentsAgentMCPSkillReadEvent as BetaManagedAgentsAgentMCPSkillReadEvent,
 )
 from .beta_managed_agents_agent_tool_evaluation_auto import (
     BetaManagedAgentsAgentToolEvaluationAuto as BetaManagedAgentsAgentToolEvaluationAuto,
@@ -303,8 +318,14 @@ from .beta_managed_agents_user_tool_result_event_params import (
 from .beta_managed_agents_workflow_run_result_completed import (
     BetaManagedAgentsWorkflowRunResultCompleted as BetaManagedAgentsWorkflowRunResultCompleted,
 )
+from .beta_managed_agents_agent_tool_evaluation_ask_once import (
+    BetaManagedAgentsAgentToolEvaluationAskOnce as BetaManagedAgentsAgentToolEvaluationAskOnce,
+)
 from .beta_managed_agents_compaction_limit_reached_error import (
     BetaManagedAgentsCompactionLimitReachedError as BetaManagedAgentsCompactionLimitReachedError,
+)
+from .beta_managed_agents_mcp_skill_decision_deny_params import (
+    BetaManagedAgentsMCPSkillDecisionDenyParams as BetaManagedAgentsMCPSkillDecisionDenyParams,
 )
 from .beta_managed_agents_span_model_request_start_event import (
     BetaManagedAgentsSpanModelRequestStartEvent as BetaManagedAgentsSpanModelRequestStartEvent,
@@ -323,6 +344,12 @@ from .beta_managed_agents_agent_thread_message_sent_event import (
 )
 from .beta_managed_agents_mcp_authentication_failed_error import (
     BetaManagedAgentsMCPAuthenticationFailedError as BetaManagedAgentsMCPAuthenticationFailedError,
+)
+from .beta_managed_agents_mcp_skill_decision_allow_params import (
+    BetaManagedAgentsMCPSkillDecisionAllowParams as BetaManagedAgentsMCPSkillDecisionAllowParams,
+)
+from .beta_managed_agents_mcp_skills_skipped_error_object import (
+    BetaManagedAgentsMCPSkillsSkippedErrorObject as BetaManagedAgentsMCPSkillsSkippedErrorObject,
 )
 from .beta_managed_agents_model_rate_limited_error_object import (
     BetaManagedAgentsModelRateLimitedErrorObject as BetaManagedAgentsModelRateLimitedErrorObject,
@@ -363,6 +390,9 @@ from .beta_managed_agents_workflow_run_phase_started_event import (
 from .beta_managed_agents_workflow_run_result_error_object import (
     BetaManagedAgentsWorkflowRunResultErrorObject as BetaManagedAgentsWorkflowRunResultErrorObject,
 )
+from .beta_managed_agents_agent_mcp_skill_read_result_event import (
+    BetaManagedAgentsAgentMCPSkillReadResultEvent as BetaManagedAgentsAgentMCPSkillReadResultEvent,
+)
 from .beta_managed_agents_credential_host_unreachable_error import (
     BetaManagedAgentsCredentialHostUnreachableError as BetaManagedAgentsCredentialHostUnreachableError,
 )
@@ -386,6 +416,9 @@ from .beta_managed_agents_timeout_workflow_run_error_object import (
 )
 from .beta_managed_agents_unknown_workflow_run_error_object import (
     BetaManagedAgentsUnknownWorkflowRunErrorObject as BetaManagedAgentsUnknownWorkflowRunErrorObject,
+)
+from .beta_managed_agents_user_mcp_skill_confirmation_event import (
+    BetaManagedAgentsUserMCPSkillConfirmationEvent as BetaManagedAgentsUserMCPSkillConfirmationEvent,
 )
 from .beta_managed_agents_workflow_run_status_running_event import (
     BetaManagedAgentsWorkflowRunStatusRunningEvent as BetaManagedAgentsWorkflowRunStatusRunningEvent,
@@ -461,6 +494,12 @@ from .beta_managed_agents_session_thread_status_rescheduled_event import (
 )
 from .beta_managed_agents_credential_host_unreachable_error_object import (
     BetaManagedAgentsCredentialHostUnreachableErrorObject as BetaManagedAgentsCredentialHostUnreachableErrorObject,
+)
+from .beta_managed_agents_user_mcp_skill_confirmation_event_params import (
+    BetaManagedAgentsUserMCPSkillConfirmationEventParams as BetaManagedAgentsUserMCPSkillConfirmationEventParams,
+)
+from .beta_managed_agents_agent_tool_evaluation_previously_confirmed import (
+    BetaManagedAgentsAgentToolEvaluationPreviouslyConfirmed as BetaManagedAgentsAgentToolEvaluationPreviouslyConfirmed,
 )
 from .beta_managed_agents_max_workflow_runs_workflow_run_error_object import (
     BetaManagedAgentsMaxWorkflowRunsWorkflowRunErrorObject as BetaManagedAgentsMaxWorkflowRunsWorkflowRunErrorObject,

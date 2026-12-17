@@ -334,6 +334,7 @@ from .beta_managed_agents_delta_type import BetaManagedAgentsDeltaType as BetaMa
 from .beta_managed_agents_deployment import BetaManagedAgentsDeployment as BetaManagedAgentsDeployment
 from .beta_managed_agents_effort_low import BetaManagedAgentsEffortLow as BetaManagedAgentsEffortLow
 from .beta_managed_agents_effort_max import BetaManagedAgentsEffortMax as BetaManagedAgentsEffortMax
+from .beta_managed_agents_mcp_skills import BetaManagedAgentsMCPSkills as BetaManagedAgentsMCPSkills
 from .beta_managed_agents_multiagent import BetaManagedAgentsMultiagent as BetaManagedAgentsMultiagent
 from .beta_search_result_block_param import BetaSearchResultBlockParam as BetaSearchResultBlockParam
 from .beta_self_hosted_config_params import BetaSelfHostedConfigParams as BetaSelfHostedConfigParams
@@ -514,6 +515,7 @@ from .beta_dream_memory_store_input_param import BetaDreamMemoryStoreInputParam 
 from .beta_invalid_metadata_error_details import BetaInvalidMetadataErrorDetails as BetaInvalidMetadataErrorDetails
 from .beta_managed_agents_agent_reference import BetaManagedAgentsAgentReference as BetaManagedAgentsAgentReference
 from .beta_managed_agents_anthropic_skill import BetaManagedAgentsAnthropicSkill as BetaManagedAgentsAnthropicSkill
+from .beta_managed_agents_ask_once_policy import BetaManagedAgentsAskOncePolicy as BetaManagedAgentsAskOncePolicy
 from .beta_managed_agents_branch_checkout import BetaManagedAgentsBranchCheckout as BetaManagedAgentsBranchCheckout
 from .beta_managed_agents_commit_checkout import BetaManagedAgentsCommitCheckout as BetaManagedAgentsCommitCheckout
 from .beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession as BetaManagedAgentsDeletedSession
@@ -599,6 +601,7 @@ from .beta_managed_agents_deployment_status import (
     BetaManagedAgentsDeploymentStatus as BetaManagedAgentsDeploymentStatus,
 )
 from .beta_managed_agents_effort_high_param import BetaManagedAgentsEffortHighParam as BetaManagedAgentsEffortHighParam
+from .beta_managed_agents_mcp_skills_params import BetaManagedAgentsMCPSkillsParams as BetaManagedAgentsMCPSkillsParams
 from .beta_managed_agents_multiagent_params import (
     BetaManagedAgentsMultiagentParams as BetaManagedAgentsMultiagentParams,
 )
@@ -668,6 +671,9 @@ from .beta_managed_agents_effort_xhigh_param import (
 )
 from .beta_managed_agents_execution_identity import (
     BetaManagedAgentsExecutionIdentity as BetaManagedAgentsExecutionIdentity,
+)
+from .beta_managed_agents_mcp_skills_enabled import (
+    BetaManagedAgentsMCPSkillsEnabled as BetaManagedAgentsMCPSkillsEnabled,
 )
 from .beta_managed_agents_mcp_toolset_params import (
     BetaManagedAgentsMCPToolsetParams as BetaManagedAgentsMCPToolsetParams,
@@ -766,6 +772,9 @@ from .beta_managed_agents_custom_skill_params import (
 )
 from .beta_managed_agents_effort_medium_param import (
     BetaManagedAgentsEffortMediumParam as BetaManagedAgentsEffortMediumParam,
+)
+from .beta_managed_agents_mcp_skills_disabled import (
+    BetaManagedAgentsMCPSkillsDisabled as BetaManagedAgentsMCPSkillsDisabled,
 )
 from .beta_managed_agents_model_config_params import (
     BetaManagedAgentsModelConfigParams as BetaManagedAgentsModelConfigParams,
@@ -943,6 +952,9 @@ from .beta_managed_agents_agent_message_preview import (
 )
 from .beta_managed_agents_agent_toolset20260401 import (
     BetaManagedAgentsAgentToolset20260401 as BetaManagedAgentsAgentToolset20260401,
+)
+from .beta_managed_agents_ask_once_policy_param import (
+    BetaManagedAgentsAskOncePolicyParam as BetaManagedAgentsAskOncePolicyParam,
 )
 from .beta_managed_agents_branch_checkout_param import (
     BetaManagedAgentsBranchCheckoutParam as BetaManagedAgentsBranchCheckoutParam,
@@ -1274,6 +1286,12 @@ from .beta_managed_agents_execution_identity_params import (
 from .beta_managed_agents_mcp_server_url_definition import (
     BetaManagedAgentsMCPServerURLDefinition as BetaManagedAgentsMCPServerURLDefinition,
 )
+from .beta_managed_agents_mcp_skills_default_config import (
+    BetaManagedAgentsMCPSkillsDefaultConfig as BetaManagedAgentsMCPSkillsDefaultConfig,
+)
+from .beta_managed_agents_mcp_skills_enabled_params import (
+    BetaManagedAgentsMCPSkillsEnabledParams as BetaManagedAgentsMCPSkillsEnabledParams,
+)
 from .beta_managed_agents_multiagent20261001_params import (
     BetaManagedAgentsMultiagent20261001Params as BetaManagedAgentsMultiagent20261001Params,
 )
@@ -1315,6 +1333,9 @@ from .beta_environment_create_disabled_error_details import (
 )
 from .beta_environment_update_disabled_error_details import (
     BetaEnvironmentUpdateDisabledErrorDetails as BetaEnvironmentUpdateDisabledErrorDetails,
+)
+from .beta_managed_agents_mcp_skills_disabled_params import (
+    BetaManagedAgentsMCPSkillsDisabledParams as BetaManagedAgentsMCPSkillsDisabledParams,
 )
 from .beta_managed_agents_mcp_toolset_default_config import (
     BetaManagedAgentsMCPToolsetDefaultConfig as BetaManagedAgentsMCPToolsetDefaultConfig,
@@ -1378,6 +1399,9 @@ from .beta_managed_agents_agent_with_overrides_params import (
 )
 from .beta_managed_agents_aws_role_execution_identity import (
     BetaManagedAgentsAWSRoleExecutionIdentity as BetaManagedAgentsAWSRoleExecutionIdentity,
+)
+from .beta_managed_agents_mcp_skill_permission_policy import (
+    BetaManagedAgentsMCPSkillPermissionPolicy as BetaManagedAgentsMCPSkillPermissionPolicy,
 )
 from .beta_managed_agents_memory_store_resource_param import (
     BetaManagedAgentsMemoryStoreResourceParam as BetaManagedAgentsMemoryStoreResourceParam,
@@ -1691,6 +1715,9 @@ from .beta_managed_agents_agent_toolset20260401_grep_input import (
 from .beta_managed_agents_agent_toolset20260401_read_input import (
     BetaManagedAgentsAgentToolset20260401ReadInput as BetaManagedAgentsAgentToolset20260401ReadInput,
 )
+from .beta_managed_agents_mcp_skills_default_config_params import (
+    BetaManagedAgentsMCPSkillsDefaultConfigParams as BetaManagedAgentsMCPSkillsDefaultConfigParams,
+)
 from .beta_managed_agents_multiagent_inline_agents_enabled import (
     BetaManagedAgentsMultiagentInlineAgentsEnabled as BetaManagedAgentsMultiagentInlineAgentsEnabled,
 )
@@ -1720,6 +1747,9 @@ from .beta_managed_agents_github_repository_resource_config import (
 )
 from .beta_managed_agents_github_repository_resource_params import (
     BetaManagedAgentsGitHubRepositoryResourceParams as BetaManagedAgentsGitHubRepositoryResourceParams,
+)
+from .beta_managed_agents_mcp_skill_permission_policy_param import (
+    BetaManagedAgentsMCPSkillPermissionPolicyParam as BetaManagedAgentsMCPSkillPermissionPolicyParam,
 )
 from .beta_managed_agents_mcp_toolset_default_config_params import (
     BetaManagedAgentsMCPToolsetDefaultConfigParams as BetaManagedAgentsMCPToolsetDefaultConfigParams,

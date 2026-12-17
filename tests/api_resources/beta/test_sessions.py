@@ -163,6 +163,10 @@ class TestSessions:
                         "name": "example-mcp",
                         "type": "url",
                         "url": "https://example-server.modelcontextprotocol.io/sse",
+                        "skills": {
+                            "type": "enabled",
+                            "default_config": {"permission_policy": {"type": "always_allow"}},
+                        },
                     }
                 ],
                 "tools": [
@@ -539,6 +543,10 @@ class TestAsyncSessions:
                         "name": "example-mcp",
                         "type": "url",
                         "url": "https://example-server.modelcontextprotocol.io/sse",
+                        "skills": {
+                            "type": "enabled",
+                            "default_config": {"permission_policy": {"type": "always_allow"}},
+                        },
                     }
                 ],
                 "tools": [

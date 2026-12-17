@@ -44,5 +44,8 @@ BetaManagedAgentsSessionEventType: TypeAlias = Literal[
     "workflow_run.error",
     "workflow_run.phase_started",
     "workflow_run.phase_ended",
+    "agent.mcp_skill_read",
+    "agent.mcp_skill_read_result",
+    "user.mcp_skill_confirmation",
 ]
 """The `type` of a session event."""

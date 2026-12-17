@@ -46,6 +46,10 @@ class TestAgents:
                     "name": "example-mcp",
                     "type": "url",
                     "url": "https://example-server.modelcontextprotocol.io/sse",
+                    "skills": {
+                        "type": "enabled",
+                        "default_config": {"permission_policy": {"type": "always_allow"}},
+                    },
                 }
             ],
             metadata={"foo": "bar"},
@@ -202,6 +206,10 @@ class TestAgents:
                     "name": "example-mcp",
                     "type": "url",
                     "url": "https://example-server.modelcontextprotocol.io/sse",
+                    "skills": {
+                        "type": "enabled",
+                        "default_config": {"permission_policy": {"type": "always_allow"}},
+                    },
                 }
             ],
             metadata={"foo": "string"},
@@ -412,6 +420,10 @@ class TestAsyncAgents:
                     "name": "example-mcp",
                     "type": "url",
                     "url": "https://example-server.modelcontextprotocol.io/sse",
+                    "skills": {
+                        "type": "enabled",
+                        "default_config": {"permission_policy": {"type": "always_allow"}},
+                    },
                 }
             ],
             metadata={"foo": "bar"},
@@ -568,6 +580,10 @@ class TestAsyncAgents:
                     "name": "example-mcp",
                     "type": "url",
                     "url": "https://example-server.modelcontextprotocol.io/sse",
+                    "skills": {
+                        "type": "enabled",
+                        "default_config": {"permission_policy": {"type": "always_allow"}},
+                    },
                 }
             ],
             metadata={"foo": "string"},

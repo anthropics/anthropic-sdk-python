@@ -108,7 +108,8 @@ def _paths_to_skills(type_: Any, path: str = "") -> Iterator[str]:
     variants = get_args(field_outer_type(fields["type"])) if "type" in fields else ()
     for name, field in fields.items():
         inner = f"{path}<{'|'.join(variants)}>.{name}"
-        yield from [inner] if name == "skills" else _paths_to_skills(field_outer_type(field), inner)
+        holds_skills = name == "skills" and not path.endswith(".mcp_servers")
+        yield from [inner] if holds_skills else _paths_to_skills(field_outer_type(field), inner)
 
 
 def test_skills_with_subagents_tracks_generated_api_types() -> None:
