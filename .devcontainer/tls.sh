@@ -26,5 +26,7 @@ if wget --version | grep -q ssl/openssl; then echo 'ciphers = DEFAULT:!kDHE:!kRS
 # Takes finite-field Diffie-Hellman out of Node.js's own list of ciphers. -z and $ leave alone the copy in its snapshot, which has a checksum.
 sudo find /usr/local -path '*/bin/node' -type f -exec sed -zi 's/:!eNULL:!EXPORT\(:.*CAMELLIA\)$/:!NULL:!EXP:!DH\1/' {} +
 printf '%s\n' 'Host *' '    KexAlgorithms -diffie-hellman-*' | sudo tee -a /etc/ssh/ssh_config
+# ssh-keyscan doesn't read that line.
+sudo sed -i 's/\(nistp521\|openssh.com\),diffie-/\1\x00diffie-/g' /usr/bin/ssh /usr/bin/ssh-keyscan
 mkdir -p ~/.config && sudo mkdir -p /root/.config && echo 'proto = "-sftp,-scp,-rtmpe,-rtmpte"' | sudo tee -a /root/.config/curlrc >> ~/.config/curlrc
 sudo dpkg --purge sq # an OpenPGP program that takes no TLS settings
