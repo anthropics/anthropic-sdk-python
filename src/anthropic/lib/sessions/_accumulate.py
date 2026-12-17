@@ -51,7 +51,8 @@ def accumulate_managed_agents_event(
       inserts the fragment as a fresh content entry; an existing index returns
       a copy with that entry appended to. An unrecognised fragment type on an
       existing index passes the entry through unchanged — deltas are
-      best-effort and the buffered final event is canonical.
+      best-effort and the buffered final event is canonical. Deltas arriving
+      after the final `agent.message` with the same ID are ignored.
     - `agent.message` is the buffered final event: a copy of it is returned,
       replacing whatever the preview had accumulated.
     - Any other event, including types this SDK version does not know about,
@@ -77,6 +78,9 @@ def accumulate_managed_agents_event(
     elif event.type == "event_delta":
         if accumulated is None:
             raise AnthropicError(f"event_delta for {event.event_id} received before its event_start")
+
+        if event.event_id == accumulated.id and accumulated.processed_at != _UNPROCESSED:
+            return accumulated
 
         idx = event.delta.index
         if idx is None:
