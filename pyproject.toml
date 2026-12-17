@@ -13,6 +13,8 @@ dependencies = [
   "opentelemetry-api>=1.1.0, <2",
   "pydantic>=1.10.0, <3",
   "typing-extensions>=4.14, <5",
+  # httpx2 checks certificates with truststore, and 0.10.5 has security fixes for macOS and Windows
+  "truststore>=0.10.5, <1; sys_platform == 'darwin' or sys_platform == 'win32'",
   "anyio>=4.1.0, <5",
   "sniffio>=1, <2",
     "jiter>=0.4.0, <1",
