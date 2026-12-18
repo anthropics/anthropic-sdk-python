@@ -1847,6 +1847,16 @@ class TestAnthropic:
         assert paths == ["/foo"]
 
     @pytest.mark.respx(base_url=base_url)
+    def test_middleware_header_set_to_none_is_not_ignored(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request.copy(headers={"x-new": cast(Any, None)}))
+
+        with pytest.raises((AttributeError, TypeError)):
+            client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert not respx_mock.calls
+
+    @pytest.mark.respx(base_url=base_url)
     def test_middleware_with_a_streaming_response(self, respx_mock: MockRouter, client: Anthropic) -> None:
         def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
             assert request.stream
@@ -3929,6 +3939,18 @@ class TestAsyncAnthropic:
         await async_client.with_options(middleware=[middleware]).get(url, cast_to=object)
 
         assert paths == ["/foo"]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_header_set_to_none_is_not_ignored(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request.copy(headers={"x-new": cast(Any, None)}))
+
+        with pytest.raises((AttributeError, TypeError)):
+            await async_client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert not respx_mock.calls
 
     @pytest.mark.respx(base_url=base_url)
     async def test_middleware_with_a_streaming_response(
