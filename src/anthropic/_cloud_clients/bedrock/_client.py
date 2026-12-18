@@ -35,10 +35,33 @@ from ._stream_decoder import AWSEventStreamDecoder, to_sse_response
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
 
+BETA_HEADER = "anthropic-beta"
 USER_PROFILE_ID_HEADER = "anthropic-user-profile-id"
 
 _HttpxClientT = TypeVar("_HttpxClientT", bound=Union[httpx2.Client, httpx2.AsyncClient])
 _DefaultStreamT = TypeVar("_DefaultStreamT", bound=Union[Stream[Any], AsyncStream[Any]])
+
+
+def _prepare_betas(options: FinalRequestOptions, custom_headers: Mapping[str, str]) -> None:
+    """Moves the betas from the `anthropic-beta` header to the body's `anthropic_beta`, where Bedrock reads them."""
+    if not is_dict(options.json_data):
+        return
+
+    headers: Headers = options.headers if is_given(options.headers) else {}
+    beta_header = build_headers(custom_headers, headers)[0].get(BETA_HEADER)
+    body_betas = options.json_data.get("anthropic_beta", [])
+    if beta_header is None or not is_list(body_betas):
+        return
+
+    betas = list(body_betas)
+    for beta in beta_header.split(","):
+        beta = beta.strip()
+        if beta and beta not in betas:
+            betas.append(beta)
+
+    if betas:
+        options.json_data["anthropic_beta"] = betas
+    options.headers = merge_headers(headers, {BETA_HEADER: omit})
 
 
 def _count_tokens_body(invoke_model_body: dict[object, object]) -> dict[str, object]:
@@ -58,10 +81,7 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
     if is_dict(options.json_data):
         options.json_data.setdefault("anthropic_version", ANTHROPIC_API_VERSION)
 
-        if is_given(options.headers):
-            betas = build_headers(options.headers)[0].get("anthropic-beta")
-            if betas:
-                options.json_data.setdefault("anthropic_beta", [beta.strip() for beta in betas.split(",")])
+    _prepare_betas(options, custom_headers)
 
     count_tokens = options.url in {"/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true"}
     if (count_tokens or options.url in {"/v1/messages", "/v1/messages?beta=true"}) and options.method == "post":

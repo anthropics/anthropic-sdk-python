@@ -1,9 +1,8 @@
 """Session-level memory-store download and sync.
 
 A session may have several memory stores attached. This module resolves
-where each store's folder goes on disk, opens a `LocalFileStore`
-there, and reconciles each folder with its remote store — the merge rules
-live on `SessionMemoryStores`.
+where each store's folder goes on disk, creates it, and reconciles each
+folder with its remote store — the merge rules live on `SessionMemoryStores`.
 """
 
 from __future__ import annotations
@@ -11,9 +10,10 @@ from __future__ import annotations
 import os
 import hashlib
 import logging
-from time import monotonic
+from time import time_ns, monotonic
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath
+from functools import partial
 from contextlib import suppress
 from dataclasses import field, dataclass
 
@@ -22,7 +22,7 @@ import anyio.lowlevel
 from anyio.to_thread import run_sync
 
 from ..._types import NotGiven, not_given
-from ._file_store import FileStore, FileStoreError, LocalFileStore, fold, is_inside, is_same_file, normalize_path
+from ..._secure_fs import Root, Entry, Verdict, OwnedRoot, TrustedPath, SecureFSError, fold_name
 from ..._exceptions import APIError, ConflictError, NotFoundError, APIStatusError
 from ...types.beta.memory_stores import BetaManagedAgentsMemory
 
@@ -155,13 +155,21 @@ class MemoryWriteError(Exception):
 
 @dataclass
 class _AttachedStore:
-    """One attached store: its `FileStore` on disk plus the sync baseline."""
+    """One attached store: its folder on disk plus the sync baseline."""
 
     memory_store_id: str
-    files: FileStore
+    files: Root
+    #: The same folder, for removing it.
+    created: OwnedRoot
+    #: The path of the folder, resolved before a command could replace it with a link.
+    folder: Path
     read_only: bool
     #: The path of the folder that the agent was given, with no symlink followed.
     mount_path: Path
+    #: `{rel_path → (version of the file, sha)}`.
+    hashes: dict[str, tuple[tuple[int, int, int], str]] = field(
+        default_factory=dict[str, tuple[tuple[int, int, int], str]]
+    )
     #: `{rel_path → content sha}` as of the last download or successful sync.
     baseline: dict[str, str] = field(default_factory=dict[str, str])
     #: `{rel_path → sha}` the server refused; retried only after the file changes.
@@ -209,8 +217,7 @@ class _DeletePass:
 class SessionMemoryStores:
     """The memory stores attached to one session, materialised on disk.
 
-    `download` opens a `._file_store.LocalFileStore` at each
-    attached store's directory (its `mount_path`, or a workdir fallback
+    `download` creates each attached store's directory (its `mount_path`, or a workdir fallback
     — see `download`), pulls its memories,
     and records each one's `content_sha256` as the sync baseline. Each
     sync (`sync_if_due` on the worker's cadence, `finish` once
@@ -299,7 +306,7 @@ class SessionMemoryStores:
         The worker adds these to the file tools' allowed roots, so a store
         mounted outside the working directory stays reachable.
         """
-        return [s.files.root().path for s in self._stores]
+        return [s.mount_path for s in self._stores]
 
     @property
     def read_only_roots(self) -> list[Path]:
@@ -307,7 +314,7 @@ class SessionMemoryStores:
 
         The file tools consult this to refuse writes into read-only stores.
         """
-        return [s.files.root().path for s in self._stores if s.read_only]
+        return [s.folder for s in self._stores if s.read_only]
 
     def _store_root(self, resource: BetaManagedAgentsMemoryStoreResource) -> Path:
         """Where one store's files land on disk.
@@ -319,7 +326,7 @@ class SessionMemoryStores:
         the next session looks for nothing.
         """
         if resource.mount_path:
-            if not FileStore.is_path_legal(resource.mount_path):
+            if not resource.mount_path.startswith("/") or ".." in resource.mount_path.split("/"):
                 raise SessionMemoryError(
                     f"memory store mount_path is not a clean absolute path: {resource.mount_path!r} "
                     f"(memory_store_id={resource.memory_store_id})"
@@ -329,6 +336,16 @@ class SessionMemoryStores:
         # workdir is as good a home as any.
         return Path(self._workdir) / "memory" / (resource.name or resource.memory_store_id)
 
+    def _parent_of(self, folder: Path) -> Root:
+        """The directory that holds `folder`, created if it is missing."""
+        workdir = Path(os.path.abspath(self._workdir))
+        # A command can replace a directory in the workdir with a link that leads out of it.
+        top = workdir if folder.parent.is_relative_to(workdir) else folder.parent
+        parent = Root.ensure(TrustedPath.trust(top), replaced_files="keep-permissions")
+        for name in folder.parent.relative_to(top).parts:
+            parent = parent.ensure_root(name)
+        return parent
+
     async def download(self, session: BetaManagedAgentsSession) -> None:
         """Download every attached store's memories to disk.
 
@@ -337,48 +354,49 @@ class SessionMemoryStores:
         """
         plan = [(r, self._store_root(r)) for r in session.resources if r.type == "memory_store"]
         for resource, root in plan:
-            store: _AttachedStore | None = None
+            root = Path(os.path.abspath(root))
+            created: OwnedRoot | None = None
             try:
-                store = _AttachedStore(
-                    memory_store_id=resource.memory_store_id,
-                    # utf8_only: a binary file is refused at put/get, not mid-sync.
-                    files=await LocalFileStore.open(root, utf8_only=True),
-                    read_only=resource.access == "read_only",
-                    mount_path=root,
-                )
-                # A root `open` did not create is a dead run's leftovers;
-                # the first sync would upload them into the customer's store.
-                if not store.files.root().removed_on_dispose:
-                    # The configured path, not root().path — that one is
-                    # resolved and would name a symlinked mount's target.
-                    raise SessionMemoryError(
-                        f"something already exists at the memory store's path: {root} "
-                        f"(memory_store_id={resource.memory_store_id}); "
-                        "it must not exist when the session starts"
-                    )
                 try:
-                    await store.files.create_root()
-                except OSError as e:
+                    parent = await run_sync(self._parent_of, root)
+                    created = await run_sync(parent.create_root, root.name)
+                    files = await run_sync(parent.ensure_root, root.name)
+                except SecureFSError as e:
+                    # What is already there is a dead run's leftovers; the first
+                    # sync would upload them into the customer's store.
+                    if e.code == "exists":
+                        raise SessionMemoryError(
+                            f"something already exists at the memory store's path: {root} "
+                            f"(memory_store_id={resource.memory_store_id}); "
+                            "it must not exist when the session starts"
+                        ) from e
                     # An unmountable root fails the item, not just one file.
                     raise SessionMemoryError(
                         f"cannot create the memory store's folder: {root} "
                         f"(memory_store_id={resource.memory_store_id}): {e}; "
                         "the worker host must make this mount path writable"
                     ) from e
+                store = _AttachedStore(
+                    memory_store_id=resource.memory_store_id,
+                    files=files,
+                    created=created,
+                    folder=Path((await run_sync(files.path_for_subprocess, "")).value),
+                    read_only=resource.access == "read_only",
+                    mount_path=root,
+                )
                 await self._stamp_and_pull(store, timeout=not_given)
                 log.info(
                     "downloaded %d memories memory_store_id=%s -> %s",
                     len(store.baseline),
                     store.memory_store_id,
-                    store.files.root().path,
+                    store.folder,
                 )
                 self._stores.append(store)
             except BaseException as e:
-                # A half-downloaded folder self-destructs, also on a cancel; `dispose` leaves
-                # a refused pre-existing directory exactly as found.
-                if store is not None:
-                    with anyio.CancelScope(shield=True), suppress(OSError):
-                        await store.files.dispose()
+                # A half-downloaded folder self-destructs, also on a cancel.
+                if created is not None:
+                    with anyio.CancelScope(shield=True), suppress(SecureFSError):
+                        await run_sync(created.destroy)
                 # Every store must land: a session missing a folder its system
                 # prompt names runs with amnesia and syncs nothing back.
                 if isinstance(e, SessionMemoryError) or not isinstance(e, Exception):
@@ -406,10 +424,10 @@ class SessionMemoryStores:
         A call that was stopped can have moved files away and not put them back.
         """
         for store in self._stores:
-            local = set[str]()
+            local: dict[str, str] = {}
             with suppress(Exception):
-                local = await store.files.ls()
-            store.to_restore |= {*store.baseline, *store.sent_shas} - local
+                local = await run_sync(hash_files, store)
+            store.to_restore |= {*store.baseline, *store.sent_shas} - local.keys()
 
     async def _sync_all(self, *, final: bool) -> None:
         async with anyio.create_task_group() as tg:
@@ -421,7 +439,7 @@ class SessionMemoryStores:
         # Only a scan that started after a path was recorded can show that the file is back.
         recorded, store.to_restore = store.to_restore, set()
         try:
-            local = await store.files.hashtree()
+            local = await run_sync(hash_files, store)
             marker = local.pop(MARKER_PATH, None)
             local = {rel: sha for rel, sha in local.items() if not is_marker(rel)}
             if marker == _marker_sha(store.memory_store_id):
@@ -446,7 +464,7 @@ class SessionMemoryStores:
                     log.warning(
                         "%s; leaving the memory store folder as found and not syncing root=%s memory_store_id=%s",
                         scan.distrust_reason,
-                        store.files.root().path,
+                        store.folder,
                         store.memory_store_id,
                     )
                     return
@@ -523,28 +541,27 @@ class SessionMemoryStores:
         """Save `content` to the store whose folder holds `path`, and then write the file.
 
         Returns `False` and does nothing if `path` is in no store's folder. `replacing` is the text that
-        the file must still have, and `lock` keeps the syncs out. Raises `MemoryWriteError` or `OSError`.
+        the file must still have, and `lock` keeps the syncs out. Raises `MemoryWriteError`.
         """
-        store = next((store for store in self._stores if path.is_relative_to(store.files.root().path)), None)
+        store = next((store for store in self._stores if path.is_relative_to(store.folder)), None)
         if store is None:
-            for root in self.roots:
-                try:
-                    inside = await run_sync(is_inside, path, root)
-                except OSError as e:
-                    raise MemoryWriteError(f"{NOT_SAVED}: cannot check the memory folder {root}: {e.strerror}") from e
-                if inside:
-                    raise MemoryWriteError(f"{NOT_SAVED}: the path of this memory folder is {root}.")
+            for store in self._stores:
+                if PurePath(fold(str(path))).is_relative_to(fold(str(store.folder))):
+                    raise MemoryWriteError(f"{NOT_SAVED}: the path of this memory folder is {store.mount_path}.")
             return False
+        # The tools check `read_only_roots`, but a command can change a link in the path of one.
+        if store.read_only:
+            raise MemoryWriteError(f"{NOT_SAVED}: this memory store is read-only.")
 
-        rel = path.relative_to(store.files.root().path).as_posix()
+        rel = path.relative_to(store.folder).as_posix()
         error = f"{NOT_CONFIRMED}: no answer within {MEMORY_FLUSH_TIMEOUT:g} seconds"
         with anyio.move_on_after(MEMORY_FLUSH_TIMEOUT), suppress(TimeoutError):
             async with lock:
                 try:
                     await self._save(store, rel, content, replacing)
                     return True
-                except FileStoreError as e:
-                    error = f"{NOT_SAVED}: the path {e.reason}"
+                except SecureFSError as e:
+                    error = f"{NOT_SAVED}: {e}"
                 except ConflictError as e:
                     error = f"{NOT_SAVED}: {e.api_message or e.message}. Read the file again before you retry."
                     await self._sync_store(store)
@@ -556,44 +573,38 @@ class SessionMemoryStores:
 
     async def _save(self, store: _AttachedStore, rel: str, content: str, replacing: str | None) -> None:
         if rel not in store.baseline:
-            rel = await run_sync(path_on_disk, store.files.root().path, rel)
+            rel = await run_sync(path_on_disk, store.files, rel)
         if is_marker(rel):
             raise MemoryWriteError(f"{NOT_SAVED}: this file marks the folder as a memory store.")
-        if "\\" in rel:
-            raise MemoryWriteError(f"{NOT_SAVED}: a path with a backslash cannot sync.")
-        if await store.files.hash_file(MARKER_PATH) != _marker_sha(store.memory_store_id):
+        if await run_sync(hash_file, store.files, MARKER_PATH) != _marker_sha(store.memory_store_id):
             raise MemoryWriteError(f"{NOT_SAVED}: the folder cannot sync without its original {MARKER_PATH} file.")
-        sha_on_disk = await store.files.hash_file(rel)
+        sha_on_disk = await run_sync(hash_file, store.files, rel)
         if replacing is not None and sha_on_disk != hashlib.sha256(replacing.encode("utf-8")).hexdigest():
             raise MemoryWriteError(f"{NOT_SAVED}: the file changed in the meantime. Read it again before you retry.")
         if rel in store.sent_shas:
             await self._list_and_settle(store)
 
-        data = content.encode("utf-8")
         existing = store.last_synced(rel)
         store.shas_before_write[rel] = sha_on_disk
         try:
             try:
-                sha = await self._send(store, rel, data, existing=existing)
+                sha = await self._send(store, rel, content, existing=existing)
             except NotFoundError:
                 if existing is None:
                     raise
-                sha = await self._send(store, rel, data, existing=None)
+                sha = await self._send(store, rel, content, existing=None)
         except ConflictError:
             # The client's retry of an upload that was saved gets a 409 too.
-            sha = hashlib.sha256(data).hexdigest()
+            sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
             listed = (await self._list_and_settle(store)).get(rel)
             if listed is None or listed.content_sha256 != sha:
                 raise
 
+        # If the file cannot be written, the next sync pulls what the store saved, unless the file changes first.
+        store.sent_shas[rel] = {sha}
         with anyio.CancelScope(shield=True):
-            try:
-                is_executable = await run_sync(os.access, store.files.root().path / rel, os.X_OK)
-                await store.files.put(rel, content, is_executable=is_executable)
-            except (FileStoreError, OSError) as e:
-                # The baseline stays behind, so the next sync pulls what the store saved, unless the file changes first.
-                store.sent_shas[rel] = {sha}
-                raise MemoryWriteError("the memory store saved this, but the file could not be written.") from e
+            if not await self._write(store, rel, content):
+                raise MemoryWriteError("the memory store saved this, but the file could not be written.")
         store.baseline[rel] = sha
         store.sent_shas.pop(rel, None)
 
@@ -648,8 +659,8 @@ class SessionMemoryStores:
         unsaved: set[UnsavedFile] = set()
         for store in self._stores:
             try:
-                files = await store.files.hashtree()
-            except (FileStoreError, OSError):
+                files = await run_sync(hash_files, store)
+            except SecureFSError:
                 why = "the folder or a file in it cannot be read, so it cannot sync"
                 unsaved.add(UnsavedFile(store.mount_path, None, why))
                 continue
@@ -661,8 +672,6 @@ class SessionMemoryStores:
                     why = "the memory store is read-only"
                 elif files.get(MARKER_PATH) != _marker_sha(store.memory_store_id):
                     why = f"the folder cannot sync without its original {MARKER_PATH} file"
-                elif "\\" in rel:
-                    why = "a path with a backslash cannot sync"
                 else:
                     why = store.upload_errors.get((rel, sha))
                 unsaved.add(UnsavedFile(store.mount_path / rel, sha, why))
@@ -693,7 +702,7 @@ class SessionMemoryStores:
                 log.warning(
                     "%s; not uploading anything from the memory store folder root=%s memory_store_id=%s",
                     scan.distrust_reason,
-                    store.files.root().path,
+                    store.folder,
                     store.memory_store_id,
                 )
                 return
@@ -766,45 +775,42 @@ class SessionMemoryStores:
     async def dispose(self) -> None:
         """Remove every store directory that `download` created.
 
-        Pre-existing directories are left alone — that is
-        `FileStore.dispose`'s own rule. A folder that holds files
-        but fails the marker check is also kept — sync promised to leave
+        A folder that holds files but fails the marker check is also kept — sync promised to leave
         it as found, and the next download refuses it visibly.
         """
         for store in self._stores:
             # The caller is tearing down and will not retry.
             try:
-                root = store.files.root()
                 scan = await self._scan_marker(store)
                 if not scan.marker_ok and scan.files:
                     log.warning(
                         "%s; leaving the memory store folder on disk root=%s memory_store_id=%s",
                         scan.distrust_reason,
-                        root.path,
+                        store.folder,
                         store.memory_store_id,
                     )
                     continue
-                await store.files.dispose()
-            except (FileStoreError, OSError) as e:
+                await run_sync(store.created.destroy)
+            except SecureFSError as e:
                 log.warning(
                     "failed to remove the memory store folder root=%s memory_store_id=%s: %s",
-                    store.files.root().path,
+                    store.folder,
                     store.memory_store_id,
                     e,
                 )
                 continue
-            if root.removed_on_dispose:
-                log.info("removed memory store dir %s memory_store_id=%s", root.path, store.memory_store_id)
+            log.info("removed memory store dir %s memory_store_id=%s", store.folder, store.memory_store_id)
 
     async def _recover(self, store: _AttachedStore, reason: str) -> None:
         """Rebuild a destroyed folder from the server; sends no deletes, no uploads."""
         log.warning(
             "%s; re-downloading the memory store folder instead of syncing root=%s memory_store_id=%s",
             reason,
-            store.files.root().path,
+            store.folder,
             store.memory_store_id,
         )
-        await store.files.create_root()
+        parent = await run_sync(self._parent_of, store.mount_path)
+        await run_sync(parent.ensure_root, store.mount_path.name)
         await self._stamp_and_pull(store)
 
     async def _list_and_settle(self, store: _AttachedStore) -> dict[str, BetaManagedAgentsMemory]:
@@ -815,7 +821,7 @@ class SessionMemoryStores:
         """
         remote = {item.path.lstrip("/"): item async for item in self._list_memories(store.memory_store_id)}
         store.ids = {rel: item.id for rel, item in remote.items()}
-        local = await store.files.hashtree() if store.sent_shas else {}
+        local = await run_sync(hash_files, store) if store.sent_shas else {}
         kept: dict[str, set[str]] = {}
         for rel, shas in store.sent_shas.items():
             listed = remote.get(rel)
@@ -842,7 +848,8 @@ class SessionMemoryStores:
         # The disk was just rebuilt, so earlier absence observations mean nothing.
         store.pending_deletes.clear()
         store.to_restore.clear()
-        await store.files.put(MARKER_PATH, f"version {_MARKER_VERSION}\n{store.memory_store_id}")
+        marker = f"version {_MARKER_VERSION}\n{store.memory_store_id}"
+        await run_sync(partial(store.files.write, MARKER_PATH, marker, if_exists="replace"))
         async for item in self._list_memories(store.memory_store_id, view="full", timeout=timeout):
             rel = item.path.lstrip("/")
             store.ids[rel] = item.id
@@ -946,16 +953,16 @@ class SessionMemoryStores:
         it was edited since the scan.
         """
         try:
-            fresh_sha = await store.files.hash_file(rel)
-        except (FileStoreError, OSError):
+            fresh_sha = await run_sync(hash_file, store.files, rel)
+        except SecureFSError:
             return expect_sha
         if fresh_sha is None:
             return None
         if fresh_sha != expect_sha:
             return fresh_sha
         try:
-            await store.files.remove(rel)
-        except (FileStoreError, OSError) as e:
+            await run_sync(store.files.remove, rel)
+        except SecureFSError as e:
             log.warning(
                 "failed to remove memory deleted remotely path=%s memory_store_id=%s: %s",
                 rel,
@@ -966,16 +973,10 @@ class SessionMemoryStores:
         return None
 
     async def _write(self, store: _AttachedStore, rel: str, content: str) -> bool:
-        """Write a memory's content to disk; `False` (and a warning) on failure.
-
-        A `..` component in the wire path reaches here as
-        `FileStoreError` — that is the escape guard.
-        """
+        """Write a memory's content to disk; `False` (and a warning) on failure."""
         try:
-            if await store.files.is_same_file(rel, MARKER_PATH):
-                raise FileStoreError("is the file that marks the folder as a memory store", rel)
-            await store.files.put(rel, content)
-        except (FileStoreError, OSError) as e:
+            await run_sync(write_memory, store.files, rel, content)
+        except SecureFSError as e:
             log.warning("failed to write memory path=%s memory_store_id=%s: %s", rel, store.memory_store_id, e)
             return False
         return True
@@ -1051,19 +1052,19 @@ class SessionMemoryStores:
         `refused_shas`: warned once, retried only after the file changes.
         """
         try:
-            data = await store.files.get(rel)
+            data = await run_sync(partial(store.files.read, rel, max_bytes=None))
             if data is None:
                 return None
-            return await self._send(store, rel, data, existing=existing)
+            return await self._send(store, rel, data.decode("utf-8"), existing=existing)
         except Exception as e:
             await anyio.lowlevel.checkpoint_if_cancelled()
             status = e.status_code if isinstance(e, APIStatusError) else None
             if existing is not None and status == 404:
                 # Deleted remotely since the listing, so this file is now the only copy.
                 return await self._upload(store, rel, local_sha, existing=None)
-            permanent = isinstance(e, FileStoreError) or status in (400, 413)
-            if isinstance(e, FileStoreError):
-                store.upload_errors[rel, local_sha] = f"the file {e.reason}"
+            permanent = isinstance(e, UnicodeDecodeError) or status in (400, 413)
+            if isinstance(e, UnicodeDecodeError):
+                store.upload_errors[rel, local_sha] = "the file is not valid utf-8"
             elif isinstance(e, APIStatusError) and e.status_code < 500 and status not in (408, 429):
                 store.upload_errors[rel, local_sha] = e.api_message or f"status {e.status_code}"
             if existing is not None and status == 409:
@@ -1092,9 +1093,9 @@ class SessionMemoryStores:
             return None
 
     async def _send(
-        self, store: _AttachedStore, rel: str, data: bytes, *, existing: BetaManagedAgentsMemory | None
+        self, store: _AttachedStore, rel: str, content: str, *, existing: BetaManagedAgentsMemory | None
     ) -> str:
-        sha = hashlib.sha256(data).hexdigest()
+        sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
         unsettled = store.sent_shas.get(rel, set[str]())
         store.sent_shas[rel] = {*unsettled, sha}
         # A cancelled request can still be saved after the next listing, and would then read as a remote edit.
@@ -1103,13 +1104,13 @@ class SessionMemoryStores:
             with anyio.fail_after(min(time_left, MEMORY_FLUSH_TIMEOUT), shield=True):
                 if existing is None:
                     item = await self._client.beta.memory_stores.memories.create(
-                        store.memory_store_id, path="/" + rel, content=data.decode("utf-8")
+                        store.memory_store_id, path="/" + rel, content=content
                     )
                 else:
                     item = await self._client.beta.memory_stores.memories.update(
                         existing.id,
                         memory_store_id=store.memory_store_id,
-                        content=data.decode("utf-8"),
+                        content=content,
                         precondition={"type": "content_sha256", "content_sha256": existing.content_sha256},
                     )
         except APIStatusError as e:
@@ -1145,9 +1146,9 @@ class SessionMemoryStores:
             return base_sha
         try:
             # Re-check now — the folder may have been destroyed mid-sync.
-            marker_ok = await store.files.hash_file(MARKER_PATH) == _marker_sha(store.memory_store_id)
-            still_absent = await store.files.hash_file(rel) is None
-        except (FileStoreError, OSError):
+            marker_ok = await run_sync(hash_file, store.files, MARKER_PATH) == _marker_sha(store.memory_store_id)
+            still_absent = await run_sync(hash_file, store.files, rel) is None
+        except SecureFSError:
             marker_ok = still_absent = False
         if not marker_ok:
             return base_sha
@@ -1197,21 +1198,94 @@ class SessionMemoryStores:
         return None
 
 
+def fold(path: str) -> str:
+    """One spelling for the names that some disk takes for the same file."""
+    return fold_name(path, windows=False)
+
+
 def is_marker(rel: str) -> bool:
-    return fold(str(normalize_path(rel))) == MARKER_PATH
+    return fold(rel.lstrip("/")) == MARKER_PATH
 
 
-def path_on_disk(root: Path, rel: str) -> str:
+# The helpers below block; they are always called via run_sync.
+
+
+def hash_files(store: _AttachedStore) -> dict[str, str]:
+    """`{rel_path → sha}` of every file, and none when the folder is gone. Links are no files."""
+    shas: dict[str, str] = {}
+
+    def visit(entry: Entry) -> Verdict:
+        if entry.kind != "file":
+            return None
+        version = (entry.size, entry.mtime_ns, entry.ctime_ns)
+        cached_version, sha = store.hashes.get(entry.path, (None, None))
+        if version != cached_version:
+            sha = hash_file(store.files, entry.path)
+        if sha is not None:
+            shas[entry.path] = sha
+            # Disks stamp times with coarse clocks, so a later change could get the same ones.
+            if entry.ctime_ns < time_ns() - 2_000_000_000:
+                store.hashes[entry.path] = (version, sha)
+        return None
+
+    try:
+        store.files.walk("", visit, if_unlistable="skip-names", max_entries=None, max_depth=None)
+    except SecureFSError as e:
+        if e.code != "not-found":
+            raise
+    return shas
+
+
+def hash_file(files: Root, rel: str) -> str | None:
+    """One file's sha256; `None` when absent."""
+    digest = hashlib.sha256()
+    with files.read_stream(rel) as file:
+        if file is None:
+            return None
+        while chunk := file.content.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_memory(files: Root, rel: str, content: str) -> None:
+    folder = files.path_for_subprocess("").value
+    names = rel.split("/")
+    found: str | None = None
+    for count in range(1, len(names) + 1):
+        try:
+            found = files.path_for_subprocess("/".join(names[:count])).value
+        except SecureFSError:
+            found = None
+        # Through a link or a `..`, this would overwrite another memory's file.
+        if found is not None and found != os.sep.join([folder, *names[:count]]):
+            raise SecureFSError("invalid-path", rel, detail="it leads to another file")
+    # Nothing found can also be a link to nothing, which "refuse" does not follow.
+    files.write(rel, content, if_exists="refuse" if found is None else "replace")
+
+
+def path_on_disk(files: Root, rel: str) -> str:
     """Return `rel` as the folder lists it. A disk can find a file under other spellings too."""
-    found = root
-    for name in PurePosixPath(rel).parts:
-        if os.path.lexists(found / name) and name not in (listed := os.listdir(found)):
-            # Hard links are the same file, so the most similar name goes first.
-            candidates = sorted(listed, key=lambda other: fold(other) != fold(name))
-            same = next((other for other in candidates if is_same_file(found / other, found / name)), None)
-            if same is None:
-                raise MemoryWriteError(f"{NOT_SAVED}: the folder does not list this file.")
-            found /= same
-        else:
-            found /= name
-    return found.relative_to(root).as_posix()
+    on_disk = ""
+    for name in rel.split("/"):
+        parent = files.stat(on_disk)
+        if parent is not None and parent.kind != "dir":
+            raise SecureFSError("not-a-directory", rel)
+        wanted = f"{on_disk}/{name}".lstrip("/")
+        if files.stat(wanted) is not None:
+            similar = [path for path in paths_in(files, on_disk) if fold(path) == fold(wanted)]
+            if similar and wanted not in similar:
+                wanted = similar[0]
+        on_disk = wanted
+    return on_disk
+
+
+def paths_in(files: Root, directory: str) -> list[str]:
+    paths: list[str] = []
+    files.walk(
+        directory,
+        lambda entry: paths.append(entry.path),
+        if_unlistable="skip-names",
+        max_entries=None,
+        max_depth=1,
+    )
+    return paths

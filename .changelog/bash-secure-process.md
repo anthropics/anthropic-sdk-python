@@ -1,0 +1,3 @@
+fix(tools): run the `bash` tool's shell through the internal process module
+
+A timeout, a cancellation or a close also stops jobs in a process group of their own. The output loses control characters such as `\r`, and stdout and stderr are capped at 8 MiB each. Relative entries of `PATH` and the loader's variables are dropped. A shell that can't start raises `AnthropicError`. `BashSession.exec` raises `RuntimeError` if `close` is called meanwhile and `ValueError` for a timeout of 0, less or more than 24 days, and its `exit_code` is -1 for a shell that a signal ended. A long output is saved in `TMPDIR` or `/tmp`. `BashSession()` takes other arguments, so use `BashSession.start()`.

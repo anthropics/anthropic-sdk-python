@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
-from pathlib import Path
 from contextlib import contextmanager
 from collections.abc import Callable, Iterator, AsyncIterator
 
 import pytest
 
 import anthropic.lib.tools._memories as memories_mod
+from anthropic._secure_fs import Root, Stat
 from anthropic.lib.tools._memories import SessionMemoryStores
 from anthropic.types.beta.memory_stores import BetaManagedAgentsMemory
 
@@ -33,18 +32,14 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 @pytest.fixture()
-def lenient_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let files under `tmp_path`, whose names are lowercase, be found in any letter case, with a U+200C, and
-    with a dot at the end."""
-    lstat = os.lstat
+def lenient_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let memory files, whose names are lowercase, be found in any letter case."""
+    stat = Root.stat
 
-    def lenient(path: Any, **options: Any) -> os.stat_result:
-        if isinstance(path, (str, Path)) and str(path).startswith(str(tmp_path)):
-            rest = str(path)[len(str(tmp_path)) :]
-            path = str(tmp_path) + rest.lower().replace("\u200c", "").rstrip(".")
-        return lstat(path, **options)
+    def lenient(root: Root, path: str) -> Stat | None:
+        return stat(root, path.lower())
 
-    monkeypatch.setattr(os, "lstat", lenient)
+    monkeypatch.setattr(Root, "stat", lenient)
 
 
 async def run_sync(stores: SessionMemoryStores) -> None:

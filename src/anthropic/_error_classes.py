@@ -118,14 +118,17 @@ from .types.beta.organization.beta_bundle_on_call_error import BetaBundleOnCallE
 from .types.beta.organization.beta_grant_required_error import BetaGrantRequiredError
 from .types.organization.email_domain_not_allowed_error import EmailDomainNotAllowedError
 from .types.organization.storage_profile_mismatch_error import StorageProfileMismatchError
+from .types.beta_organization_mcp_servers_disabled_error import BetaOrganizationMCPServersDisabledError
 from .types.beta_organization_not_enrolled_in_beta_error import BetaOrganizationNotEnrolledInBetaError
 from .types.organization.baa_confirmation_required_error import BAAConfirmationRequiredError
 from .types.organization.cannot_remove_last_member_error import CannotRemoveLastMemberError
+from .types.schema_compilation_rate_limit_exceeded_error import SchemaCompilationRateLimitExceededError
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
 from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
 from .types.shared.workspace_human_review_disabled_error import WorkspaceHumanReviewDisabledError
 from .types.organization.org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError
 from .types.organization.workspace_policy_violation_error import WorkspacePolicyViolationError
+from .types.shared.organization_media_urls_disabled_error import OrganizationMediaURLsDisabledError
 from .types.beta.organization.beta_block_not_removed_error import BetaBlockNotRemovedError
 from .types.beta.organization.beta_ip_allowlist_busy_error import BetaIPAllowlistBusyError
 from .types.shared.request_body_encoding_unsupported_error import RequestBodyEncodingUnsupportedError
@@ -410,6 +413,8 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "ip_not_in_allowed_range"): BetaIPNotInAllowedRangeError,
     (403, "linked_billing_required"): LinkedBillingRequiredError,
     (403, "organization_level_scoped_api_key_required"): BetaOrganizationLevelScopedAPIKeyRequiredError,
+    (403, "organization_mcp_servers_disabled"): BetaOrganizationMCPServersDisabledError,
+    (403, "organization_media_urls_disabled"): OrganizationMediaURLsDisabledError,
     (403, "remote_sessions_not_enabled"): BetaRemoteSessionsNotEnabledError,
     (403, "sandbox_egress_restricted"): SandboxEgressRestrictedError,
     (403, "spend_limits_admin_api_writes_not_enabled"): BetaSpendLimitsAdminAPIWritesNotEnabledError,
@@ -444,6 +449,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (429, "contract_spend_limit_reached"): ContractSpendLimitReachedError,
     (429, "enforced_spend_limit_reached"): EnforcedSpendLimitReachedError,
     (429, "ramp_limit_exceeded"): RampLimitExceededError,
+    (429, "schema_compilation_rate_limit_exceeded"): SchemaCompilationRateLimitExceededError,
     (503, "authorization_check_unavailable"): BetaAuthorizationCheckUnavailableError,
     (503, "block_not_recorded"): BetaBlockNotRecordedError,
     (503, "block_not_removed"): BetaBlockNotRemovedError,

@@ -31,6 +31,7 @@ from anthropic import (
     AsyncAnthropicBedrock,
     PreconditionFailedError,
     beta_tool,
+    not_given,
     beta_async_tool,
 )
 from anthropic.types import MessageTokensCount, ToolNameConflictError
@@ -488,6 +489,435 @@ def test_api_key_env_mutual_exclusion(monkeypatch: t.Any) -> None:
         )
 
 
+def request_json(call: MockRequestCall) -> dict[str, t.Any]:
+    return cast("dict[str, t.Any]", json.loads(call.request.content))
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_beta_header_translated_to_body(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_headers={"anthropic-beta": "beta-1,beta-2, beta-3"},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2", "beta-3"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_beta_header_translated_to_body_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_headers={"anthropic-beta": "beta-1,beta-2, beta-3"},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2", "beta-3"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_beta_body_only_unchanged(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["beta-1", "beta-2"]},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_beta_body_only_unchanged_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["beta-1", "beta-2"]},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_beta_header_merged_into_body_and_deduped(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["body-1", "body-2"]},
+        extra_headers={"anthropic-beta": "header-1, body-2,header-1"},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    # body values keep their positions; header values are appended, deduped
+    assert request_json(calls[0])["anthropic_beta"] == ["body-1", "body-2", "header-1"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_beta_header_merged_into_body_and_deduped_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["body-1", "body-2"]},
+        extra_headers={"anthropic-beta": "header-1, body-2,header-1"},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["body-1", "body-2", "header-1"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_betas_param_translated_to_body(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.beta.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        betas=["beta-1", "beta-2"],
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_betas_param_translated_to_body_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.beta.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        betas=["beta-1", "beta-2"],
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_no_betas_leaves_body_unchanged(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert "anthropic_beta" not in request_json(calls[0])
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_no_betas_leaves_body_unchanged_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert "anthropic_beta" not in request_json(calls[0])
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+def test_whitespace_only_beta_header_leaves_body_unchanged(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    sync_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_headers={"anthropic-beta": " , "},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert "anthropic_beta" not in request_json(calls[0])
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_whitespace_only_beta_header_leaves_body_unchanged_async(respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    await async_client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_headers={"anthropic-beta": " , "},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert "anthropic_beta" not in request_json(calls[0])
+    assert calls[0].request.headers.get("anthropic-beta") is None
+
+
+def make_default_beta_client(default_headers: dict[str, str], *, with_middleware: bool = False) -> AnthropicBedrock:
+    return AnthropicBedrock(
+        aws_region="us-east-1",
+        aws_access_key="example-access-key",
+        aws_secret_key="example-secret-key",
+        default_headers=default_headers,
+        middleware=[lambda request, call_next: call_next(request)] if with_middleware else None,
+    )
+
+
+def make_default_beta_client_async(
+    default_headers: dict[str, str], *, with_middleware: bool = False
+) -> AsyncAnthropicBedrock:
+    async def passthrough(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[t.Any]:
+        return await call_next(request)
+
+    return AsyncAnthropicBedrock(
+        aws_region="us-east-1",
+        aws_access_key="example-access-key",
+        aws_secret_key="example-secret-key",
+        default_headers=default_headers,
+        middleware=[passthrough] if with_middleware else None,
+    )
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.respx()
+def test_default_headers_beta_translated_to_body(respx_mock: MockRouter, with_middleware: bool) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    client = make_default_beta_client({"anthropic-beta": "beta-x, beta-y,beta-x"}, with_middleware=with_middleware)
+    client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-x", "beta-y"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_default_headers_beta_translated_to_body_async(respx_mock: MockRouter, with_middleware: bool) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    client = make_default_beta_client_async(
+        {"anthropic-beta": "beta-x, beta-y,beta-x"}, with_middleware=with_middleware
+    )
+    await client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-x", "beta-y"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.respx()
+def test_default_headers_beta_merged_into_body(respx_mock: MockRouter, with_middleware: bool) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    client = make_default_beta_client({"anthropic-beta": "header-1, body-2"}, with_middleware=with_middleware)
+    client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["body-1", "body-2"]},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    assert request_json(calls[0])["anthropic_beta"] == ["body-1", "body-2", "header-1"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_default_headers_beta_merged_into_body_async(respx_mock: MockRouter, with_middleware: bool) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    client = make_default_beta_client_async({"anthropic-beta": "header-1, body-2"}, with_middleware=with_middleware)
+    await client.messages.create(
+        max_tokens=1024,
+        messages=[{"role": "user", "content": "Say hello there!"}],
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+        extra_body={"anthropic_beta": ["body-1", "body-2"]},
+    )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    assert request_json(calls[0])["anthropic_beta"] == ["body-1", "body-2", "header-1"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.parametrize("via", ["extra_headers", "betas"])
+@pytest.mark.respx()
+def test_request_betas_replace_default_headers_beta(respx_mock: MockRouter, via: str, with_middleware: bool) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    # deliberately different casing — the suppression must cover the default key's casing too
+    client = make_default_beta_client({"Anthropic-Beta": "beta-x"}, with_middleware=with_middleware)
+    if via == "betas":
+        client.beta.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            betas=["beta-1", "beta-2"],
+        )
+    else:
+        client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            extra_headers={"anthropic-beta": "beta-1,beta-2"},
+        )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    # a per-request header replaces the client-level one, as on the first-party client
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("with_middleware", [False, True], ids=["no-middleware", "middleware"])
+@pytest.mark.parametrize("via", ["extra_headers", "betas"])
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_request_betas_replace_default_headers_beta_async(
+    respx_mock: MockRouter, via: str, with_middleware: bool
+) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    client = make_default_beta_client_async({"Anthropic-Beta": "beta-x"}, with_middleware=with_middleware)
+    if via == "betas":
+        await client.beta.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            betas=["beta-1", "beta-2"],
+        )
+    else:
+        await client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            extra_headers={"anthropic-beta": "beta-1,beta-2"},
+        )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    assert calls[0].request.headers.get("anthropic-beta") is None
+    assert request_json(calls[0])["anthropic_beta"] == ["beta-1", "beta-2"]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize("value", ["beta-1", {"beta-1": True}], ids=["str", "dict"])
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_non_list_beta_body_value_is_sent_as_is(sync: bool, value: object, respx_mock: MockRouter) -> None:
+    respx_mock.post(INVOKE_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+
+    if sync:
+        sync_client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            extra_body={"anthropic_beta": value},
+            extra_headers={"anthropic-beta": "header-1"},
+        )
+    else:
+        await async_client.messages.create(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+            extra_body={"anthropic_beta": value},
+            extra_headers={"anthropic-beta": "header-1"},
+        )
+
+    calls = cast("list[MockRequestCall]", respx_mock.calls)
+    assert len(calls) == 1
+    # the body is left for the API to reject, and the header with it
+    assert request_json(calls[0])["anthropic_beta"] == value
+    assert calls[0].request.headers.get("anthropic-beta") == "header-1"
+
+
 def test_region_infer_from_profile(
     mock_aws_config: None,  # noqa: ARG001
     profiles: t.List[AwsConfigProfile],
@@ -770,6 +1200,72 @@ async def test_sigv4_signs_binary_body(sync: bool, respx_mock: MockRouter) -> No
     assert calls[0].request.headers["Authorization"].startswith("AWS4-HMAC-SHA256 ")
 
 
+_FINE_GRAINED_TOOL_STREAM_EVENTS: list[dict[str, object]] = [
+    _TYPELESS_CHUNK_STREAM[0],
+    {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {}},
+    },
+    {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {"type": "input_json_delta", "partial_json": '{"city": "San Fr'},
+    },
+]
+_FINE_GRAINED_TOOL_STREAM = b"".join(_eventstream_chunk_frame(payload) for payload in _FINE_GRAINED_TOOL_STREAM_EVENTS)
+
+
+_FINE_GRAINED_TOOL_STREAM_CASES = pytest.mark.parametrize(
+    ("betas", "expected_snapshot"),
+    [(["fine-grained-tool-streaming-2025-05-14"], {"city": "San Fr"}), (not_given, {})],
+    ids=["fine-grained", "not-fine-grained"],
+)
+
+
+@_FINE_GRAINED_TOOL_STREAM_CASES
+@pytest.mark.respx()
+def test_stream_fine_grained_tool_streaming_keeps_trailing_strings(
+    respx_mock: MockRouter, betas: t.Any, expected_snapshot: dict[str, object]
+) -> None:
+    respx_mock.post(_STREAM_URL).mock(
+        return_value=httpx2.Response(
+            200, content=_FINE_GRAINED_TOOL_STREAM, headers={"content-type": "application/vnd.amazon.eventstream"}
+        )
+    )
+    with sync_client.beta.messages.stream(
+        max_tokens=8,
+        messages=[{"role": "user", "content": "hi"}],
+        model="anthropic.claude-x",
+        betas=betas,
+    ) as stream:
+        snapshots = [event.snapshot for event in stream if event.type == "input_json"]
+
+    assert snapshots == [expected_snapshot]
+
+
+@_FINE_GRAINED_TOOL_STREAM_CASES
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+async def test_stream_fine_grained_tool_streaming_keeps_trailing_strings_async(
+    respx_mock: MockRouter, betas: t.Any, expected_snapshot: dict[str, object]
+) -> None:
+    respx_mock.post(_STREAM_URL).mock(
+        return_value=httpx2.Response(
+            200, content=_FINE_GRAINED_TOOL_STREAM, headers={"content-type": "application/vnd.amazon.eventstream"}
+        )
+    )
+    async with async_client.beta.messages.stream(
+        max_tokens=8,
+        messages=[{"role": "user", "content": "hi"}],
+        model="anthropic.claude-x",
+        betas=betas,
+    ) as stream:
+        snapshots = [event.snapshot async for event in stream if event.type == "input_json"]
+
+    assert snapshots == [expected_snapshot]
+
+
 def test_copy_x_stainless_helper_header_appends() -> None:
     # `x-stainless-helper` accumulates across copies instead of being clobbered
     client = sync_client.with_options(default_headers={"x-stainless-helper": "parent"})
@@ -1028,7 +1524,8 @@ async def test_text_completions_path_is_not_rewritten_async(respx_mock: MockRout
 
 @pytest.mark.respx()
 def test_betas_param_and_extra_headers_case_variant(respx_mock: MockRouter) -> None:
-    # `extra_headers` overrides the header written by `betas`, on the wire and in the body
+    # `extra_headers` overrides the header written by `betas`; the winner lands in the body and
+    # the header itself is not sent
     respx_mock.post(re.compile(r"https://bedrock-runtime\.us-east-1\.amazonaws\.com/model/.*/invoke")).mock(
         return_value=httpx2.Response(200, json={"foo": "bar"})
     )
@@ -1043,7 +1540,7 @@ def test_betas_param_and_extra_headers_case_variant(respx_mock: MockRouter) -> N
 
     calls = cast("list[MockRequestCall]", respx_mock.calls)
     assert len(calls) == 1
-    assert calls[0].request.headers.get_list("anthropic-beta") == ["from-extra-headers"]
+    assert calls[0].request.headers.get_list("anthropic-beta") == []
     assert json.loads(calls[0].request.content)["anthropic_beta"] == ["from-extra-headers"]
 
 
@@ -1349,7 +1846,8 @@ async def test_count_tokens_sends_an_invoke_model_body(sync: bool, beta: bool, r
     [call] = cast("list[MockRequestCall]", respx_mock.calls)
     assert call.request.headers["content-type"] == "application/json"
     body = invoke_model_body(call.request)
-    assert body.pop("anthropic_beta", []) == call.request.headers.get_list("anthropic-beta", split_commas=True)
+    assert ("anthropic_beta" in body) == beta
+    body.pop("anthropic_beta", None)
     assert body == {
         "anthropic_version": ANTHROPIC_API_VERSION,
         "max_tokens": 1024,
@@ -1401,7 +1899,7 @@ async def test_count_tokens_sends_the_betas_in_the_body(sync: bool, respx_mock: 
     [call] = cast("list[MockRequestCall]", respx_mock.calls)
     betas = invoke_model_body(call.request)["anthropic_beta"]
     assert betas[:2] == ["first-beta", "second-beta"]
-    assert betas == call.request.headers.get_list("anthropic-beta", split_commas=True)
+    assert "anthropic-beta" not in call.request.headers
 
 
 @pytest.mark.respx()

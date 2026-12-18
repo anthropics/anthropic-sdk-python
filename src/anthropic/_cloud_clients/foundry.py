@@ -257,7 +257,7 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
             token = provider()
             if not token or not isinstance(token, str):  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise ValueError(
-                    f"Expected `azure_ad_token_provider` argument to return a string but it returned {token}",
+                    f"Expected `azure_ad_token_provider` to return a non-empty string, but it returned a value of type {type(token).__name__}",
                 )
             return token
 
@@ -471,7 +471,7 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
                 token = await token
             if not token or not isinstance(cast(Any, token), str):
                 raise ValueError(
-                    f"Expected `azure_ad_token_provider` argument to return a string but it returned {token}",
+                    f"Expected `azure_ad_token_provider` to return a non-empty string, but it returned a value of type {type(token).__name__}",
                 )
             return str(token)
 

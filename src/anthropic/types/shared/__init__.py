@@ -62,6 +62,9 @@ from .cmek_context_unavailable_error_details import (
 from .cmek_key_network_blocked_error_details import (
     CMEKKeyNetworkBlockedErrorDetails as CMEKKeyNetworkBlockedErrorDetails,
 )
+from .organization_media_urls_disabled_error import (
+    OrganizationMediaURLsDisabledError as OrganizationMediaURLsDisabledError,
+)
 from .request_body_encoding_unsupported_error import (
     RequestBodyEncodingUnsupportedError as RequestBodyEncodingUnsupportedError,
 )
@@ -106,6 +109,9 @@ from .organization_url_fetch_disabled_error_details import (
 )
 from .workspace_human_review_disabled_error_details import (
     WorkspaceHumanReviewDisabledErrorDetails as WorkspaceHumanReviewDisabledErrorDetails,
+)
+from .organization_media_urls_disabled_error_details import (
+    OrganizationMediaURLsDisabledErrorDetails as OrganizationMediaURLsDisabledErrorDetails,
 )
 from .request_body_encoding_unsupported_error_details import (
     RequestBodyEncodingUnsupportedErrorDetails as RequestBodyEncodingUnsupportedErrorDetails,

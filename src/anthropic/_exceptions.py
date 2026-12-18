@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import pathlib
 from typing import TYPE_CHECKING, Any, cast
+from pathlib import Path
 from typing_extensions import Literal, override
 
 import httpx2
@@ -174,9 +174,9 @@ class IdentityTokenFileError(CredentialsError):
     waiting for a projected token to appear can retry without parsing the message.
     """
 
-    path: pathlib.Path | None
+    path: Path | None
 
-    def __init__(self, message: str, *, path: pathlib.Path | None = None) -> None:
+    def __init__(self, message: str, *, path: Path | None = None) -> None:
         super().__init__(message)
         self.path = path
 

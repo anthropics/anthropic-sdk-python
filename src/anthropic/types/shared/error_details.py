@@ -73,6 +73,7 @@ from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFo
 from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
 from ..beta_cmek_operation_unsupported_error_details import BetaCMEKOperationUnsupportedErrorDetails
 from ..compaction_nothing_to_summarize_error_details import CompactionNothingToSummarizeErrorDetails
+from .organization_media_urls_disabled_error_details import OrganizationMediaURLsDisabledErrorDetails
 from ..beta.beta_too_many_report_groups_error_details import BetaTooManyReportGroupsErrorDetails
 from ..beta_remote_sessions_not_enabled_error_details import BetaRemoteSessionsNotEnabledErrorDetails
 from ..compaction_tool_changes_mismatch_error_details import CompactionToolChangesMismatchErrorDetails
@@ -100,9 +101,11 @@ from ..beta.organization.beta_bundle_on_call_error_details import BetaBundleOnCa
 from ..beta.organization.beta_grant_required_error_details import BetaGrantRequiredErrorDetails
 from ..organization.email_domain_not_allowed_error_details import EmailDomainNotAllowedErrorDetails
 from ..organization.storage_profile_mismatch_error_details import StorageProfileMismatchErrorDetails
+from ..beta_organization_mcp_servers_disabled_error_details import BetaOrganizationMCPServersDisabledErrorDetails
 from ..beta_organization_not_enrolled_in_beta_error_details import BetaOrganizationNotEnrolledInBetaErrorDetails
 from ..organization.baa_confirmation_required_error_details import BAAConfirmationRequiredErrorDetails
 from ..organization.cannot_remove_last_member_error_details import CannotRemoveLastMemberErrorDetails
+from ..schema_compilation_rate_limit_exceeded_error_details import SchemaCompilationRateLimitExceededErrorDetails
 from .linked_organization_billing_unavailable_error_details import LinkedOrganizationBillingUnavailableErrorDetails
 from .linked_organization_spend_limit_reached_error_details import LinkedOrganizationSpendLimitReachedErrorDetails
 from ..organization.org_api_key_limit_exceeded_error_details import OrgAPIKeyLimitExceededErrorDetails
@@ -302,6 +305,7 @@ ErrorDetails: TypeAlias = Annotated[
         LinkedOrganizationBillingUnavailableErrorDetails,
         LinkedOrganizationSpendLimitReachedErrorDetails,
         LinkedBillingRequiredErrorDetails,
+        OrganizationMediaURLsDisabledErrorDetails,
         UserProfileBillingNotAuthorizedErrorDetails,
         UserProfileNotBillableErrorDetails,
         ThreadNotFoundErrorDetails,
@@ -310,6 +314,7 @@ ErrorDetails: TypeAlias = Annotated[
         ContractSpendLimitReachedErrorDetails,
         EnforcedSpendLimitReachedErrorDetails,
         RampLimitExceededErrorDetails,
+        SchemaCompilationRateLimitExceededErrorDetails,
         CMEKKeyUnreachableErrorDetails,
         StorageNotReadyErrorDetails,
         CompactionUnavailableErrorDetails,
@@ -357,6 +362,7 @@ ErrorDetails: TypeAlias = Annotated[
         ScanFailedErrorDetails,
         ScanPendingErrorDetails,
         BetaMCPServerNameInvalidErrorDetails,
+        BetaOrganizationMCPServersDisabledErrorDetails,
         BetaEnvironmentCreateDisabledErrorDetails,
         BetaEnvironmentArchivedErrorDetails,
         BetaInvalidConfigTypeChangeErrorDetails,

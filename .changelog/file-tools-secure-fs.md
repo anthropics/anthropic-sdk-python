@@ -1,0 +1,3 @@
+fix(tools): keep the agent toolset's file tools in their directories while symlinks change
+
+`read`, `write`, `edit`, `glob` and `grep` now refuse a path through an absolute symlink, or with control or text-direction characters. Relative symlinks that stay inside `workdir`, or inside one of `allowed_roots`, still work. `write` and `edit` replace a file instead of changing it in place, so it then belongs to the process's user, and the files and directories that `write` creates are private to the user. `resolve_path` is deprecated. The shell of `bash` starts with `PWD` set to `workdir`, and the environment worker no longer lists memory folders inside `workdir` in `allowed_roots`.

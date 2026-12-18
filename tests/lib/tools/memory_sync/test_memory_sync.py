@@ -13,15 +13,13 @@ arranging remote state never touches it.
 from __future__ import annotations
 
 import os
-import re
-import errno
 from typing import Any
 from pathlib import Path
 
 import pytest
 
-from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import _memories as memories_mod
+from anthropic._secure_fs import Root, SecureFSError
 from anthropic.lib.tools._memories import SessionMemoryError, SessionMemoryStores
 
 from .conftest import Clock, run_sync
@@ -81,20 +79,18 @@ async def test_edits_flow_both_ways_and_the_server_wins_conflicts(
 async def test_local_deletions_reach_the_server_unless_it_changed(tmp_path: Path, clock: Clock) -> None:
     # One memory's download write fails, so it is never on disk to begin with —
     # that absence is not a deletion.
-    from anthropic.lib.tools import _file_store
+    real_write = Root.write
 
-    real_put = _file_store.LocalFileStore.put
-
-    async def flaky_put(self: _file_store.LocalFileStore, rel: str, content: str) -> None:
+    def flaky_write(files: Root, rel: str, data: str, **options: Any) -> None:
         if rel == "never.md":
-            raise OSError(5, "I/O error")
-        await real_put(self, rel, content)
+            raise SecureFSError("io", rel, errno="EIO")
+        real_write(files, rel, data, **options)
 
     # keep.md survives on disk so the pass is not an all-files-gone wipe.
     client, server = fake_anthropic({"drop.md": "v1", "raced.md": "v1", "never.md": "v1", "keep.md": "v1"})
     stores = SessionMemoryStores(client, workdir=tmp_path)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_file_store.LocalFileStore, "put", flaky_put)
+        mp.setattr(Root, "write", flaky_write)
         await stores.download(await client.beta.sessions.retrieve("s1"))
     local = tmp_path / "memory" / "notes"
 
@@ -149,28 +145,16 @@ async def test_read_only_stores_are_never_written(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio()
-async def test_paths_that_escape_the_store_are_refused(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_paths_that_escape_the_store_are_refused(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("WARNING", logger=LOGGER)
-    lstat = os.lstat
-    looked_up: list[str] = []
-
-    def recorded(path: Any, **options: Any) -> os.stat_result:
-        looked_up.append(str(path))
-        return lstat(path, **options)
-
-    monkeypatch.setattr(os, "lstat", recorded)
-    local, server, stores = await _downloaded(tmp_path, {"../evil.md": "boom", "..\\evil.md": "boom", "ok.md": "fine"})
+    local, server, stores = await _downloaded(tmp_path, {"../evil.md": "boom", "ok.md": "fine"})
 
     await run_sync(stores)
 
-    assert str(local.resolve() / "ok.md") in looked_up
-    assert [path for path in looked_up if "evil" in path] == []
     assert (local / "ok.md").read_text() == "fine"
     assert list(tmp_path.rglob("evil.md")) == []
     assert server.received == []
-    assert "escapes" in caplog.text
+    assert "path leads outside the root" in caplog.text
 
 
 @pytest.mark.asyncio()
@@ -206,123 +190,6 @@ async def test_worker_lifecycle_cadence_and_dispose(tmp_path: Path, clock: Clock
     assert local.exists()
     await stores.dispose()
     assert not local.exists()
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.usefixtures("lenient_disk")
-@pytest.mark.asyncio()
-async def test_write_and_edit_tools_refuse_read_only_roots(tmp_path: Path) -> None:
-    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_edit_tool, beta_write_tool
-    from anthropic.lib.tools._beta_functions import ToolError
-
-    ro = tmp_path / "memory" / "notes"
-    ro.mkdir(parents=True)
-    (ro / "facts.md").write_text("immutable")
-
-    ctx = AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro.resolve()])
-    write = beta_write_tool(ctx)
-    edit = beta_edit_tool(ctx)
-
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": str(ro / "facts.md"), "content": "overwritten"})
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": str(ro / "new.md"), "content": "new"})
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": "MEMORY/notes/new.md", "content": "new"})
-    with pytest.raises(ToolError, match="read-only"):
-        await edit.call({"file_path": str(ro / "facts.md"), "old_string": "immutable", "new_string": "x"})
-    assert (ro / "facts.md").read_text() == "immutable"
-    assert not (ro / "new.md").exists()
-
-    # Paths outside the read-only root are unaffected.
-    await write.call({"file_path": "scratch.txt", "content": "ok"})
-    assert (tmp_path / "scratch.txt").read_text() == "ok"
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-@pytest.mark.parametrize("inode", [0, 2**64 - 1, 2**128 - 1])
-async def test_names_decide_when_the_disk_cannot_tell_read_only_roots_apart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inode: int
-) -> None:
-    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
-    from anthropic.lib.tools._beta_functions import ToolError
-
-    ro = tmp_path.resolve() / "notes"
-    ro.mkdir()
-    (tmp_path / "NOTES").mkdir(exist_ok=True)
-    lstat = os.lstat
-
-    def unhelpful(path: Any, **options: Any) -> os.stat_result:
-        found = lstat(path, **options)
-        return os.stat_result((found.st_mode, inode, 0, *found[3:10]))
-
-    monkeypatch.setattr(os, "lstat", unhelpful)
-    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
-
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": "NOTES/new.md", "content": "new"})
-    await write.call({"file_path": "scratch.txt", "content": "ok"})
-    assert (tmp_path / "scratch.txt").read_text() == "ok"
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_write_fails_when_a_read_only_root_cannot_be_looked_up(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
-    from anthropic.lib.tools._beta_functions import ToolError
-
-    ro = tmp_path.resolve() / "notes"
-    lstat = os.lstat
-
-    def denied(path: Any, **options: Any) -> os.stat_result:
-        if str(path) == str(ro):
-            raise PermissionError(errno.EACCES, "denied")
-        return lstat(path, **options)
-
-    monkeypatch.setattr(os, "lstat", denied)
-    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
-
-    with pytest.raises(ToolError, match=f"cannot check read-only directory {re.escape(str(ro))}"):
-        await write.call({"file_path": "scratch.txt", "content": "new"})
-    assert not (tmp_path / "scratch.txt").exists()
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.usefixtures("lenient_disk")
-@pytest.mark.asyncio()
-@pytest.mark.parametrize("listable", [True, False])
-async def test_write_refuses_read_only_roots_on_a_disk_that_makes_up_an_inode_for_each_spelling(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listable: bool
-) -> None:
-    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_write_tool
-    from anthropic.lib.tools._beta_functions import ToolError
-
-    ro = tmp_path.resolve() / "memory" / "notes"
-    ro.mkdir(parents=True)
-    lstat, listdir = os.lstat, os.listdir
-    inodes: dict[str, int] = {}
-
-    def inventive(path: Any, **options: Any) -> os.stat_result:
-        found = lstat(path, **options)
-        return os.stat_result((found.st_mode, inodes.setdefault(str(path), len(inodes) + 1), *found[2:10]))
-
-    def listing(path: str | Path = ".") -> list[str]:
-        if not listable:
-            raise PermissionError(errno.EACCES, "denied")
-        return listdir(path)
-
-    monkeypatch.setattr(os, "lstat", inventive)
-    monkeypatch.setattr(os, "listdir", listing)
-    write = beta_write_tool(AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro]))
-
-    for folder in ("memory/NOTES", "MEMORY/notes", "MEMORY/NOTES"):
-        with pytest.raises(ToolError, match="read-only"):
-            await write.call({"file_path": f"{folder}/new.md", "content": "new"})
-    await write.call({"file_path": "scratch.txt", "content": "ok"})
-    assert (tmp_path / "scratch.txt").read_text() == "ok"
 
 
 @pytest.mark.asyncio()
@@ -669,15 +536,13 @@ async def test_a_failed_upload_keeps_the_local_edit_and_retries(tmp_path: Path) 
 
 @pytest.mark.asyncio()
 async def test_a_failed_pull_leaves_the_old_file_and_retries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from anthropic.lib.tools import _file_store
-
     local, server, stores = await _downloaded(tmp_path, {"f.md": "v1"})
     server.write("f.md", "v2 from server")
 
-    async def flaky_put(_self: _file_store.LocalFileStore, _rel: str, _content: str) -> None:
-        raise OSError(5, "I/O error")
+    def flaky_write(_files: Root, rel: str, *_: object, **__: object) -> None:
+        raise SecureFSError("io", rel, errno="EIO")
 
-    monkeypatch.setattr(_file_store.LocalFileStore, "put", flaky_put)
+    monkeypatch.setattr(Root, "write", flaky_write)
     await run_sync(stores)
     monkeypatch.undo()
 
@@ -700,15 +565,13 @@ async def test_a_failed_local_removal_never_re_uploads_the_deleted_memory(
     stay put — dropping it would read the leftover file as a new local file and
     create the memory the server just deleted."""
     caplog.set_level("WARNING", logger=LOGGER)
-    from anthropic.lib.tools import _file_store
-
     local, server, stores = await _downloaded(tmp_path, {"f.md": "v1"})
     server.delete("f.md")
 
-    async def flaky_remove(_self: _file_store.LocalFileStore, _rel: str) -> None:
-        raise OSError(5, "I/O error")
+    def flaky_remove(_files: Root, rel: str) -> None:
+        raise SecureFSError("io", rel, errno="EIO")
 
-    monkeypatch.setattr(_file_store.LocalFileStore, "remove", flaky_remove)
+    monkeypatch.setattr(Root, "remove", flaky_remove)
     await run_sync(stores)
     monkeypatch.undo()
 

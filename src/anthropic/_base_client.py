@@ -3064,7 +3064,12 @@ def _prepare_middleware_options(request: APIRequest) -> FinalRequestOptions:
     unchanged are dropped, so they keep their precedence and stay out of the debug log.
     """
     options = model_copy(request.options)
-    headers = {name: value for name, value in request.headers.items() if request._client_headers.get(name) != value}
+    headers = {
+        name: value
+        for name, value in request.headers.items()
+        # `.get()` would drop a header that middleware set to `None`
+        if name not in request._client_headers or request._client_headers[name] != value
+    }
     if headers.get(RAW_RESPONSE_HEADER) not in ("raw", "stream"):
         # plain calls (no raw-response header) are upgraded to "raw" so that the
         # middleware chain always operates on an `APIResponse` / `AsyncAPIResponse`;

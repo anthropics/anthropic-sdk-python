@@ -20,7 +20,6 @@ from typing import (
 )
 from typing_extensions import Awaitable, ParamSpec, override, get_origin
 
-import anyio
 import httpx2
 import pydantic
 
@@ -28,6 +27,7 @@ from ._types import NoneType
 from ._utils import is_given, extract_type_arg, is_annotated_type, is_type_alias_type, extract_type_var_from_base
 from ._models import BaseModel, is_basemodel, add_response_ids
 from ._constants import RAW_RESPONSE_HEADER, OVERRIDE_CAST_TO_HEADER
+from ._secure_fs import TrustedPath, write_download_file, async_write_download_file
 from ._streaming import (
     Stream,
     AsyncStream,
@@ -550,9 +550,7 @@ class BinaryAPIResponse(APIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes():
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -575,10 +573,7 @@ class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes():
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class StreamedBinaryAPIResponse(APIResponse[bytes]):
@@ -592,9 +587,7 @@ class StreamedBinaryAPIResponse(APIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes(chunk_size):
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -608,10 +601,7 @@ class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes(chunk_size):
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class MissingStreamClassError(TypeError):

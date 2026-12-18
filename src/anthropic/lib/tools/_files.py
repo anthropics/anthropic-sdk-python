@@ -1,35 +1,24 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
+from typing import IO
 
 from ._beta_functions import ToolError
 
-__all__ = ["READ_STREAM_CHUNK_BYTES", "LineRangeCollector", "read_line_range", "read_text_exact", "write_text_exact"]
+__all__ = ["READ_STREAM_CHUNK_BYTES", "LineRangeCollector", "read_line_range"]
 
 READ_STREAM_CHUNK_BYTES = 64 * 1024
 
 
-def read_text_exact(path: Path) -> str:
-    """Read a UTF-8 file without newline translation."""
-    return path.read_bytes().decode("utf-8")
-
-
-def write_text_exact(path: Path, text: str) -> None:
-    """Write a UTF-8 file without newline translation."""
-    path.write_bytes(text.encode("utf-8"))
-
-
-def read_line_range(path: Path, file_path: str, start_line: int, end_line: int, limit: int) -> str:
-    """Return lines `[start_line, end_line]` of `path`, capping the selected bytes at `limit`."""
+def read_line_range(file: IO[bytes], file_path: str, start_line: int, end_line: int, limit: int) -> str:
+    """Return lines `[start_line, end_line]` of `file`, capping the selected bytes at `limit`."""
     lines = LineRangeCollector(file_path=file_path, start_line=start_line, end_line=end_line, limit=limit)
     if lines.range_is_empty():
         return ""
-    with path.open("rb") as f:
-        while chunk := f.read(READ_STREAM_CHUNK_BYTES):
-            lines.collect_from(chunk)
-            if lines.range_is_collected():
-                break
+    while chunk := file.read(READ_STREAM_CHUNK_BYTES):
+        lines.collect_from(chunk)
+        if lines.range_is_collected():
+            break
     return lines.text()
 
 
