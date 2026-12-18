@@ -155,6 +155,18 @@ def test_agent_message_replaces_the_preview_with_a_copy_of_the_final_event() -> 
     assert result.content[0] is not final.content[0]
 
 
+@pytest.mark.parametrize("index", [None, 0, 1, 5])
+def test_late_delta_does_not_change_a_final_message(index: int | None) -> None:
+    final = BetaManagedAgentsAgentMessageEvent(
+        id="evt_1",
+        type="agent.message",
+        content=[BetaManagedAgentsTextBlock(type="text", text="complete")],
+        processed_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+    )
+    snapshot = accumulate_managed_agents_event(seed("evt_1"), final)
+    assert fold(snapshot, delta("evt_1", "te", index)) == final
+
+
 def test_agent_message_accepts_none_snapshot() -> None:
     final = BetaManagedAgentsAgentMessageEvent(
         id="evt_1",
