@@ -19,6 +19,7 @@ from anthropic._cloud_clients.google_cloud import (
     _client as google_cloud_module,
 )
 from anthropic._cloud_clients._extras._common import MissingDependencyError
+from anthropic._cloud_clients._unsupported_endpoints import UNSUPPORTED_ENDPOINTS
 
 # httpx normalizes the client base URL with a trailing slash.
 DERIVED_BASE_URL = (
@@ -1347,7 +1348,9 @@ ROUTE_FAMILY_FIX = (
 def test_every_generated_route_family_has_an_endpoint() -> None:
     api_md = (pathlib.Path(__file__).parents[2] / "api.md").read_text()
 
-    generated = set(re.findall(r'title="\w+ /v1/([^/"]+)', api_md))
+    # A family needs no endpoint until the client offers one of its routes.
+    routes = set(re.findall(r'title="(\w+ /v1/[^"?]+)', api_md)) - set(UNSUPPORTED_ENDPOINTS["Google Cloud"])
+    generated = {route.split("/")[2] for route in routes}
 
     assert len(generated) >= 5 and {"messages", "compliance"} <= generated, (
         f"Read only {sorted(generated)} from `api.md`, so this test no longer sees every generated route."

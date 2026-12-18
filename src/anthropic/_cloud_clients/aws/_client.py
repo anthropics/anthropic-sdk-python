@@ -19,6 +19,7 @@ from ._credentials import (
 from ..._exceptions import AnthropicError
 from ..._middleware import MiddlewareInput
 from ..._base_client import DEFAULT_MAX_RETRIES, FinalRequestOptions
+from .._unsupported_endpoints import reject_unsupported_endpoint
 
 
 class AnthropicAWS(Anthropic):
@@ -479,5 +480,10 @@ class AsyncAnthropicAWS(AsyncAnthropic):
 
 def reject_unsupported_request(options: FinalRequestOptions) -> None:
     """Raise an error for an endpoint that the platform doesn't serve."""
+    if options.url in {"/v1/organizations/academy/enrollments", "/v1/organizations/academy/enrollments?beta=true"}:
+        raise AnthropicError("This endpoint is not supported in the AWS client.")
+
     if options.url.startswith("/v1/user_profiles/") and options.url.partition("?")[0].endswith("/action_urls"):
         raise AnthropicError("User profile action URLs are not supported in the AWS client.")
+
+    reject_unsupported_endpoint(options, "AWS")
