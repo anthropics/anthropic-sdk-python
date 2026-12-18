@@ -515,20 +515,23 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
 
         content = _read_file_content(full_path, command.path)
 
-        count = content.count(command.old_str)
-        if count == 0:
+        # Count occurrences with an overlap-aware find loop (str.count is not
+        # overlap-aware: "aaa".count("aa") == 1, but "aa" appears at index 0
+        # and index 1, so the uniqueness check would incorrectly pass).
+        matching_lines: List[int] = []
+        start = 0
+        while True:
+            pos = content.find(command.old_str, start)
+            if pos == -1:
+                break
+            matching_lines.append(content[:pos].count("\n") + 1)
+            start = pos + 1
+
+        if len(matching_lines) == 0:
             raise ToolError(
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
-        elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+        elif len(matching_lines) > 1:
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
@@ -814,20 +817,23 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
 
         content = await _async_read_file_content(full_path, command.path)
 
-        count = content.count(command.old_str)
-        if count == 0:
+        # Count occurrences with an overlap-aware find loop (str.count is not
+        # overlap-aware: "aaa".count("aa") == 1, but "aa" appears at index 0
+        # and index 1, so the uniqueness check would incorrectly pass).
+        matching_lines: List[int] = []
+        start = 0
+        while True:
+            pos = content.find(command.old_str, start)
+            if pos == -1:
+                break
+            matching_lines.append(content[:pos].count("\n") + 1)
+            start = pos + 1
+
+        if len(matching_lines) == 0:
             raise ToolError(
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
-        elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+        elif len(matching_lines) > 1:
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )

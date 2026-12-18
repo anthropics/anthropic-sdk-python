@@ -302,6 +302,39 @@ class TestBetaLocalFilesystemMemoryTool:
                 )
             )
 
+    def test_str_replace_error_when_string_appears_overlapping(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
+    ) -> None:
+        """Overlapping occurrences of old_str must be detected as multiple matches.
+
+        Regression for: https://github.com/anthropics/anthropic-sdk-python/issues/2163
+        str.count("aa") on "aaa" returns 1 (non-overlapping), so the uniqueness
+        check incorrectly passed and the first match was silently edited.
+        """
+        sync_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(
+                command="create",
+                file_text="aaa",
+                path="/memories/overlap_test.txt",
+            )
+        )
+
+        with pytest.raises(ToolError, match=r"Multiple occurrences"):
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace",
+                    path="/memories/overlap_test.txt",
+                    old_str="aa",
+                    new_str="bb",
+                )
+            )
+
+        # File must be unchanged
+        result = sync_local_filesystem_tool.view(
+            BetaMemoryTool20250818ViewCommand(command="view", path="/memories/overlap_test.txt")
+        )
+        assert "aaa" in result
+
     def test_str_replace_error_for_non_existent_file(
         self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
     ) -> None:
@@ -927,6 +960,33 @@ class TestBetaAsyncLocalFilesystemMemoryTool:
                     new_str="Hi",
                 )
             )
+
+    async def test_str_replace_error_when_string_appears_overlapping(
+        self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
+    ) -> None:
+        """Overlapping occurrences must be detected (async version of regression #2163)."""
+        await async_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(
+                command="create",
+                file_text="aaa",
+                path="/memories/overlap_test_async.txt",
+            )
+        )
+
+        with pytest.raises(ToolError, match=r"Multiple occurrences"):
+            await async_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace",
+                    path="/memories/overlap_test_async.txt",
+                    old_str="aa",
+                    new_str="bb",
+                )
+            )
+
+        result = await async_local_filesystem_tool.view(
+            BetaMemoryTool20250818ViewCommand(command="view", path="/memories/overlap_test_async.txt")
+        )
+        assert "aaa" in result
 
     async def test_str_replace_error_for_non_existent_file(
         self, async_local_filesystem_tool: BetaAsyncLocalFilesystemMemoryTool
