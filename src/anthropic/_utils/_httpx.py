@@ -21,12 +21,29 @@ def is_ipv4_hostname(hostname: str) -> bool:
     return True
 
 
-def is_ipv6_hostname(hostname: str) -> bool:
+def _parse_ipv6_host(hostname: str) -> tuple[str, str] | None:
+    """Parse an unbracketed or bracketed IPv6 NO_PROXY entry into (address, suffix)."""
+    if hostname.startswith("["):
+        end = hostname.find("]")
+        if end == -1:
+            return None
+        addr = hostname[1:end]
+        suffix = hostname[end + 1 :]
+        if suffix and not (suffix.startswith("/") or (suffix.startswith(":") and suffix[1:].isdigit())):
+            return None
+    else:
+        addr, sep, subnet = hostname.partition("/")
+        suffix = f"/{subnet}" if sep else ""
+
     try:
-        ipaddress.IPv6Address(hostname.split("/")[0])
+        ipaddress.IPv6Address(addr)
     except Exception:
-        return False
-    return True
+        return None
+    return addr, suffix
+
+
+def is_ipv6_hostname(hostname: str) -> bool:
+    return _parse_ipv6_host(hostname) is not None
 
 
 def get_environment_proxies() -> Mapping[str, str | None]:
@@ -54,8 +71,9 @@ def get_environment_proxies() -> Mapping[str, str | None]:
                 mounts[hostname] = None
             elif is_ipv4_hostname(hostname):
                 mounts[f"all://{hostname}"] = None
-            elif is_ipv6_hostname(hostname):
-                mounts[f"all://[{hostname}]"] = None
+            elif (ipv6_parts := _parse_ipv6_host(hostname)) is not None:
+                addr, suffix = ipv6_parts
+                mounts[f"all://[{addr}]{suffix}"] = None
             elif hostname.lower() == "localhost":
                 mounts[f"all://{hostname}"] = None
             else:
