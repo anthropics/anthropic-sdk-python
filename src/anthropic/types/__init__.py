@@ -21,6 +21,7 @@ from .shared import (
     NotFoundErrorObject as NotFoundErrorObject,
     SkillNameTakenError as SkillNameTakenError,
     CMEKKeyDisabledError as CMEKKeyDisabledError,
+    CMEKNotApprovedError as CMEKNotApprovedError,
     RateLimitErrorObject as RateLimitErrorObject,
     StorageNotReadyError as StorageNotReadyError,
     OverloadedErrorObject as OverloadedErrorObject,
@@ -38,6 +39,7 @@ from .shared import (
     SkillNameTakenErrorDetails as SkillNameTakenErrorDetails,
     CMEKContextUnavailableError as CMEKContextUnavailableError,
     CMEKKeyDisabledErrorDetails as CMEKKeyDisabledErrorDetails,
+    CMEKNotApprovedErrorDetails as CMEKNotApprovedErrorDetails,
     StorageNotReadyErrorDetails as StorageNotReadyErrorDetails,
     ClaudeCodeVersionTooOldError as ClaudeCodeVersionTooOldError,
     SandboxEgressRestrictedError as SandboxEgressRestrictedError,
@@ -335,7 +337,6 @@ from .user_profile_program_status import UserProfileProgramStatus as UserProfile
 from .user_profile_required_error import UserProfileRequiredError as UserProfileRequiredError
 from .web_fetch_tool_result_block import WebFetchToolResultBlock as WebFetchToolResultBlock
 from .web_fetch_url_sources_param import WebFetchURLSourcesParam as WebFetchURLSourcesParam
-from .beta_cmek_not_approved_error import BetaCMEKNotApprovedError as BetaCMEKNotApprovedError
 from .beta_overloaded_error_object import BetaOverloadedErrorObject as BetaOverloadedErrorObject
 from .beta_permission_error_object import BetaPermissionErrorObject as BetaPermissionErrorObject
 from .beta_rate_limit_error_object import BetaRateLimitErrorObject as BetaRateLimitErrorObject
@@ -519,7 +520,6 @@ from .user_profile_required_error_details import UserProfileRequiredErrorDetails
 from .web_search_tool_request_error_param import WebSearchToolRequestErrorParam as WebSearchToolRequestErrorParam
 from .web_search_tool_result_error_object import WebSearchToolResultErrorObject as WebSearchToolResultErrorObject
 from .available_tools_limit_exceeded_error import AvailableToolsLimitExceededError as AvailableToolsLimitExceededError
-from .beta_cmek_not_approved_error_details import BetaCMEKNotApprovedErrorDetails as BetaCMEKNotApprovedErrorDetails
 from .browser_get_page_text_tool_use_block import BrowserGetPageTextToolUseBlock as BrowserGetPageTextToolUseBlock
 from .browser_javascript_exec_config_param import BrowserJavascriptExecConfigParam as BrowserJavascriptExecConfigParam
 from .browser_left_click_drag_config_param import BrowserLeftClickDragConfigParam as BrowserLeftClickDragConfigParam

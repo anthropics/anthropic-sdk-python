@@ -35,7 +35,6 @@ from .types.rbac_role_not_found_error import RBACRoleNotFoundError
 from .types.file_not_downloadable_error import FileNotDownloadableError
 from .types.media_download_failed_error import MediaDownloadFailedError
 from .types.user_profile_required_error import UserProfileRequiredError
-from .types.beta_cmek_not_approved_error import BetaCMEKNotApprovedError
 from .types.change_outcome_unknown_error import ChangeOutcomeUnknownError
 from .types.compaction_unavailable_error import CompactionUnavailableError
 from .types.storage_quota_exceeded_error import StorageQuotaExceededError
@@ -45,6 +44,7 @@ from .types.media_processing_failed_error import MediaProcessingFailedError
 from .types.shared.skill_name_taken_error import SkillNameTakenError
 from .types.organization.scan_failed_error import ScanFailedError
 from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
+from .types.shared.cmek_not_approved_error import CMEKNotApprovedError
 from .types.shared.storage_not_ready_error import StorageNotReadyError
 from .types.thread_already_continued_error import ThreadAlreadyContinuedError
 from .types.beta_region_not_supported_error import BetaRegionNotSupportedError
@@ -283,7 +283,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "cmek_feature_unsupported"): BetaCMEKFeatureUnsupportedError,
     (400, "cmek_key_disabled"): CMEKKeyDisabledError,
     (400, "cmek_key_network_blocked"): CMEKKeyNetworkBlockedError,
-    (400, "cmek_not_approved"): BetaCMEKNotApprovedError,
+    (400, "cmek_not_approved"): CMEKNotApprovedError,
     (400, "cmek_not_ruled_out"): BetaCMEKNotRuledOutError,
     (400, "cmek_operation_unsupported"): BetaCMEKOperationUnsupportedError,
     (400, "compaction_block_ambiguous"): CompactionBlockAmbiguousError,
