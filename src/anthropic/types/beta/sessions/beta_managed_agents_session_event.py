@@ -18,7 +18,6 @@ from .beta_managed_agents_agent_mcp_tool_use_event import BetaManagedAgentsAgent
 from .beta_managed_agents_workflow_run_error_event import BetaManagedAgentsWorkflowRunErrorEvent
 from .beta_managed_agents_session_status_idle_event import BetaManagedAgentsSessionStatusIdleEvent
 from .beta_managed_agents_user_define_outcome_event import BetaManagedAgentsUserDefineOutcomeEvent
-from .beta_managed_agents_agent_mcp_skill_read_event import BetaManagedAgentsAgentMCPSkillReadEvent
 from .beta_managed_agents_workflow_run_created_event import BetaManagedAgentsWorkflowRunCreatedEvent
 from .beta_managed_agents_agent_custom_tool_use_event import BetaManagedAgentsAgentCustomToolUseEvent
 from .beta_managed_agents_agent_mcp_tool_result_event import BetaManagedAgentsAgentMCPToolResultEvent
@@ -36,9 +35,7 @@ from .beta_managed_agents_workflow_run_status_ended_event import BetaManagedAgen
 from .beta_managed_agents_session_status_rescheduled_event import BetaManagedAgentsSessionStatusRescheduledEvent
 from .beta_managed_agents_session_thread_status_idle_event import BetaManagedAgentsSessionThreadStatusIdleEvent
 from .beta_managed_agents_workflow_run_phase_started_event import BetaManagedAgentsWorkflowRunPhaseStartedEvent
-from .beta_managed_agents_agent_mcp_skill_read_result_event import BetaManagedAgentsAgentMCPSkillReadResultEvent
 from .beta_managed_agents_span_outcome_evaluation_end_event import BetaManagedAgentsSpanOutcomeEvaluationEndEvent
-from .beta_managed_agents_user_mcp_skill_confirmation_event import BetaManagedAgentsUserMCPSkillConfirmationEvent
 from .beta_managed_agents_workflow_run_status_running_event import BetaManagedAgentsWorkflowRunStatusRunningEvent
 from .beta_managed_agents_agent_thread_message_received_event import BetaManagedAgentsAgentThreadMessageReceivedEvent
 from .beta_managed_agents_session_thread_status_running_event import BetaManagedAgentsSessionThreadStatusRunningEvent
@@ -93,9 +90,6 @@ BetaManagedAgentsSessionEvent: TypeAlias = Annotated[
         BetaManagedAgentsSessionUpdatedEvent,
         BetaManagedAgentsSystemMessageEvent,
         BetaManagedAgentsSessionUsageEvent,
-        BetaManagedAgentsAgentMCPSkillReadEvent,
-        BetaManagedAgentsAgentMCPSkillReadResultEvent,
-        BetaManagedAgentsUserMCPSkillConfirmationEvent,
         BetaManagedAgentsWorkflowRunCreatedEvent,
         BetaManagedAgentsWorkflowRunStatusEndedEvent,
         BetaManagedAgentsWorkflowRunPhaseStartedEvent,

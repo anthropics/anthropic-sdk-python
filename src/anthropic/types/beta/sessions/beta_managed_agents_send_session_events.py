@@ -9,7 +9,6 @@ from ..beta_managed_agents_user_tool_result_event import BetaManagedAgentsUserTo
 from .beta_managed_agents_user_define_outcome_event import BetaManagedAgentsUserDefineOutcomeEvent
 from .beta_managed_agents_user_tool_confirmation_event import BetaManagedAgentsUserToolConfirmationEvent
 from .beta_managed_agents_user_custom_tool_result_event import BetaManagedAgentsUserCustomToolResultEvent
-from .beta_managed_agents_user_mcp_skill_confirmation_event import BetaManagedAgentsUserMCPSkillConfirmationEvent
 
 __all__ = ["BetaManagedAgentsSendSessionEvents", "Data"]
 
@@ -22,7 +21,6 @@ Data: TypeAlias = Annotated[
         BetaManagedAgentsUserDefineOutcomeEvent,
         BetaManagedAgentsUserToolResultEvent,
         BetaManagedAgentsSystemMessageEvent,
-        BetaManagedAgentsUserMCPSkillConfirmationEvent,
     ],
     UnionDiscriminator("type"),
 ]

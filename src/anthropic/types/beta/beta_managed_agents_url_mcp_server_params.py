@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
 from typing_extensions import Literal, Required, TypedDict
-
-from .beta_managed_agents_mcp_skills_params import BetaManagedAgentsMCPSkillsParams
 
 __all__ = ["BetaManagedAgentsURLMCPServerParams"]
 
@@ -21,6 +18,3 @@ class BetaManagedAgentsURLMCPServerParams(TypedDict, total=False):
 
     url: Required[str]
     """Endpoint URL for the MCP server."""
-
-    skills: Optional[BetaManagedAgentsMCPSkillsParams]
-    """Whether the agent can read this server's skills. Defaults to disabled."""
