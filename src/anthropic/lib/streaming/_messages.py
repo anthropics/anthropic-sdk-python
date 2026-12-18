@@ -501,6 +501,8 @@ def accumulate_event(
 
     if current_snapshot is None:
         if event.type == "message_start":
+            if event.message is None:
+                raise RuntimeError('Expected "message_start" event to carry a "message" object')
             return cast("ParsedMessage[ResponseFormatT]", ParsedMessage.construct(**cast(Any, event.message.to_dict())))
 
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')
