@@ -3630,6 +3630,48 @@ class TestInMemoryConfig:
         assert provider.extra_headers() == {"anthropic-workspace-id": "wrkspc_x"}
 
     @pytest.mark.respx()
+    def test_user_oauth_refresh_writeback_survives_short_writes(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A short os.write during the refresh write-back must not leave a
+        truncated credentials file behind: the rotated refresh token in it
+        would be lost and the file would no longer parse."""
+        creds_path = tmp_path / "creds.json"
+        creds_path.write_text(
+            json.dumps(
+                {
+                    "type": "oauth_token",
+                    "access_token": "old-tok",
+                    "expires_at": int(time.time()) - 1,
+                    "refresh_token": "refresh-old",
+                }
+            )
+        )
+        creds_path.chmod(0o600)
+        respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(
+                200, json={"access_token": "new-tok", "expires_in": 3600, "refresh_token": "refresh-new"}
+            )
+        )
+        real_write = os.write
+        writes = 0
+
+        def short_write(fd: int, data: bytes) -> int:
+            nonlocal writes
+            writes += 1
+            return real_write(fd, data[:3])
+
+        monkeypatch.setattr(os, "write", short_write)
+        provider = InMemoryConfig(
+            {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
+        )
+        assert provider().token == "new-tok"
+        assert writes > 1
+        rewritten = json.loads(creds_path.read_text())
+        assert rewritten["access_token"] == "new-tok"
+        assert rewritten["refresh_token"] == "refresh-new"
+
+    @pytest.mark.respx()
     def test_user_oauth_forced_refresh_uses_token_another_process_wrote(
         self, respx_mock: MockRouter, tmp_path: pathlib.Path
     ) -> None:
