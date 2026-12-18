@@ -639,6 +639,36 @@ def test_copy_overrides_aws_options() -> None:
 
 
 @_aws_client_classes
+def test_copy_preserves_explicit_auth_mode(client_cls: _AWSClientClass) -> None:
+    client = client_cls(
+        aws_access_key="AKID",
+        aws_secret_key="secret",
+        aws_region="us-east-1",
+        workspace_id="ws-123",
+        auth_mode="sigv4",
+    )
+    copied = client.copy()
+    assert copied.auth_mode == "sigv4"
+    assert copied._use_sigv4 is True
+
+
+@_aws_client_classes
+def test_copy_forwards_auth_mode(client_cls: _AWSClientClass) -> None:
+    client = client_cls(
+        aws_access_key="AKID",
+        aws_secret_key="secret",
+        aws_region="us-east-1",
+        workspace_id="ws-123",
+        auth_mode="api_key",
+    )
+    assert client._use_sigv4 is False
+
+    copied = client.copy(auth_mode="sigv4")
+    assert copied.auth_mode == "sigv4"
+    assert copied._use_sigv4 is True
+
+
+@_aws_client_classes
 def test_copy_region_change_rederives_base_url(client_cls: _AWSClientClass, monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_aws_url_env(monkeypatch)
     _set_ambient_first_party_credentials(monkeypatch)

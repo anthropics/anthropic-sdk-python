@@ -29,6 +29,7 @@ from ..._base_client import (
 )
 from .._platform_client import copy_platform_client
 from ..aws._credentials import (
+    AuthMode,
     resolve_region,
     resolve_api_key,
     resolve_auth_mode,
@@ -107,6 +108,7 @@ def _resolve_mantle_config(
     aws_secret_key: str | None,
     aws_region: str | None,
     aws_profile: str | None,
+    auth_mode: AuthMode = "auto",
     skip_auth: bool,
     base_url: str | httpx2.URL | None,
     default_headers: Mapping[str, str] | None,
@@ -122,6 +124,7 @@ def _resolve_mantle_config(
         validate_credentials(aws_access_key=aws_access_key, aws_secret_key=aws_secret_key)
 
         use_sigv4 = resolve_auth_mode(
+            auth_mode=auth_mode,
             api_key=api_key,
             aws_access_key=aws_access_key,
             aws_secret_key=aws_secret_key,
@@ -161,6 +164,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
     aws_secret_key: str | None
     aws_session_token: str | None
     aws_profile: str | None
+    auth_mode: AuthMode
     skip_auth: bool
 
     _use_sigv4: bool
@@ -173,6 +177,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         aws_session_token: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode = "auto",
         api_key: str | None = None,
         skip_auth: bool = False,
         base_url: str | httpx2.URL | None = None,
@@ -193,6 +198,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             aws_secret_key=aws_secret_key,
             aws_region=aws_region,
             aws_profile=aws_profile,
+            auth_mode=auth_mode,
             skip_auth=skip_auth,
             base_url=base_url,
             default_headers=default_headers,
@@ -217,6 +223,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         self.aws_secret_key = aws_secret_key
         self.aws_session_token = aws_session_token
         self.aws_profile = aws_profile
+        self.auth_mode = auth_mode
         self.skip_auth = skip_auth
         self._use_sigv4 = use_sigv4
         self._base_url_overridden = (
@@ -291,6 +298,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         aws_session_token: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode | None = None,
         skip_auth: bool | None = None,
         base_url: str | httpx2.URL | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
@@ -315,6 +323,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             aws_session_token=aws_session_token or self.aws_session_token,
             aws_region=aws_region or self.aws_region,
             aws_profile=aws_profile or self.aws_profile,
+            auth_mode=self.auth_mode if auth_mode is None else auth_mode,
             skip_auth=skip_auth if skip_auth is not None else self.skip_auth,
             base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,
@@ -352,6 +361,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
     aws_secret_key: str | None
     aws_session_token: str | None
     aws_profile: str | None
+    auth_mode: AuthMode
     skip_auth: bool
 
     _use_sigv4: bool
@@ -364,6 +374,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         aws_session_token: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode = "auto",
         api_key: str | None = None,
         skip_auth: bool = False,
         base_url: str | httpx2.URL | None = None,
@@ -384,6 +395,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             aws_secret_key=aws_secret_key,
             aws_region=aws_region,
             aws_profile=aws_profile,
+            auth_mode=auth_mode,
             skip_auth=skip_auth,
             base_url=base_url,
             default_headers=default_headers,
@@ -408,6 +420,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         self.aws_secret_key = aws_secret_key
         self.aws_session_token = aws_session_token
         self.aws_profile = aws_profile
+        self.auth_mode = auth_mode
         self.skip_auth = skip_auth
         self._use_sigv4 = use_sigv4
         self._base_url_overridden = (
@@ -482,6 +495,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         aws_session_token: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode | None = None,
         skip_auth: bool | None = None,
         base_url: str | httpx2.URL | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
@@ -506,6 +520,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             aws_session_token=aws_session_token or self.aws_session_token,
             aws_region=aws_region or self.aws_region,
             aws_profile=aws_profile or self.aws_profile,
+            auth_mode=self.auth_mode if auth_mode is None else auth_mode,
             skip_auth=skip_auth if skip_auth is not None else self.skip_auth,
             base_url=base_url or (self.base_url if self._base_url_overridden else None),
             timeout=timeout,

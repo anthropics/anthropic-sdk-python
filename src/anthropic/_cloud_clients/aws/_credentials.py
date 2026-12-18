@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 from typing import Sequence
+from typing_extensions import Literal
+
+AuthMode = Literal["auto", "api_key", "sigv4"]
 
 from ..._exceptions import AnthropicError
 
@@ -32,6 +35,7 @@ def _read_env(*env_vars: str) -> str | None:
 
 def resolve_auth_mode(
     *,
+    auth_mode: AuthMode | None = "auto",
     api_key: str | None,
     aws_access_key: str | None,
     aws_secret_key: str | None,
@@ -41,12 +45,18 @@ def resolve_auth_mode(
     """Determine whether to use SigV4 auth. Returns True for SigV4, False for API key.
 
     Auth precedence:
-    1. api_key constructor arg → API key mode
-    2. aws_access_key + aws_secret_key constructor args → SigV4
-    3. aws_profile constructor arg → SigV4
-    4. API key env var(s) → API key mode (checked in order; first match wins)
-    5. Default AWS credential chain → SigV4
+    1. explicit auth_mode override (sigv4 / api_key)
+    2. api_key constructor arg → API key mode
+    3. aws_access_key + aws_secret_key constructor args → SigV4
+    4. aws_profile constructor arg → SigV4
+    5. API key env var(s) → API key mode (checked in order; first match wins)
+    6. Default AWS credential chain → SigV4
     """
+    if auth_mode == "sigv4":
+        return True
+    if auth_mode == "api_key":
+        return False
+
     if api_key is not None:
         return False
 
