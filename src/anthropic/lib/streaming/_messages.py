@@ -499,6 +499,9 @@ def accumulate_event(
         if not isinstance(cast(Any, event), BaseModel):
             raise TypeError(f"Unexpected event runtime type, after deserialising twice - {event} - {type(event)}")
 
+    if current_snapshot is None and event.type == "message_start" and event.message is None:
+        raise RuntimeError('Expected "message_start" event to carry a "message" object')
+
     if current_snapshot is None:
         if event.type == "message_start":
             return cast("ParsedMessage[ResponseFormatT]", ParsedMessage.construct(**cast(Any, event.message.to_dict())))
