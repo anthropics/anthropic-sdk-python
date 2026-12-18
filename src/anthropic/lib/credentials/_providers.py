@@ -477,7 +477,13 @@ class CredentialsFile:
             try:
                 if os.name == "posix":
                     os.fchmod(fd, 0o600)
-                os.write(fd, _json_dumps_secrets(data, indent=2))
+                payload = _json_dumps_secrets(data, indent=2)
+                offset = 0
+                while offset < len(payload):
+                    written = os.write(fd, payload[offset:])
+                    if written == 0:
+                        raise OSError("os.write returned 0")
+                    offset += written
                 os.fsync(fd)
             finally:
                 os.close(fd)
