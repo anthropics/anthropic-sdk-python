@@ -477,10 +477,13 @@ class CredentialsFile:
             try:
                 if os.name == "posix":
                     os.fchmod(fd, 0o600)
-                payload = _json_dumps_secrets(data, indent=2)
+                # Re-dumped each round rather than bound to a local: the raw
+                # serialization holds unwrapped tokens, and this frame's
+                # locals must stay redacted if the write fails. The file is
+                # small and the dump is deterministic, so the rounds agree.
                 offset = 0
-                while offset < len(payload):
-                    written = os.write(fd, payload[offset:])
+                while offset < len(_json_dumps_secrets(data, indent=2)):
+                    written = os.write(fd, _json_dumps_secrets(data, indent=2)[offset:])
                     if written == 0:
                         raise OSError("os.write returned 0")
                     offset += written
