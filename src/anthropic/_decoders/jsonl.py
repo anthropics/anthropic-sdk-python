@@ -4,6 +4,7 @@ import json
 from copy import copy
 from typing_extensions import Generic, TypeVar, Iterator, AsyncIterator
 
+import anyio
 import httpx2
 
 from .._compat import cached_property
@@ -49,22 +50,28 @@ class JSONLDecoder(Generic[_T]):
 
     def __decode__(self) -> Iterator[_T]:
         buf = b""
-        for chunk in self._raw_iterator:
-            for line in chunk.splitlines(keepends=True):
-                buf += line
-                if buf.endswith((b"\r", b"\n", b"\r\n")):
-                    yield construct_type_unchecked(
-                        value=json.loads(buf),
-                        type_=self._line_type,
-                    )
-                    buf = b""
+        try:
+            for chunk in self._raw_iterator:
+                for line in chunk.splitlines(keepends=True):
+                    buf += line
+                    if buf.endswith((b"\r", b"\n", b"\r\n")):
+                        yield construct_type_unchecked(
+                            value=json.loads(buf),
+                            type_=self._line_type,
+                        )
+                        buf = b""
 
-        # flush
-        if buf:
-            yield construct_type_unchecked(
-                value=json.loads(buf),
-                type_=self._line_type,
-            )
+            # flush
+            if buf:
+                yield construct_type_unchecked(
+                    value=json.loads(buf),
+                    type_=self._line_type,
+                )
+        except BaseException:
+            # Successful exhaustion closes the response through HTTPX, but a decoding or
+            # transport error leaves the connection open unless the consumer also closes it.
+            self.close()
+            raise
 
     def __next__(self) -> _T:
         return self._iterator.__next__()
@@ -110,22 +117,30 @@ class AsyncJSONLDecoder(Generic[_T]):
 
     async def __decode__(self) -> AsyncIterator[_T]:
         buf = b""
-        async for chunk in self._raw_iterator:
-            for line in chunk.splitlines(keepends=True):
-                buf += line
-                if buf.endswith((b"\r", b"\n", b"\r\n")):
-                    yield construct_type_unchecked(
-                        value=json.loads(buf),
-                        type_=self._line_type,
-                    )
-                    buf = b""
+        try:
+            async for chunk in self._raw_iterator:
+                for line in chunk.splitlines(keepends=True):
+                    buf += line
+                    if buf.endswith((b"\r", b"\n", b"\r\n")):
+                        yield construct_type_unchecked(
+                            value=json.loads(buf),
+                            type_=self._line_type,
+                        )
+                        buf = b""
 
-        # flush
-        if buf:
-            yield construct_type_unchecked(
-                value=json.loads(buf),
-                type_=self._line_type,
-            )
+            # flush
+            if buf:
+                yield construct_type_unchecked(
+                    value=json.loads(buf),
+                    type_=self._line_type,
+                )
+        except BaseException:
+            # Successful exhaustion closes the response through HTTPX, but a decoding or
+            # transport error leaves the connection open unless the consumer also closes it.
+            # A cancelled read must still let the transport finish asynchronous cleanup.
+            with anyio.CancelScope(shield=True):
+                await self.close()
+            raise
 
     async def __anext__(self) -> _T:
         return await self._iterator.__anext__()
