@@ -1023,6 +1023,20 @@ class TestCredentialsFile:
         cleaned = _redact_body(dirty)
         assert cleaned == {"error": "invalid_grant", "error_description": "token expired"}
 
+        # A standard field that echoes a long secret back is truncated like a
+        # plain-text body, and a non-string value is dropped rather than kept
+        # with whatever it nests.
+        echoed = {
+            "error": "invalid_grant",
+            "error_description": "assertion " + "sensitive_" * 100 + " rejected",
+            "error_uri": {"assertion": "eyJleHAmple.jwt.sensitive"},
+        }
+        cleaned = _redact_body(echoed)
+        assert cleaned["error"] == "invalid_grant"
+        assert len(cleaned["error_description"]) < len(echoed["error_description"])
+        assert "... <" in cleaned["error_description"]
+        assert "error_uri" not in cleaned
+
     def test_bad_config_json(self, tmp_path: pathlib.Path) -> None:
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "default.json").write_text("{not json")
