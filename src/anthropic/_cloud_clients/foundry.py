@@ -133,15 +133,28 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
         resource: str | None = None,
         api_key: str | None = None,
         azure_ad_token_provider: AzureADTokenProvider | None = None,
-        webhook_key: str | None = None,
         base_url: str | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
+        # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
+        # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#client) for more details.
         http_client: httpx2.Client | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         """Construct a new synchronous Anthropic Foundry client instance.
@@ -178,13 +191,13 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
 
         super().__init__(
             api_key=api_key,
-            webhook_key=webhook_key,
             base_url=base_url,
+            webhook_key=webhook_key,
             timeout=timeout,
             max_retries=max_retries,
-            open_telemetry=open_telemetry,
             default_headers=default_headers,
             default_query=default_query,
+            open_telemetry=open_telemetry,
             http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
@@ -215,8 +228,8 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
         *,
         api_key: str | None = None,
         azure_ad_token_provider: AzureADTokenProvider | None = None,
-        webhook_key: str | None = None,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.Client | None = None,
         max_retries: int | NotGiven = not_given,
@@ -235,8 +248,8 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
             self,
             api_key=api_key or self.api_key,
             azure_ad_token_provider=azure_ad_token_provider or self._azure_ad_token_provider,
-            webhook_key=webhook_key or self.webhook_key,
             base_url=str(base_url or self.base_url),
+            webhook_key=webhook_key or self.webhook_key,
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -345,15 +358,28 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
         resource: str | None = None,
         api_key: str | None = None,
         azure_ad_token_provider: AsyncAzureADTokenProvider | None = None,
-        webhook_key: str | None = None,
         base_url: str | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
+        # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
+        # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultAsyncHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#asyncclient) for more details.
         http_client: httpx2.AsyncClient | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         """Construct a new asynchronous Anthropic Foundry client instance.
@@ -390,13 +416,13 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
 
         super().__init__(
             api_key=api_key,
-            webhook_key=webhook_key,
             base_url=base_url,
+            webhook_key=webhook_key,
             timeout=timeout,
             max_retries=max_retries,
-            open_telemetry=open_telemetry,
             default_headers=default_headers,
             default_query=default_query,
+            open_telemetry=open_telemetry,
             http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
@@ -427,8 +453,8 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
         *,
         api_key: str | None = None,
         azure_ad_token_provider: AsyncAzureADTokenProvider | None = None,
-        webhook_key: str | None = None,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.AsyncClient | None = None,
         max_retries: int | NotGiven = not_given,
@@ -447,8 +473,8 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
             self,
             api_key=api_key or self.api_key,
             azure_ad_token_provider=azure_ad_token_provider or self._azure_ad_token_provider,
-            webhook_key=webhook_key or self.webhook_key,
             base_url=str(base_url or self.base_url),
+            webhook_key=webhook_key or self.webhook_key,
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,

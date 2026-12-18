@@ -263,13 +263,27 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
         credentials: GoogleCredentials | None = None,
         skip_auth: bool = False,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
+        # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
+        # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#client) for more details.
         http_client: httpx2.Client | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         """Construct a new synchronous Claude Models on Google Cloud (Anthropic managed) client.
@@ -343,11 +357,12 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
             # `ANTHROPIC_BASE_URL` / api.anthropic.com; `_prepare_options` derives the real
             # URL (or raises) before the first request is built.
             base_url=resolved_base_url if resolved_base_url is not None else "",
+            webhook_key=webhook_key,
             timeout=timeout,
             max_retries=max_retries,
-            open_telemetry=open_telemetry,
             default_headers=default_headers,
             default_query=default_query,
+            open_telemetry=open_telemetry,
             http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
@@ -424,15 +439,16 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
         credentials: GoogleCredentials | None | NotGiven = not_given,
         skip_auth: bool | None = None,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.Client | None = None,
-        middleware: Sequence[MiddlewareInput] | None | NotGiven = not_given,
         max_retries: int | NotGiven = not_given,
         open_telemetry: OpenTelemetryClientOption = None,
         default_headers: Mapping[str, str] | None = None,
         set_default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
         set_default_query: Mapping[str, object] | None = None,
+        middleware: Sequence[MiddlewareInput] | None | NotGiven = not_given,
         _extra_kwargs: Mapping[str, Any] = {},
     ) -> Self:
         """Create a new client re-using the current options, with optional overrides.
@@ -470,6 +486,7 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
             credentials=new_credentials,
             skip_auth=resolved_skip_auth,
             base_url=new_base_url,
+            webhook_key=webhook_key or self.webhook_key,
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,
@@ -510,13 +527,27 @@ class AsyncAnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.AsyncClient, AsyncS
         credentials: GoogleCredentials | None = None,
         skip_auth: bool = False,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
+        # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
+        # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultAsyncHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#asyncclient) for more details.
         http_client: httpx2.AsyncClient | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         """Construct a new asynchronous Claude Models on Google Cloud (Anthropic managed) client.
@@ -568,11 +599,12 @@ class AsyncAnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.AsyncClient, AsyncS
             # `ANTHROPIC_BASE_URL` / api.anthropic.com; `_prepare_options` derives the real
             # URL (or raises) before the first request is built.
             base_url=resolved_base_url if resolved_base_url is not None else "",
+            webhook_key=webhook_key,
             timeout=timeout,
             max_retries=max_retries,
-            open_telemetry=open_telemetry,
             default_headers=default_headers,
             default_query=default_query,
+            open_telemetry=open_telemetry,
             http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
@@ -644,15 +676,16 @@ class AsyncAnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.AsyncClient, AsyncS
         credentials: GoogleCredentials | None | NotGiven = not_given,
         skip_auth: bool | None = None,
         base_url: str | httpx2.URL | None = None,
+        webhook_key: str | None = None,
         timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.AsyncClient | None = None,
-        middleware: Sequence[MiddlewareInput] | None | NotGiven = not_given,
         max_retries: int | NotGiven = not_given,
         open_telemetry: OpenTelemetryClientOption = None,
         default_headers: Mapping[str, str] | None = None,
         set_default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
         set_default_query: Mapping[str, object] | None = None,
+        middleware: Sequence[MiddlewareInput] | None | NotGiven = not_given,
         _extra_kwargs: Mapping[str, Any] = {},
     ) -> Self:
         """Create a new client re-using the current options, with optional overrides.
@@ -686,6 +719,7 @@ class AsyncAnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.AsyncClient, AsyncS
             credentials=new_credentials,
             skip_auth=resolved_skip_auth,
             base_url=new_base_url,
+            webhook_key=webhook_key or self.webhook_key,
             timeout=timeout,
             http_client=http_client,
             max_retries=max_retries,

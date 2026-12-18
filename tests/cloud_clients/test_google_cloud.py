@@ -889,6 +889,18 @@ class TestCopy:
         clone = client.copy(project="other-project")
         assert str(clone.base_url) == "https://example.test/"
 
+    @pytest.mark.parametrize("client_class", [AnthropicGoogleCloud, AsyncAnthropicGoogleCloud])
+    def test_copy_keeps_webhook_key(
+        self, client_class: type[AnthropicGoogleCloud | AsyncAnthropicGoogleCloud], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ANTHROPIC_WEBHOOK_SIGNING_KEY", "from-env")
+        client = client_class(
+            base_url="https://example.test/", workspace_id="wrkspc_x", token_provider=lambda: "tok", webhook_key="key"
+        )
+        assert client.webhook_key == "key"
+        assert client.copy().webhook_key == "key"
+        assert client.copy(webhook_key="other").webhook_key == "other"
+
     def test_copy_plain_roundtrip_keeps_derived_base_url(self) -> None:
         client = AnthropicGoogleCloud(
             project="my-project", location="us-central1", workspace_id="wrkspc_x", token_provider=lambda: "tok"

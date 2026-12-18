@@ -356,6 +356,17 @@ class TestAuthPrecedence:
         assert client.auth_headers == {}
 
 
+class TestDefaultHeaders:
+    @pytest.mark.parametrize("client_class", [AnthropicBedrockMantle, AsyncAnthropicBedrockMantle])
+    def test_later_changes_to_the_dict_are_ignored(
+        self, client_class: type[AnthropicBedrockMantle | AsyncAnthropicBedrockMantle]
+    ) -> None:
+        default_headers = {"x-team": "a"}
+        client = client_class(api_key="test-key", aws_region="us-east-1", default_headers=default_headers)
+        default_headers["x-team"] = "b"
+        assert client.default_headers["x-team"] == "a"
+
+
 class TestVersionHeader:
     def test_matches_the_first_party_client(self) -> None:
         expected = Anthropic(api_key="test-key").default_headers["anthropic-version"]
