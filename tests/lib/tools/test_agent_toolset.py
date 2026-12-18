@@ -730,6 +730,24 @@ async def test_edit_uniqueness(tmp_path: Path, description: str, args: dict[str,
 
 
 @needs_pydantic_v2
+@pytest.mark.parametrize("replace_all", [None, False, True])
+@pytest.mark.parametrize("content", ["ab ab", ""])
+async def test_edit_rejects_empty_old_string(tmp_path: Path, content: str, replace_all: bool | None) -> None:
+    # An empty `old_string` matches between every character, so `replace_all` would
+    # interleave `new_string` through the whole file.
+    path = tmp_path / "f.txt"
+    path.write_text(content)
+    env = AgentToolContext(workdir=str(tmp_path))
+    args: dict[str, object] = {"file_path": "f.txt", "old_string": "", "new_string": "X"}
+    if replace_all is not None:
+        args["replace_all"] = replace_all
+    with pytest.raises(ToolError) as exc_info:
+        await beta_edit_tool(env).call(args)
+    assert str(exc_info.value) == "edit: old_string must not be empty"
+    assert path.read_text() == content
+
+
+@needs_pydantic_v2
 async def test_glob_mtime_order(tmp_path: Path) -> None:
     a = tmp_path / "a.txt"
     b = tmp_path / "b.txt"
