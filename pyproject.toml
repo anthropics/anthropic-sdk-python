@@ -1,0 +1,228 @@
+[project]
+name = "anthropic"
+version = "2.22.0"
+description = "The official Python library for the anthropic API"
+dynamic = ["readme"]
+license = "Apache-2.0"
+authors = [
+{ name = "Anthropic", email = "support@anthropic.com" },
+]
+
+dependencies = [
+  "httpx2>=2.0.0, <3",
+  "opentelemetry-api>=1.1.0, <2",
+  "pydantic>=1.10.0, <3",
+  "typing-extensions>=4.14, <5",
+  "anyio>=4.1.0, <5",
+  "sniffio>=1, <2",
+    "jiter>=0.4.0, <1",
+    "docstring-parser>=0.15,<1",
+]
+
+requires-python = ">= 3.10"
+classifiers = [
+  "Typing :: Typed",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Operating System :: OS Independent",
+  "Operating System :: POSIX",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "License :: OSI Approved :: Apache Software License"
+]
+
+[project.optional-dependencies]
+aiohttp = ["aiohttp>=3.10.0, <4"]
+vertex = ["google-auth[requests] >=2, <3"]
+google_cloud = ["google-auth[requests] >=2, <3"]
+aws = ["boto3 >=1.28.57, <2", "botocore >=1.31.57, <2"]
+bedrock = ["boto3 >=1.28.57, <2", "botocore >=1.31.57, <2"]
+mcp = ["mcp>=1.0, <3; python_version >= '3.10'"]
+webhooks = ["standardwebhooks >= 1.0.1, < 2"]
+
+[project.urls]
+Homepage = "https://github.com/anthropics/anthropic-sdk-python"
+Repository = "https://github.com/anthropics/anthropic-sdk-python"
+
+
+[tool.uv]
+managed = true
+required-version = ">=0.9"
+add-bounds = "major"
+# Ensure the lockfile always uses public PyPI, regardless of contributor's global uv config
+index = [{ url = "https://pypi.org/simple", default = true }]
+conflicts = [
+    [
+      { group = "pydantic-v1" },
+      { group = "pydantic-v2" },
+    ],
+    [
+      { group = "pydantic-v1" },
+      { extra = "mcp" },
+    ],
+]
+
+[dependency-groups]
+# version pins are in uv.lock
+dev = [
+    "pyright==1.1.399",
+    "respx",
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "time-machine",
+    "dirty-equals>=0.6.0",
+    "importlib-metadata>=6.7.0",
+    "boto3-stubs >= 1",
+    "rich>=13.7.1",
+    "pytest-xdist>=3.6.1",
+    "hypothesis",
+    "inline-snapshot>=0.28.0",
+    "griffe>=1",
+    "http-snapshot[httpx]==0.1.9",
+    "packaging",
+    "tomli; python_version < '3.11'",
+    "httpx2>=2.9",
+    "opentelemetry-sdk",
+]
+pydantic-v1 = [
+    "pydantic>=1.10.0,<2",
+]
+pydantic-v2 = [
+    "pydantic~=2.0 ; python_full_version < '3.14'",
+    "pydantic~=2.12 ; python_full_version >= '3.14'",
+]
+
+[build-system]
+requires = ["hatchling==1.26.3", "hatch-fancy-pypi-readme>=22.4, <26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+include = [
+  "src/*"
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/anthropic"]
+
+[tool.hatch.build.targets.sdist]
+# Basically everything except hidden files/directories (such as .github, .devcontainers, .python-version, etc)
+include = [
+  "/*.toml",
+  "/*.json",
+  "/*.lock",
+  "/*.md",
+  "bin/*",
+  "examples/*",
+  "src/*",
+  "tests/*",
+]
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# replace relative links with absolute links
+pattern = '\[(.+?)\]\(((?!https?://)\S+?)\)'
+replacement = '[\1](https://github.com/anthropics/anthropic-sdk-python/tree/main/\g<2>)'
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short -n auto --dist worksteal -p tests._alias_httpx"
+pythonpath = ["."]
+xfail_strict = true
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+filterwarnings = [
+  "error"
+]
+
+[tool.inline-snapshot]
+format-command="ruff format --stdin-filename {filename}"
+
+[tool.pyright]
+# this enables practically every flag given by pyright.
+# there are a couple of flags that are still disabled by
+# default in strict mode as they are experimental and niche.
+typeCheckingMode = "strict"
+pythonVersion = "3.10"
+
+exclude = [
+    ".git",
+    "_dev",
+    ".venv",
+    "src/anthropic/_vendor",
+]
+
+reportImplicitOverride = true
+reportOverlappingOverload = false
+
+reportImportCycles = false
+reportPrivateUsage = false
+
+[tool.ruff]
+line-length = 120
+output-format = "grouped"
+target-version = "py310"
+extend-exclude = ["src/anthropic/_vendor"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = [
+  # isort
+  "I",
+  # bugbear rules
+  "B",
+  # remove unused imports
+  "F401",
+  # bare except statements
+  "E722",
+  # unused arguments
+  "ARG",
+  # print statements
+  "T201",
+  "T203",
+  # misuse of typing.TYPE_CHECKING
+  "TC004",
+  # import rules
+  "TID251",
+]
+ignore = [
+  # mutable defaults
+  "B006",
+]
+unfixable = [
+  # disable auto fix for print statements
+  "T201",
+  "T203",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"functools.lru_cache".msg = "This function does not retain type information for the wrapped function's arguments; The `lru_cache` function from `_utils` should be used instead"
+
+[tool.ruff.lint.isort]
+length-sort = true
+length-sort-straight = true
+combine-as-imports = true
+extra-standard-library = ["typing_extensions"]
+known-first-party = ["anthropic", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"bin/**.py" = ["T201", "T203"]
+"scripts/**.py" = ["T201", "T203"]
+"tests/**.py" = ["T201", "T203"]
+"examples/**.py" = ["T201", "T203"]
+# the abstract toolsets' default member bodies ignore their arguments; subclasses use them
+"src/anthropic/lib/tools/_toolsets/_browser.py" = ["ARG002"]
+"src/anthropic/lib/tools/_toolsets/_computer.py" = ["ARG002"]
