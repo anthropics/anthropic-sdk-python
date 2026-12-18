@@ -777,7 +777,6 @@ from anthropic.types.organization import (
     APIKeyType,
     APIKeyUserActor,
     APIKeyWorkspaceScope,
-    DeletedAPIKey,
     OrgAPIKeyLimitExceededErrorDetails,
     WorkspaceAPIKeyLimitExceededErrorDetails,
     OrgAPIKeyLimitExceededError,
@@ -790,7 +789,6 @@ Methods:
 - <code title="get /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">retrieve</a>(api_key_id) -> <a href="./src/anthropic/types/organization/api_key.py">APIKey</a></code>
 - <code title="post /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">update</a>(api_key_id, \*\*<a href="src/anthropic/types/organization/api_key_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/api_key.py">APIKey</a></code>
 - <code title="get /v1/organizations/api_keys">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">list</a>(\*\*<a href="src/anthropic/types/organization/api_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/api_key.py">SyncPage[APIKey]</a></code>
-- <code title="delete /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">delete</a>(api_key_id) -> <a href="./src/anthropic/types/organization/deleted_api_key.py">DeletedAPIKey</a></code>
 
 ## ExternalKeys
 
@@ -3439,7 +3437,6 @@ from anthropic.types.beta.organization import (
     BetaAPIKeyType,
     BetaAPIKeyUserActor,
     BetaAPIKeyWorkspaceScope,
-    BetaDeletedAPIKey,
 )
 ```
 
@@ -3448,7 +3445,6 @@ Methods:
 - <code title="get /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">retrieve</a>(api_key_id) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">BetaAPIKey</a></code>
 - <code title="post /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">update</a>(api_key_id, \*\*<a href="src/anthropic/types/beta/organization/api_key_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">BetaAPIKey</a></code>
 - <code title="get /v1/organizations/api_keys">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/api_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">SyncPage[BetaAPIKey]</a></code>
-- <code title="delete /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">delete</a>(api_key_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_api_key.py">BetaDeletedAPIKey</a></code>
 
 ### ExternalKeys
 

@@ -29,7 +29,6 @@ from .webhook_list_params import WebhookListParams as WebhookListParams
 from .beta_analytics_actor import BetaAnalyticsActor as BetaAnalyticsActor
 from .beta_analytics_order import BetaAnalyticsOrder as BetaAnalyticsOrder
 from .beta_analytics_speed import BetaAnalyticsSpeed as BetaAnalyticsSpeed
-from .beta_deleted_api_key import BetaDeletedAPIKey as BetaDeletedAPIKey
 from .beta_service_account import BetaServiceAccount as BetaServiceAccount
 from .invite_create_params import InviteCreateParams as InviteCreateParams
 from .plugin_create_params import PluginCreateParams as PluginCreateParams
