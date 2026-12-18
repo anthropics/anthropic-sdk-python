@@ -274,6 +274,33 @@ class TestEnvironmentVariables:
         assert client.aws_region == "ap-southeast-1"
 
 
+MISSING_RESOURCES = [
+    "models",
+    "files",
+    "skills",
+    "user_profiles",
+    "organization",
+]
+MISSING_BETA_RESOURCES = [
+    "models",
+    "agents",
+    "environments",
+    "sessions",
+    "deployments",
+    "deployment_runs",
+    "vaults",
+    "memory_stores",
+    "files",
+    "skills",
+    "user_profiles",
+    "dreams",
+    "tunnels",
+    "compliance",
+    "organization",
+    "bedrock",
+]
+
+
 class TestEndpointRestrictions:
     def _make_client(self) -> AnthropicBedrockMantle:
         return AnthropicBedrockMantle(
@@ -285,9 +312,10 @@ class TestEndpointRestrictions:
         client = self._make_client()
         assert not hasattr(client, "completions")
 
-    def test_models_not_available(self) -> None:
+    def test_missing_resources(self) -> None:
         client = self._make_client()
-        assert not hasattr(client, "models")
+        assert [name for name in MISSING_RESOURCES if hasattr(client, name)] == []
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(client.beta, name)] == []
 
     def test_messages_available(self) -> None:
         client = self._make_client()
@@ -296,23 +324,6 @@ class TestEndpointRestrictions:
     def test_beta_messages_available(self) -> None:
         client = self._make_client()
         assert client.beta.messages is not None
-
-    def test_beta_models_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "models")
-
-    def test_beta_files_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "files")
-
-    def test_beta_skills_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "skills")
-
-    def test_user_profiles_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client, "user_profiles")
-        assert not hasattr(client.beta, "user_profiles")
 
 
 class TestAuthPrecedence:
@@ -452,14 +463,10 @@ class TestAsyncClient:
             base_url="https://example.com",
         )
         assert not hasattr(client, "completions")
-        assert not hasattr(client, "models")
+        assert [name for name in MISSING_RESOURCES if hasattr(client, name)] == []
         assert client.messages is not None
         assert client.beta.messages is not None
-        assert not hasattr(client.beta, "models")
-        assert not hasattr(client.beta, "files")
-        assert not hasattr(client.beta, "skills")
-        assert not hasattr(client, "user_profiles")
-        assert not hasattr(client.beta, "user_profiles")
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(client.beta, name)] == []
 
     def test_async_base_url_from_region(self) -> None:
         client = AsyncAnthropicBedrockMantle(
