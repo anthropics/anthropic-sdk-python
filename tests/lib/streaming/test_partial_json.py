@@ -1,13 +1,43 @@
 import copy
-from typing import List, cast
+from typing import List, Callable, cast
+from functools import partial
 
 import httpx2
+import pytest
 
+from anthropic import Stream
 from anthropic.types.beta import BetaDirectCaller, BetaToolUseBlock, BetaInputJSONDelta, BetaRawContentBlockDeltaEvent
+from anthropic.types.parsed_message import ParsedMessage
 from anthropic.types.tool_use_block import ToolUseBlock
 from anthropic.types.beta.beta_usage import BetaUsage
+from anthropic.lib.streaming._messages import accumulate_event as accumulate_stable_event
 from anthropic.lib.streaming._beta_messages import accumulate_event
 from anthropic.types.beta.parsed_beta_message import ParsedBetaMessage
+
+from .helpers import get_response
+
+
+@pytest.mark.parametrize(
+    "accumulate",
+    [accumulate_stable_event, partial(accumulate_event, request_headers=httpx2.Headers())],
+    ids=["stable", "beta"],
+)
+def test_release_completed_tool_input(accumulate: Callable[..., ParsedMessage | ParsedBetaMessage]) -> None:
+    response = httpx2.Response(200, content=get_response("tool_use_response.txt"))
+    json_bufs = {2: b'{"other":'}
+    message = None
+    for event in Stream.raw_events(response):
+        if event.event == "ping":
+            continue
+        data = event.json()
+        message = accumulate(event=data, current_snapshot=message, json_bufs=json_bufs)
+        if event.event == "content_block_stop" and data["index"] == 1:
+            block = message.content[1]
+            assert block.type == "tool_use"
+            assert block.input == {"location": "Paris"}
+            assert json_bufs == {2: b'{"other":'}
+            return
+    pytest.fail("Missing tool content_block_stop")
 
 
 class TestPartialJson:

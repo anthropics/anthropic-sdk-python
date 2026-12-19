@@ -610,6 +610,7 @@ def accumulate_event(
                 assert_never(event.delta)
     elif event.type == "content_block_stop":
         content_block = current_snapshot.content[event.index]
+        json_bufs.pop(event.index, None)
         if content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":
