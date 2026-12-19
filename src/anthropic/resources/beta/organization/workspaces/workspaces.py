@@ -40,10 +40,6 @@ from .service_accounts import (
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
 )
-from .....types.beta.organization import (
-    BetaInferenceDataPrivacyCreateParam,
-    BetaInferenceDataPrivacyUpdateParam,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_workspace import BetaWorkspace
 from .....types.beta.organization.beta_data_residency_create_config_param import BetaDataResidencyCreateConfigParam
@@ -130,11 +126,13 @@ class Workspaces(SyncAPIResource):
               key on your cloud KMS; the `external_key_id` stays the same.
 
           inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
-              whether Anthropic's human review applies. Requires the `efs-2026-10-01`
-              `anthropic-beta` value. When omitted, `safeguards_storage` and
-              `transcripts_storage` are `internal` and `human_review` is `enabled`. Cannot be
-              null. An Admin API key can't set this field, because it doesn't belong to a user
-              or a service account. Use an API key that belongs to one, or an OAuth token.
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. An Admin API key can't set this field, because it doesn't
+              belong to a user or a service account. Use an API key that belongs to one, or an
+              OAuth token.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -142,7 +140,7 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -156,6 +154,8 @@ class Workspaces(SyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 
@@ -174,6 +174,8 @@ class Workspaces(SyncAPIResource):
           KeyProfileMismatchError:
 
           BetaOrganizationNotEligibleError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
@@ -329,9 +331,10 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. It can't be set on a Workspace whose External Key isn't bound to this
-              user profile. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -346,6 +349,8 @@ class Workspaces(SyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 
@@ -366,6 +371,8 @@ class Workspaces(SyncAPIResource):
           BetaOrganizationNotEligibleError:
 
           BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
@@ -434,6 +441,7 @@ class Workspaces(SyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -463,6 +471,10 @@ class Workspaces(SyncAPIResource):
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -494,6 +506,7 @@ class Workspaces(SyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",
@@ -633,11 +646,13 @@ class AsyncWorkspaces(AsyncAPIResource):
               key on your cloud KMS; the `external_key_id` stays the same.
 
           inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
-              whether Anthropic's human review applies. Requires the `efs-2026-10-01`
-              `anthropic-beta` value. When omitted, `safeguards_storage` and
-              `transcripts_storage` are `internal` and `human_review` is `enabled`. Cannot be
-              null. An Admin API key can't set this field, because it doesn't belong to a user
-              or a service account. Use an API key that belongs to one, or an OAuth token.
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. An Admin API key can't set this field, because it doesn't
+              belong to a user or a service account. Use an API key that belongs to one, or an
+              OAuth token.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -645,7 +660,7 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -659,6 +674,8 @@ class AsyncWorkspaces(AsyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 
@@ -677,6 +694,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           KeyProfileMismatchError:
 
           BetaOrganizationNotEligibleError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
@@ -832,9 +851,10 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. It can't be set on a Workspace whose External Key isn't bound to this
-              user profile. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -849,6 +869,8 @@ class AsyncWorkspaces(AsyncAPIResource):
 
         Raises:
           BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
 
           ExternalKeyValidationFailedError:
 
@@ -869,6 +891,8 @@ class AsyncWorkspaces(AsyncAPIResource):
           BetaOrganizationNotEligibleError:
 
           BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
 
           BetaStorageNotAttachableError:
 
@@ -937,6 +961,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -966,6 +991,10 @@ class AsyncWorkspaces(AsyncAPIResource):
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
 
           betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
               features: additional parameters, accepted values and response fields.
@@ -997,6 +1026,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",

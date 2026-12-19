@@ -26,7 +26,6 @@ from ....._response import (
     async_to_streamed_response_wrapper,
 )
 from .....pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from .....types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
 from .threads.threads import (
     BedrockThreads,
     AsyncBedrockThreads,
@@ -36,9 +35,7 @@ from .threads.threads import (
     AsyncBedrockThreadsWithStreamingResponse,
 )
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.bedrock import (
-    bedrock_session_create_params,
-)
+from .....types.beta.bedrock import bedrock_session_create_params
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession
 from .....types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
@@ -114,14 +111,14 @@ class BedrockSessions(SyncAPIResource):
         """Creates a session.
 
         In a session that has an `s3_mount` or `s3_object` resource,
-        `initial_events` start the sandbox, and the request does not wait for it: if the
-        sandbox does not start, the session is still created. In such a session,
-        `session.error` events report a failed mount or copy, or a `working_directory`
-        that cannot be created, and can report other causes. Messages the session
-        accepted in `initial_events` are kept if the sandbox does not start, so do not
-        send them again. In a session with no S3 resource and no S3 skills folder, a
-        request with `initial_events` can wait for the sandbox and fail if it does not
-        start.
+        a request with `initial_events` tries to start the sandbox and does not wait for
+        it: if the sandbox does not start, the session is still created. In such a
+        session, `session.error` events report a failed mount or copy, or a
+        `working_directory` that cannot be created, and can report other causes.
+        Messages the session accepted in `initial_events` are kept if the sandbox does
+        not start, so do not send them again. In a session with no S3 resource and no S3
+        skills folder, a request with `initial_events` can wait for the sandbox and fail
+        if it does not start.
 
         Args:
           agent: Agent identifier. Accepts the `agent` ID string, which pins the latest version
@@ -134,9 +131,9 @@ class BedrockSessions(SyncAPIResource):
               Every model the session can run (the agent's model and the model of each agent
               in its `multiagent` roster) must have a list price, or the request fails with a
               400 error. If the service does not support this field, the request fails with a
-              400 error that says `budget` is an unknown field, and the session is not
-              created. A retry does not help. A session created without this field has no
-              spend ceiling, so send the request again without it only if you accept that.
+              400 error that names `budget`, and the session is not created. A retry does not
+              help. A session created without this field has no spend ceiling, so send the
+              request again without it only if you accept that.
 
           execution_identity:
               The IAM role that the session runs as, in your account, as an object:
@@ -332,10 +329,10 @@ class BedrockSessions(SyncAPIResource):
               running. If the sandbox does not start, the update still succeeds. In such a
               session, `session.error` events report a failed mount or copy, or a
               `working_directory` that cannot be created, and can report other causes. If the
-              service does not support this field, the request fails, even with `null`, with a
-              400 error that says `budget` is an unknown field, and nothing is saved. A retry
-              does not help. To make the other changes, send the request again without this
-              field. The session's budget then stays as it was.
+              service does not support this field, the request fails with a 400 error that
+              names `budget`, even with `null`, and nothing is saved. A retry does not help.
+              To make the other changes, send the request again without this field. The
+              session's budget then stays as it was.
 
           metadata: Changes to the metadata. Set a key to a string to add or replace it, or to null
               to delete it. Omit this field to keep the metadata as it is. Do not set the
@@ -343,7 +340,7 @@ class BedrockSessions(SyncAPIResource):
               the null or fails the request with a 400 error and saves nothing. To clear the
               metadata, set each key to null.
 
-          title: Human-readable session title.
+          title: Human-readable session title. Null leaves the title unchanged.
 
           betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
               header.
@@ -678,14 +675,14 @@ class AsyncBedrockSessions(AsyncAPIResource):
         """Creates a session.
 
         In a session that has an `s3_mount` or `s3_object` resource,
-        `initial_events` start the sandbox, and the request does not wait for it: if the
-        sandbox does not start, the session is still created. In such a session,
-        `session.error` events report a failed mount or copy, or a `working_directory`
-        that cannot be created, and can report other causes. Messages the session
-        accepted in `initial_events` are kept if the sandbox does not start, so do not
-        send them again. In a session with no S3 resource and no S3 skills folder, a
-        request with `initial_events` can wait for the sandbox and fail if it does not
-        start.
+        a request with `initial_events` tries to start the sandbox and does not wait for
+        it: if the sandbox does not start, the session is still created. In such a
+        session, `session.error` events report a failed mount or copy, or a
+        `working_directory` that cannot be created, and can report other causes.
+        Messages the session accepted in `initial_events` are kept if the sandbox does
+        not start, so do not send them again. In a session with no S3 resource and no S3
+        skills folder, a request with `initial_events` can wait for the sandbox and fail
+        if it does not start.
 
         Args:
           agent: Agent identifier. Accepts the `agent` ID string, which pins the latest version
@@ -698,9 +695,9 @@ class AsyncBedrockSessions(AsyncAPIResource):
               Every model the session can run (the agent's model and the model of each agent
               in its `multiagent` roster) must have a list price, or the request fails with a
               400 error. If the service does not support this field, the request fails with a
-              400 error that says `budget` is an unknown field, and the session is not
-              created. A retry does not help. A session created without this field has no
-              spend ceiling, so send the request again without it only if you accept that.
+              400 error that names `budget`, and the session is not created. A retry does not
+              help. A session created without this field has no spend ceiling, so send the
+              request again without it only if you accept that.
 
           execution_identity:
               The IAM role that the session runs as, in your account, as an object:
@@ -896,10 +893,10 @@ class AsyncBedrockSessions(AsyncAPIResource):
               running. If the sandbox does not start, the update still succeeds. In such a
               session, `session.error` events report a failed mount or copy, or a
               `working_directory` that cannot be created, and can report other causes. If the
-              service does not support this field, the request fails, even with `null`, with a
-              400 error that says `budget` is an unknown field, and nothing is saved. A retry
-              does not help. To make the other changes, send the request again without this
-              field. The session's budget then stays as it was.
+              service does not support this field, the request fails with a 400 error that
+              names `budget`, even with `null`, and nothing is saved. A retry does not help.
+              To make the other changes, send the request again without this field. The
+              session's budget then stays as it was.
 
           metadata: Changes to the metadata. Set a key to a string to add or replace it, or to null
               to delete it. Omit this field to keep the metadata as it is. Do not set the
@@ -907,7 +904,7 @@ class AsyncBedrockSessions(AsyncAPIResource):
               the null or fails the request with a 400 error and saves nothing. To clear the
               metadata, set each key to null.
 
-          title: Human-readable session title.
+          title: Human-readable session title. Null leaves the title unchanged.
 
           betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
               header.

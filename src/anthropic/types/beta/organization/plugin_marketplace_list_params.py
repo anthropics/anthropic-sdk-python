@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from typing import List, Optional
-from typing_extensions import Literal, TypedDict
+from typing_extensions import TypedDict
 
 from ...anthropic_beta_param import AnthropicBetaParam
+from .beta_plugin_owner_type import BetaPluginOwnerType
+from .beta_plugin_marketplace_source import BetaPluginMarketplaceSource
 
 __all__ = ["PluginMarketplaceListParams"]
 
@@ -27,7 +29,7 @@ class PluginMarketplaceListParams(TypedDict, total=False):
     organization of its own must always pass `organization_id`.
     """
 
-    owner_type: Optional[Literal["organization", "user"]]
+    owner_type: Optional[BetaPluginOwnerType]
     """
     `organization` for the organization's plugin marketplaces, `user` for members'
     personal plugin marketplaces.
@@ -36,7 +38,7 @@ class PluginMarketplaceListParams(TypedDict, total=False):
     page: Optional[str]
     """Optionally set to the `next_page` token from the previous response."""
 
-    source: Optional[Literal["directory", "github", "gitlab", "manual", "public_git"]]
+    source: Optional[BetaPluginMarketplaceSource]
     """
     Only plugin marketplaces with this `source`: `manual` for those whose Plugins
     are uploaded; `github`, `gitlab` or `public_git` for those synchronized from a
@@ -44,7 +46,4 @@ class PluginMarketplaceListParams(TypedDict, total=False):
     """
 
     betas: List[AnthropicBetaParam]
-    """
-    This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-    header.
-    """
+    """Optional header to specify the beta version(s) you want to use."""

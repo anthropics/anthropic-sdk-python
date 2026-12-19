@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sys
 import json
 import base64
 import pathlib
@@ -12,6 +13,7 @@ from typing import Any, Set, TypeVar, Iterator, cast
 import httpx2
 import pytest
 from respx import MockRouter
+from opentelemetry.sdk.trace import TracerProvider
 
 from anthropic import Stream, Anthropic, AsyncStream, AsyncAnthropic
 from anthropic._utils import assert_signatures_in_sync
@@ -556,11 +558,14 @@ class TestSyncMessages:
             assert list(stream.text_stream) == ["Hello", " there", "!"]
 
     @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
     @pytest.mark.parametrize("beta", [False, True])
     @pytest.mark.respx(base_url=base_url)
     def test_finished_stream_is_freed_without_a_gc_run(
-        self, beta: bool, client: Anthropic, respx_mock: MockRouter
+        self, beta: bool, spans: bool, client: Anthropic, respx_mock: MockRouter
     ) -> None:
+        if spans:
+            client = client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=get_response("basic_response.txt"))
         )
@@ -581,7 +586,7 @@ class TestAsyncMessages:
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_file_input_is_read_when_the_stream_is_entered(
-        self, respx_mock: MockRouter, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path
     ) -> None:
         route = respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
@@ -590,13 +595,12 @@ class TestAsyncMessages:
         image.write_bytes(b"image")
         loop_thread = threading.current_thread()
         read_on_loop_thread: list[bool] = []
-        read_bytes = pathlib.Path.read_bytes
 
-        def observed_read_bytes(self: pathlib.Path) -> bytes:
-            read_on_loop_thread.append(threading.current_thread() is loop_thread)
-            return read_bytes(self)
+        def observe(event: str, args: tuple[object, ...]) -> None:
+            if event == "open" and args[0] == str(image):
+                read_on_loop_thread.append(threading.current_thread() is loop_thread)
 
-        monkeypatch.setattr(pathlib.Path, "read_bytes", observed_read_bytes)
+        sys.addaudithook(observe)
 
         manager = async_client.messages.stream(
             max_tokens=1024,
@@ -887,12 +891,15 @@ class TestAsyncMessages:
             assert [text async for text in stream.text_stream] == ["Hello", " there", "!"]
 
     @pytest.mark.usefixtures("gc_disabled")
+    @pytest.mark.parametrize("spans", [False, True])
     @pytest.mark.parametrize("beta", [False, True])
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_finished_stream_is_freed_without_a_gc_run(
-        self, beta: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
+        self, beta: bool, spans: bool, async_client: AsyncAnthropic, respx_mock: MockRouter
     ) -> None:
+        if spans:
+            async_client = async_client.with_options(open_telemetry={"tracer_provider": TracerProvider()})
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
         )
@@ -938,6 +945,16 @@ def test_stream_method_definition_in_sync(sync: bool) -> None:
     assert_signatures_in_sync(
         client.messages.create,
         client.messages.stream,
+        exclude_params={"stream"},
+    )
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+def test_parse_method_definition_in_sync(sync: bool) -> None:
+    client: Anthropic | AsyncAnthropic = sync_client if sync else async_client
+    assert_signatures_in_sync(
+        client.messages.create,
+        client.messages.parse,
         exclude_params={"stream"},
     )
 

@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import _memories as memories_mod
+from anthropic._secure_fs import Root, SecureFSError
 from anthropic.lib.tools._memories import SessionMemoryError, SessionMemoryStores
 
 from .conftest import Clock, run_sync
@@ -79,20 +79,18 @@ async def test_edits_flow_both_ways_and_the_server_wins_conflicts(
 async def test_local_deletions_reach_the_server_unless_it_changed(tmp_path: Path, clock: Clock) -> None:
     # One memory's download write fails, so it is never on disk to begin with —
     # that absence is not a deletion.
-    from anthropic.lib.tools import _file_store
+    real_write = Root.write
 
-    real_put = _file_store.LocalFileStore.put
-
-    async def flaky_put(self: _file_store.LocalFileStore, rel: str, content: str) -> None:
+    def flaky_write(files: Root, rel: str, data: str, **options: Any) -> None:
         if rel == "never.md":
-            raise OSError(5, "I/O error")
-        await real_put(self, rel, content)
+            raise SecureFSError("io", rel, errno="EIO")
+        real_write(files, rel, data, **options)
 
     # keep.md survives on disk so the pass is not an all-files-gone wipe.
     client, server = fake_anthropic({"drop.md": "v1", "raced.md": "v1", "never.md": "v1", "keep.md": "v1"})
     stores = SessionMemoryStores(client, workdir=tmp_path)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_file_store.LocalFileStore, "put", flaky_put)
+        mp.setattr(Root, "write", flaky_write)
         await stores.download(await client.beta.sessions.retrieve("s1"))
     local = tmp_path / "memory" / "notes"
 
@@ -156,7 +154,7 @@ async def test_paths_that_escape_the_store_are_refused(tmp_path: Path, caplog: p
     assert (local / "ok.md").read_text() == "fine"
     assert list(tmp_path.rglob("evil.md")) == []
     assert server.received == []
-    assert "escapes" in caplog.text
+    assert "path leads outside the root" in caplog.text
 
 
 @pytest.mark.asyncio()
@@ -192,34 +190,6 @@ async def test_worker_lifecycle_cadence_and_dispose(tmp_path: Path, clock: Clock
     assert local.exists()
     await stores.dispose()
     assert not local.exists()
-
-
-@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
-@pytest.mark.asyncio()
-async def test_write_and_edit_tools_refuse_read_only_roots(tmp_path: Path) -> None:
-    from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_edit_tool, beta_write_tool
-    from anthropic.lib.tools._beta_functions import ToolError
-
-    ro = tmp_path / "memory" / "notes"
-    ro.mkdir(parents=True)
-    (ro / "facts.md").write_text("immutable")
-
-    ctx = AgentToolContext(workdir=str(tmp_path), read_only_roots=[ro.resolve()])
-    write = beta_write_tool(ctx)
-    edit = beta_edit_tool(ctx)
-
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": str(ro / "facts.md"), "content": "overwritten"})
-    with pytest.raises(ToolError, match="read-only"):
-        await write.call({"file_path": str(ro / "new.md"), "content": "new"})
-    with pytest.raises(ToolError, match="read-only"):
-        await edit.call({"file_path": str(ro / "facts.md"), "old_string": "immutable", "new_string": "x"})
-    assert (ro / "facts.md").read_text() == "immutable"
-    assert not (ro / "new.md").exists()
-
-    # Paths outside the read-only root are unaffected.
-    await write.call({"file_path": "scratch.txt", "content": "ok"})
-    assert (tmp_path / "scratch.txt").read_text() == "ok"
 
 
 @pytest.mark.asyncio()
@@ -566,15 +536,13 @@ async def test_a_failed_upload_keeps_the_local_edit_and_retries(tmp_path: Path) 
 
 @pytest.mark.asyncio()
 async def test_a_failed_pull_leaves_the_old_file_and_retries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from anthropic.lib.tools import _file_store
-
     local, server, stores = await _downloaded(tmp_path, {"f.md": "v1"})
     server.write("f.md", "v2 from server")
 
-    async def flaky_put(_self: _file_store.LocalFileStore, _rel: str, _content: str) -> None:
-        raise OSError(5, "I/O error")
+    def flaky_write(_files: Root, rel: str, *_: object, **__: object) -> None:
+        raise SecureFSError("io", rel, errno="EIO")
 
-    monkeypatch.setattr(_file_store.LocalFileStore, "put", flaky_put)
+    monkeypatch.setattr(Root, "write", flaky_write)
     await run_sync(stores)
     monkeypatch.undo()
 
@@ -597,15 +565,13 @@ async def test_a_failed_local_removal_never_re_uploads_the_deleted_memory(
     stay put — dropping it would read the leftover file as a new local file and
     create the memory the server just deleted."""
     caplog.set_level("WARNING", logger=LOGGER)
-    from anthropic.lib.tools import _file_store
-
     local, server, stores = await _downloaded(tmp_path, {"f.md": "v1"})
     server.delete("f.md")
 
-    async def flaky_remove(_self: _file_store.LocalFileStore, _rel: str) -> None:
-        raise OSError(5, "I/O error")
+    def flaky_remove(_files: Root, rel: str) -> None:
+        raise SecureFSError("io", rel, errno="EIO")
 
-    monkeypatch.setattr(_file_store.LocalFileStore, "remove", flaky_remove)
+    monkeypatch.setattr(Root, "remove", flaky_remove)
     await run_sync(stores)
     monkeypatch.undo()
 

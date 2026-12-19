@@ -64,12 +64,16 @@ from ._middleware import (
 from ._base_client import DefaultHttpxClient, DefaultAioHttpClient, DefaultAsyncHttpxClient
 from ._utils._logs import setup_logging as _setup_logging
 from .types.shared import (
+    SkillNameTakenError,
     CMEKKeyDisabledError,
     StorageNotReadyError,
     RampLimitExceededError,
     CMEKKeyUnreachableError,
     OrganizationOnHoldError,
+    UnsupportedCharsetError,
+    InferenceGeoRequiredError,
     CMEKKeyNetworkBlockedError,
+    LinkedBillingRequiredError,
     CMEKContextUnavailableError,
     ClaudeCodeVersionTooOldError,
     SandboxEgressRestrictedError,
@@ -81,7 +85,9 @@ from .types.shared import (
     OrganizationURLFetchDisabledError,
     WorkspaceHumanReviewDisabledError,
     ClaudeCodeKeyCreatorNotMemberError,
+    OrganizationMediaURLsDisabledError,
     RequestBodyEncodingUnsupportedError,
+    RequestJSONValuesLimitExceededError,
     RequestBodyTooLargeAfterDecodingError,
     LinkedOrganizationSpendLimitReachedError,
     LinkedOrganizationBillingUnavailableError,
@@ -105,6 +111,7 @@ __all__ = [
     "APITimeoutError",
     "APIConnectionError",
     "APIResponseValidationError",
+    "RetryableError",
     "APIWebhookValidationError",
     "BadRequestError",
     "AuthenticationError",
@@ -129,16 +136,22 @@ __all__ = [
     "ClaudeCodeVersionTooOldError",
     "CMEKKeyDisabledError",
     "CMEKKeyNetworkBlockedError",
+    "InferenceGeoRequiredError",
     "OrganizationOnHoldError",
     "OrganizationTypeNotSupportedError",
     "OrganizationURLFetchDisabledError",
     "ParentOrganizationRequiredError",
     "RequestBodyEncodingInvalidError",
     "RequestBodyEncodingUnsupportedError",
+    "RequestJSONValuesLimitExceededError",
+    "UnsupportedCharsetError",
     "WorkspaceHumanReviewDisabledError",
     "LinkedOrganizationBillingUnavailableError",
     "LinkedOrganizationSpendLimitReachedError",
+    "LinkedBillingRequiredError",
+    "OrganizationMediaURLsDisabledError",
     "SandboxEgressRestrictedError",
+    "SkillNameTakenError",
     "RequestBodyTooLargeAfterDecodingError",
     "ContractSpendLimitReachedError",
     "EnforcedSpendLimitReachedError",
@@ -147,7 +160,6 @@ __all__ = [
     "CMEKKeyUnreachableError",
     "StorageNotReadyError",
     "DeadlineExceededError",
-    "RetryableError",
     "CredentialsError",
     "IdentityTokenFileError",
     "Timeout",
@@ -188,14 +200,25 @@ __all__ = [
 if not _t.TYPE_CHECKING:
     from ._utils._resources_proxy import resources as resources
 
-from .lib.aws import AnthropicAWS as AnthropicAWS, AsyncAnthropicAWS as AsyncAnthropicAWS
+# Loads these, so that `anthropic.lib.bedrock` works after `import anthropic`.
+from .lib import (
+    aws as _aws,
+    vertex as _vertex,
+    bedrock as _bedrock,
+    foundry as _foundry,
+    google_cloud as _google_cloud,
+)
+
+del _aws, _vertex, _bedrock, _foundry, _google_cloud
+
 from .lib.tools import beta_tool, beta_async_tool
-from .lib.vertex import *
-from .lib.bedrock import *
-from .lib.foundry import AnthropicFoundry as AnthropicFoundry, AsyncAnthropicFoundry as AsyncAnthropicFoundry
 from .lib.streaming import *
 from .lib.credentials import *
-from .lib.google_cloud import (
+from ._cloud_clients.aws import AnthropicAWS as AnthropicAWS, AsyncAnthropicAWS as AsyncAnthropicAWS
+from ._cloud_clients.vertex import *
+from ._cloud_clients.bedrock import *
+from ._cloud_clients.foundry import AnthropicFoundry as AnthropicFoundry, AsyncAnthropicFoundry as AsyncAnthropicFoundry
+from ._cloud_clients.google_cloud import (
     AnthropicGoogleCloud as AnthropicGoogleCloud,
     AsyncAnthropicGoogleCloud as AsyncAnthropicGoogleCloud,
 )

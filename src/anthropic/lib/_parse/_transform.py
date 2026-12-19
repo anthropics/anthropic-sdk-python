@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any, Union, Literal, Mapping, TypeVar, Optional, cast
-from typing_extensions import assert_never
+from typing import Any, Union, Literal, Mapping, TypeVar, cast
 
 import pydantic
 
@@ -178,7 +177,7 @@ def transform_schema(
             strict_schema["description"] = description
         return strict_schema
 
-    type_: Optional[SupportedTypes] = json_schema.pop("type", None)
+    type_: SupportedTypes | list[SupportedTypes] | None = json_schema.pop("type", None)
     any_of = json_schema.pop("anyOf", None)
     one_of = json_schema.pop("oneOf", None)
     all_of = json_schema.pop("allOf", None)
@@ -207,7 +206,7 @@ def transform_schema(
                 "or a 'const' or non-empty 'enum' of strings, numbers, booleans, or null."
             )
 
-        strict_schema["type"] = type_
+        strict_schema["type"] = list(type_) if is_list(type_) else type_
 
     description = json_schema.pop("description", None)
     if description is not None:
@@ -217,7 +216,9 @@ def transform_schema(
     if title is not None:
         strict_schema["title"] = title
 
-    if type_ == "object":
+    types = type_ if is_list(type_) else [type_]
+
+    if "object" in types:
         strict_schema["properties"] = {
             key: transform_schema(prop_schema) for key, prop_schema in json_schema.pop("properties", {}).items()
         }
@@ -228,14 +229,15 @@ def transform_schema(
         if required is not None:
             strict_schema["required"] = list(required) if is_list(required) else required
 
-    elif type_ == "string":
+    if "string" in types:
         format = json_schema.pop("format", None)
         if format and format in SupportedStringFormats:
             strict_schema["format"] = format
         elif format:
             # add it back so its treated as an extra property and appended to the description
             json_schema["format"] = format
-    elif type_ == "array":
+
+    if "array" in types:
         items = json_schema.pop("items", None)
         if items is not None:
             strict_schema["items"] = transform_schema(items)
@@ -246,11 +248,6 @@ def transform_schema(
         elif min_items is not None:
             # add it back so its treated as an extra property and appended to the description
             json_schema["minItems"] = min_items
-
-    elif type_ == "boolean" or type_ == "integer" or type_ == "number" or type_ == "null" or type_ is None:
-        pass
-    else:
-        assert_never(type_)
 
     # if there are any propes leftover then they aren't supported, so we add them to the description
     # so that the model *might* follow them.

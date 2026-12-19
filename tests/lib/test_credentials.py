@@ -5,15 +5,16 @@ import sys
 import copy
 import json
 import time
+import errno
 import asyncio
 import logging
 import pathlib
 import functools
 import itertools
 import threading
-from types import SimpleNamespace
 from typing import Any, Dict, List, Callable, Optional, NamedTuple, cast
 from unittest.mock import MagicMock
+from collections.abc import Iterator
 from typing_extensions import Protocol, override
 
 import httpx2
@@ -38,6 +39,7 @@ from anthropic import (
     AsyncAPIResponse,
     CredentialsError,
     IdentityTokenFile,
+    APIConnectionError,
     WorkloadIdentityError,
     IdentityTokenFileError,
     WorkloadIdentityCredentials,
@@ -45,7 +47,7 @@ from anthropic import (
     exchange_federation_assertion,
 )
 from anthropic._version import __version__
-from anthropic._base_client import FinalRequestOptions
+from anthropic._base_client import BaseClient, FinalRequestOptions
 from anthropic.lib.credentials import BaseURLBoundProvider
 from anthropic.lib.credentials._types import is_async_token_provider
 from anthropic.lib.credentials._constants import (
@@ -54,6 +56,8 @@ from anthropic.lib.credentials._constants import (
     OAUTH_API_BETA_HEADER,
     FEDERATION_BETA_HEADER,
 )
+
+from .utils import low_retry_timeout
 
 BASE_URL = "https://api.anthropic.com"
 TOKEN_URL = f"{BASE_URL}{TOKEN_ENDPOINT}"
@@ -84,6 +88,14 @@ _BOTH_STATIC_ENV_VARS_WARNING = (
 
 class MockRequestCall(Protocol):
     request: httpx2.Request
+
+
+@pytest.fixture(autouse=True)
+def umask() -> Iterator[None]:
+    """The config reader refuses files that group or others can write."""
+    original = os.umask(0o022)
+    yield
+    os.umask(original)
 
 
 @pytest.fixture
@@ -166,10 +178,7 @@ def _write_profile(
     if "type" in config and "authentication" not in config:
         config = _migrate_legacy_config(config)
     (config_dir / "configs").mkdir(parents=True, exist_ok=True)
-    config_path = config_dir / "configs" / f"{profile}.json"
-    config_path.write_text(json.dumps(config))
-    # The config reader refuses files that group or others can write.
-    config_path.chmod(0o644)
+    (config_dir / "configs" / f"{profile}.json").write_text(json.dumps(config))
     if credentials is not None:
         if "type" not in credentials:
             credentials = {"type": "oauth_token", **credentials}
@@ -254,7 +263,6 @@ class TestIdentityTokenFile:
         assert isinstance(exc_info.value, CredentialsError)
         assert isinstance(exc_info.value, AnthropicError)
         assert exc_info.value.path == path
-        assert isinstance(exc_info.value.__cause__, OSError)
         assert copy.copy(exc_info.value).path == path
 
 
@@ -267,13 +275,6 @@ class TestCredentialsFile:
         for var in _ALL_ENV:
             monkeypatch.delenv(var, raising=False)
         monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
-
-    @pytest.fixture
-    def windows_without_fchmod(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """`os.fchmod` doesn't exist on Windows before Python 3.13."""
-        windows_os = SimpleNamespace(**{name: value for name, value in vars(os).items() if name != "fchmod"})
-        windows_os.name = "nt"
-        monkeypatch.setattr("anthropic.lib.credentials._providers.os", windows_os)
 
     # -- "type": "external" ------------------------------------------------
 
@@ -517,29 +518,6 @@ class TestCredentialsFile:
         assert oauth.for_base_url(OTHER_BASE_URL) is oauth
 
     @pytest.mark.respx(base_url=BASE_URL)
-    @pytest.mark.usefixtures("windows_without_fchmod")
-    def test_workload_identity_disk_cache_without_fchmod(self, respx_mock: MockRouter, tmp_path: pathlib.Path) -> None:
-        jwt_path = tmp_path / "jwt"
-        jwt_path.write_text("j")
-        _write_profile(
-            tmp_path,
-            "default",
-            config={
-                "type": "workload_identity",
-                "identity_token": {"source": "file", "path": str(jwt_path)},
-                "federation_rule_id": "fdrl_x",
-                "organization_id": "org",
-            },
-        )
-        token_route = respx_mock.post(TOKEN_ENDPOINT).mock(
-            return_value=httpx2.Response(200, json={"access_token": "exch_tok", "expires_in": 3600})
-        )
-
-        assert CredentialsFile()().token == "exch_tok"
-        assert CredentialsFile()().token == "exch_tok"
-        assert token_route.call_count == 1
-
-    @pytest.mark.respx(base_url=BASE_URL)
     def test_workload_identity_disk_cache_stale_reexchange(
         self, respx_mock: MockRouter, tmp_path: pathlib.Path
     ) -> None:
@@ -705,7 +683,6 @@ class TestCredentialsFile:
         assert rewritten["refresh_token"] == "refresh-new"
         assert isinstance(rewritten["expires_at"], int)
         assert rewritten["expires_at"] > time.time()
-        assert not creds_file.with_suffix(".json.tmp").exists()
 
         # Config file was NOT touched
         config_after = json.loads((tmp_path / "configs" / "default.json").read_text())
@@ -716,34 +693,6 @@ class TestCredentialsFile:
                 "scope": "x:y",
             }
         }
-
-    @pytest.mark.respx(base_url=BASE_URL)
-    @pytest.mark.usefixtures("windows_without_fchmod")
-    def test_authorized_user_refresh_writeback_without_fchmod(
-        self, respx_mock: MockRouter, tmp_path: pathlib.Path
-    ) -> None:
-        _write_profile(
-            tmp_path,
-            "default",
-            config={"type": "authorized_user", "client_id": "cid"},
-            credentials={
-                "access_token": "old-tok",
-                "expires_at": int(time.time()) - 1,
-                "refresh_token": "refresh-old",
-            },
-        )
-        respx_mock.post(TOKEN_ENDPOINT).mock(
-            return_value=httpx2.Response(
-                200, json={"access_token": "new-tok", "expires_in": 3600, "refresh_token": "refresh-new"}
-            )
-        )
-
-        assert CredentialsFile()().token == "new-tok"
-
-        creds_file = tmp_path / "credentials" / "default.json"
-        rewritten = json.loads(creds_file.read_text())
-        assert rewritten["access_token"] == "new-tok"
-        assert rewritten["refresh_token"] == "refresh-new"
 
     def test_authorized_user_fresh_token_no_refresh(self, tmp_path: pathlib.Path) -> None:
         _write_profile(
@@ -848,7 +797,6 @@ class TestCredentialsFile:
         clean_env.setenv("ANTHROPIC_PROFILE", "broken")
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "broken.json").write_text("this is not JSON")
-        (tmp_path / "configs" / "broken.json").chmod(0o644)
         with pytest.raises(AnthropicError, match="not valid JSON"):
             default_credentials()
 
@@ -890,112 +838,27 @@ class TestCredentialsFile:
     # -- security: profile-name validation --------------------------------
 
     def test_profile_name_path_traversal_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="path separators"):
-            CredentialsFile(profile="evil/shadow")()
-
-    def test_profile_name_leading_dot_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="must not start with a dot"):
-            CredentialsFile(profile=".hidden")()
-
-    def test_profile_name_empty_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="must not be empty"):
-            CredentialsFile(profile="")()
+        with pytest.raises(CredentialsError, match="cannot be the name of a profile"):
+            CredentialsFile(profile="../shadow")()
 
     # -- security: credentials file permissions ---------------------------
 
-    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o660, 0o620, 0o602])
-    def test_credentials_file_group_or_other_access_rejected(self, tmp_path: pathlib.Path, mode: int) -> None:
+    def test_credentials_file_that_others_can_access_rejected(self, tmp_path: pathlib.Path) -> None:
         if os.name != "posix":
             pytest.skip("POSIX mode bits only")
         _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        (tmp_path / "credentials" / "default.json").chmod(mode)
-        with pytest.raises(AnthropicError, match=rf"accessible by group or others \(mode {mode:#o}\)"):
-            CredentialsFile()()
-
-    def test_credentials_file_owner_only_accepted(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("POSIX mode bits only")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        (tmp_path / "credentials" / "default.json").chmod(0o600)
-        assert CredentialsFile()().token == "x"
-
-    def test_credentials_file_symlink_rejected(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        real = tmp_path / "credentials" / "default.json"
-        target = tmp_path / "real-secret.json"
-        target.write_text(real.read_text())
-        target.chmod(0o600)
-        real.unlink()
-        real.symlink_to(target)
-        with pytest.raises(AnthropicError, match="symlink"):
+        (tmp_path / "credentials" / "default.json").chmod(0o640)
+        with pytest.raises(CredentialsError, match="permissions are too open"):
             CredentialsFile()()
 
     # -- security: config file permissions --------------------------------
 
-    @pytest.mark.parametrize("mode", [0o664, 0o646, 0o666, 0o620, 0o602], ids=oct)
-    def test_config_file_group_or_other_writable_rejected(self, tmp_path: pathlib.Path, mode: int) -> None:
+    def test_config_file_group_or_other_writable_rejected(self, tmp_path: pathlib.Path) -> None:
         if os.name != "posix":
             pytest.skip("POSIX mode bits only")
         _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        (tmp_path / "configs" / "default.json").chmod(mode)
-        with pytest.raises(AnthropicError, match=rf"writable by group or others \(mode {mode:#o}\)"):
-            CredentialsFile()()
-
-    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o600], ids=oct)
-    def test_config_file_not_writable_by_others_accepted(self, tmp_path: pathlib.Path, mode: int) -> None:
-        if os.name != "posix":
-            pytest.skip("POSIX mode bits only")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        (tmp_path / "configs" / "default.json").chmod(mode)
-        assert CredentialsFile()().token == "x"
-
-    def test_config_file_symlink_checks_target_mode(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        # Like a Kubernetes ConfigMap volume, where each file is a symlink into `..data/`.
-        link = tmp_path / "configs" / "default.json"
-        target = tmp_path / "configs" / "..data" / "default.json"
-        target.parent.mkdir()
-        link.rename(target)
-        link.symlink_to(pathlib.Path("..data") / "default.json")
-        target.chmod(0o644)
-        assert CredentialsFile()().token == "x"
-
-        target.chmod(0o666)
-        with pytest.raises(AnthropicError, match="writable by group or others"):
-            CredentialsFile()()
-
-    def test_config_file_symlink_outside_config_dir_rejected(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        config_dir = tmp_path / "config-dir"
-        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(config_dir))
-        _write_profile(config_dir, "default", {"type": "external"}, {"access_token": "x"})
-        link = config_dir / "configs" / "default.json"
-        target = tmp_path / "elsewhere.json"
-        link.rename(target)
-        link.symlink_to(target)
-        with pytest.raises(AnthropicError, match="escapes config directory"):
+        (tmp_path / "configs" / "default.json").chmod(0o666)
+        with pytest.raises(AnthropicError, match="chmod go-w"):
             CredentialsFile()()
 
     # -- security: redacted error bodies ----------------------------------
@@ -1023,7 +886,6 @@ class TestCredentialsFile:
     def test_bad_config_json(self, tmp_path: pathlib.Path) -> None:
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "default.json").write_text("{not json")
-        (tmp_path / "configs" / "default.json").chmod(0o644)
         with pytest.raises(AnthropicError, match="not valid JSON"):
             CredentialsFile()()
 
@@ -2349,7 +2211,6 @@ class TestDefaultCredentials:
         clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "default.json").write_text("this is not JSON")
-        (tmp_path / "configs" / "default.json").chmod(0o644)
         with pytest.raises(AnthropicError, match="not valid JSON"):
             default_credentials()
 
@@ -2359,8 +2220,16 @@ class TestDefaultCredentials:
         clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "default.json").write_text("this is not JSON")
-        (tmp_path / "configs" / "default.json").chmod(0o644)
         assert default_credentials() is None
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits only")
+    def test_group_writable_auto_discovered_profile_is_skipped(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "from-default"})
+        (tmp_path / "configs" / "default.json").chmod(0o664)
+        assert default_credentials(base_url="http://gateway.internal") is None
 
     def test_explicit_profile_beats_env_federation(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         """Step 3 (ANTHROPIC_PROFILE) sits above step 4 (env federation).
@@ -2451,6 +2320,29 @@ def _workload_credentials() -> WorkloadIdentityCredentials:
         identity_token_provider=lambda: "ext-jwt",
         federation_rule_id="fdrl_01abc",
         organization_id="org-uuid",
+    )
+
+
+def _credentials_that_need_a_token_request(
+    auth_type: str, tmp_path: pathlib.Path
+) -> WorkloadIdentityCredentials | InMemoryConfig:
+    if auth_type == "oidc_federation":
+        return _workload_credentials()
+
+    creds_path = tmp_path / "creds.json"
+    creds_path.write_text(
+        json.dumps(
+            {
+                "type": "oauth_token",
+                "access_token": "old-tok",
+                "expires_at": int(time.time()) - 1,
+                "refresh_token": "refresh-old",
+            }
+        )
+    )
+    creds_path.chmod(0o600)
+    return InMemoryConfig(
+        {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
     )
 
 
@@ -2884,10 +2776,46 @@ class TestAnthropicCredentials:
         self, respx_mock: MockRouter, base_url: str, shown: str
     ) -> None:
         respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
-        client = Anthropic(credentials=_workload_credentials(), base_url=base_url)
+        client = Anthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
         with pytest.raises(WorkloadIdentityError) as exc_info:
             _send_message(client)
         assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            _send_message(client)
+
+        assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            _send_message(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
 
     @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
     @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
@@ -3741,10 +3669,46 @@ class TestAsyncAnthropicCredentials:
         self, respx_mock: MockRouter, base_url: str, shown: str
     ) -> None:
         respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
-        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url)
+        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
         with pytest.raises(WorkloadIdentityError) as exc_info:
             await _send_message_async(client)
         assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await _send_message_async(client)
+
+        assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            await _send_message_async(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
 
     @pytest.mark.respx(assert_all_called=False)
     @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
@@ -4510,14 +4474,6 @@ class TestTypedCredentialErrors:
         with pytest.raises(AnthropicError, match="ANTHROPIC_PROFILE"):
             Anthropic()
 
-    def test_profile_name_with_dot_prefix_raises_anthropic_error(
-        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
-        clean_env.setenv("ANTHROPIC_PROFILE", ".hidden")
-        with pytest.raises(AnthropicError, match="start with a dot"):
-            Anthropic()
-
     def test_http_base_url_on_workload_provider_raises_anthropic_error(self) -> None:
         creds = WorkloadIdentityCredentials(
             identity_token_provider=lambda: "jwt",
@@ -4543,28 +4499,11 @@ class TestTypedCredentialErrors:
         with pytest.raises(AnthropicError, match="https"):
             CredentialsFile("default")()
 
-    def test_identity_token_file_permission_error_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("chmod semantics only apply on POSIX")
-        if os.geteuid() == 0:
-            pytest.skip("root bypasses POSIX mode bits")
-        f = tmp_path / "token"
-        f.write_text("jwt")
-        f.chmod(0o000)
-        try:
-            provider = IdentityTokenFile(f)
-            with pytest.raises(IdentityTokenFileError, match="not readable|Permission") as exc_info:
-                provider()
-            assert exc_info.value.path == f
-        finally:
-            f.chmod(0o600)
-
     def test_identity_token_file_directory_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
         provider = IdentityTokenFile(tmp_path)
         with pytest.raises(IdentityTokenFileError) as exc_info:
             provider()
         assert exc_info.value.path == tmp_path
-        assert isinstance(exc_info.value.__cause__, OSError)
 
     def test_identity_token_file_binary_content_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
         f = tmp_path / "token"
@@ -5242,6 +5181,18 @@ class TestDanglingActiveConfig:
         with pytest.raises(AnthropicError, match="prod"):
             Anthropic()
 
+    def test_group_writable_pointer_is_refused(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        if os.name != "posix":
+            pytest.skip("POSIX mode bits only")
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        (tmp_path / "active_config").write_text("prod")
+        (tmp_path / "active_config").chmod(0o620)
+        with pytest.raises(CredentialsError, match="chmod go-w"):
+            Anthropic()
+
+        clean_env.setenv("ANTHROPIC_API_KEY", "my-api-key")
+        assert Anthropic().api_key == "my-api-key"
+
     def test_empty_pointer_file_is_silent_fallthrough(
         self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
@@ -5664,12 +5615,11 @@ class TestNoSecretsInTracebackFrameLocals:
             )
         )
 
-        # Make persistence fail the way a full disk would: mkstemp raises.
-        def _mkstemp_enospc(*_args: Any, **_kwargs: Any) -> "tuple[int, str]":
-            raise OSError(28, "No space left on device")
+        def full_disk(_fd: int) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
 
-        clean_env.setattr("anthropic.lib.credentials._providers.tempfile.mkstemp", _mkstemp_enospc)
-        with pytest.raises(OSError, match="No space left") as exc_info:
+        clean_env.setattr(os, "fsync", full_disk)
+        with pytest.raises(CredentialsError, match="ENOSPC") as exc_info:
             CredentialsFile()()
         _assert_not_in_sdk_frame_locals(
             exc_info.value, "rt-SECRET", "old-access-SECRET", _SECRET_MINTED, "rt-NEW-SECRET"

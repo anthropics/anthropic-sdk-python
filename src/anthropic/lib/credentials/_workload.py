@@ -28,7 +28,7 @@ from ._constants import (
     _user_agent,
     _require_https,
 )
-from ..._exceptions import AnthropicError
+from ..._exceptions import AnthropicError, APIConnectionError
 
 _JWT_BEARER_BETA_HEADER = f"{OAUTH_API_BETA_HEADER},{FEDERATION_BETA_HEADER}"
 
@@ -130,6 +130,17 @@ class WorkloadIdentityError(AnthropicError):
         if self.request_id:
             return f"{base} [request_id={self.request_id}]"
         return base
+
+
+class TokenConnectionError(WorkloadIdentityError, APIConnectionError):
+    """Raised when the connection to the token endpoint fails."""
+
+    def __init__(self, message: str, *, url: str) -> None:
+        # The user info may hold a password.
+        request = httpx2.Request("POST", httpx2.URL(url).copy_with(userinfo=b""))
+        APIConnectionError.__init__(self, message=message, request=request)
+        self.status_code = None
+        self.request_id = None
 
 
 class WorkloadIdentityCredentials:
@@ -283,7 +294,8 @@ class WorkloadIdentityCredentials:
             )
         except httpx2.HTTPError as err:
             shown = "(the URL is left out because it may hold a password)" if "@" in url else url
-            raise WorkloadIdentityError(f"Failed to reach token endpoint {shown}: {err}") from _strip_traceback(err)
+            message = f"Failed to reach token endpoint {shown}: {err}"
+            raise TokenConnectionError(message, url=url) from _strip_traceback(err)
 
         request_id = _request_id(resp)
 

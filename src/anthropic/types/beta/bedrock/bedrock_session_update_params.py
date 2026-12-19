@@ -33,10 +33,10 @@ class BedrockSessionUpdateParams(TypedDict, total=False):
     also starts the sandbox if none is running. If the sandbox does not start, the
     update still succeeds. In such a session, `session.error` events report a failed
     mount or copy, or a `working_directory` that cannot be created, and can report
-    other causes. If the service does not support this field, the request fails,
-    even with `null`, with a 400 error that says `budget` is an unknown field, and
-    nothing is saved. A retry does not help. To make the other changes, send the
-    request again without this field. The session's budget then stays as it was.
+    other causes. If the service does not support this field, the request fails with
+    a 400 error that names `budget`, even with `null`, and nothing is saved. A retry
+    does not help. To make the other changes, send the request again without this
+    field. The session's budget then stays as it was.
     """
 
     metadata: Optional[Dict[str, Optional[str]]]
@@ -49,7 +49,7 @@ class BedrockSessionUpdateParams(TypedDict, total=False):
     """
 
     title: Optional[str]
-    """Human-readable session title."""
+    """Human-readable session title. Null leaves the title unchanged."""
 
     betas: List[AnthropicBetaParam]
     """

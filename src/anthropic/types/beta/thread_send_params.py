@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import List, Union, Iterable, Optional
 from typing_extensions import Literal, TypedDict
 
+from . import message_create_params
 from ..._types import Omit, SequenceNotStr
-from ...types.beta import message_create_params
 from ..model_param import ModelParam
 from .beta_metadata_param import BetaMetadataParam
 from .beta_fallbacks_param import BetaFallbacksParam

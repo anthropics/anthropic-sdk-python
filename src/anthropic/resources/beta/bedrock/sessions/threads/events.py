@@ -65,8 +65,10 @@ class BedrockEvents(SyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> SyncPageCursor[BetaManagedAgentsBedrockSessionEvent]:
-        """
-        List Session Thread Events
+        """Lists the thread's events.
+
+        The result of a built-in tool call can be a
+        `user.tool_result` event or an `agent.tool_result` event, so handle both.
 
         Args:
           session_id: Unique identifier of the session the thread belongs to.
@@ -144,8 +146,10 @@ class BedrockEvents(SyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> Stream[BetaManagedAgentsStreamBedrockSessionThreadEvents]:
-        """
-        Stream Session Thread Events
+        """Streams the thread's events.
+
+        The result of a built-in tool call can be a
+        `user.tool_result` event or an `agent.tool_result` event, so handle both.
 
         Args:
           session_id: Unique identifier of the session the thread belongs to.
@@ -250,8 +254,10 @@ class AsyncBedrockEvents(AsyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> AsyncPaginator[BetaManagedAgentsBedrockSessionEvent, AsyncPageCursor[BetaManagedAgentsBedrockSessionEvent]]:
-        """
-        List Session Thread Events
+        """Lists the thread's events.
+
+        The result of a built-in tool call can be a
+        `user.tool_result` event or an `agent.tool_result` event, so handle both.
 
         Args:
           session_id: Unique identifier of the session the thread belongs to.
@@ -329,8 +335,10 @@ class AsyncBedrockEvents(AsyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> AsyncStream[BetaManagedAgentsStreamBedrockSessionThreadEvents]:
-        """
-        Stream Session Thread Events
+        """Streams the thread's events.
+
+        The result of a built-in tool call can be a
+        `user.tool_result` event or an `agent.tool_result` event, so handle both.
 
         Args:
           session_id: Unique identifier of the session the thread belongs to.

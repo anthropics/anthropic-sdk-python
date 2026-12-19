@@ -648,7 +648,9 @@ class AsyncEvents(AsyncAPIResource):
             any `stop_reason` but `requires_action`, with no call left to run.
             Defaults to `DEFAULT_MAX_IDLE` (60s) when not given. `None` disables it.
           max_concurrent_calls: How many calls may run at once. Calls run
-            one at a time when not given, and the calls of one session thread always do.
+            one at a time when not given. The calls of one session thread run one at a
+            time, unless the session has async tools. Then only its calls of the same
+            agent toolset tool do, and `write` and `edit` count as one tool.
             `None` sets no limit. A value below 1 raises `ValueError`.
           environment_key: The self-hosted environment key. When set, the
             runner builds a Bearer-only scoped sub-client keyed to that

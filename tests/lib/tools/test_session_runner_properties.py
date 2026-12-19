@@ -42,8 +42,12 @@ from ._fake_sessions_api import (
     requiring_action,
 )
 
-RECOVERY_TIME = 3000.0
-"""Long enough after the last step for inactive streams to close, faults to end and every call to finish."""
+RECOVERY_TIME = 6500.0
+"""How long the final checks wait after the last step for inactive streams to close, faults to end and calls to finish.
+
+It is a margin well above what generated schedules tend to need, not a bound: enough slow calls and failed posts take
+longer.
+"""
 
 quick = settings(
     deadline=None,
@@ -60,9 +64,10 @@ def without_logs() -> Iterator[None]:
     logging.disable(logging.NOTSET)
 
 
-bash = st.builds(
+toolset_calls = st.builds(
     Call,
     id=st.just(""),
+    name=st.sampled_from([*["bash"] * 3, "read", "write", "edit"]),
     permission=st.sampled_from([*["allow"] * 6, "ask", "deny", "a_future_permission"]),
     seconds=st.sampled_from([3, 0, 1, 10, 30, 200, 400]),
     output=st.sampled_from(["ok", "ok", "raise", "error_image", "huge"]),
@@ -73,8 +78,8 @@ others = st.sampled_from(
         Call("", "other_clients_tool", custom=True),
         Call("", "other_clients_tool", permission="ask"),
         # The agent has no tool of this name, so the server refuses the call.
-        Call("", "lookup", custom=True, permission="deny"),
         Call("", "no_such_tool", custom=True, permission="deny"),
+        Call("", "lookup", custom=True, permission="deny"),
         Call("", "web_fetch", by_server=True),
         Call("", "web_search", by_server=True, permission="ask"),
         Call("", "lookup", by_server=True, permission="ask", extra=MCP),
@@ -82,13 +87,14 @@ others = st.sampled_from(
 )
 
 THREADS = (PRIMARY, PRIMARY, CHILD, CHILD, GRADER)
-# A schedule fills in the calls of `emit_calls` and the call that `confirm` and `send_result` apply to.
+# A schedule fills in the calls of `emit_calls` and the call that `confirm`, `send_result` and `close_call` apply to.
 PROGRESS: list[Step] = [
     *itertools.product(["emit_calls", "require_action", "process_input"] * 3, THREADS),
     *itertools.product(["start_turn", "resume", "write_server_result", "end_turn"], THREADS),
     *[("start_turn", CHILD)] * 4,
     *itertools.product(["confirm"], ["allow", "allow", "deny", "a_future_result"]),
     ("send_result",),
+    *itertools.product(["close_call"], ["user.custom_tool_result", "agent.tool_result"]),
 ]
 UNUSUAL_ACTIONS: list[Step] = [
     *itertools.product(["interrupt"], [None, CHILD, PRIMARY]),
@@ -137,7 +143,7 @@ FIRST_STEPS: list[list[Step]] = [
 
 
 def schedule(data: st.DataObject, kinds: list[list[Step]], gaps: list[float]) -> list[Step]:
-    calls = [data.draw(kind) for kind in [*[bash] * 6, *[others] * 6]]
+    calls = [data.draw(kind) for kind in [*[toolset_calls] * 6, *[others] * 6]]
     # Without some of the actions, a schedule stays longer in states that they would end.
     actions = list(dict.fromkeys(itertools.chain(*kinds)))
     left_out = Random(data.draw(st.integers(0, 999))).sample(actions, len(actions) // 3)
@@ -149,7 +155,7 @@ def schedule(data: st.DataObject, kinds: list[list[Step]], gaps: list[float]) ->
             if name == "emit_calls":
                 batch = range(len(session.calls), len(session.calls) + random.randint(1, 4))
                 args = [replace(random.choice(calls), id=f"call_{n}", thread=args[0]) for n in batch]
-            elif name in ("confirm", "send_result"):
+            elif name in ("confirm", "send_result", "close_call"):
                 args = [random.choice(["", *list(session.calls)[-4:]]), *args]
             yield name, *args
 
@@ -217,15 +223,26 @@ class Oracle(Observer):
             return True
         events = [event for event in [*session.log, *session.pending] if event["id"] in session.view.delivered]
         first_input = next((event for event in events if target(event) == state.call.id), None)
-        statuses = [
-            event["type"]
-            for event in events
-            if event["type"].startswith("session.thread_status_") and event["session_thread_id"] == state.call.thread
-        ]
         before_result = (
             state.shown_permission == "deny" or first_input is None or first_input["id"] not in state.results
         )
-        return before_result and statuses[-1:] != ["session.thread_status_terminated"]
+        return before_result and not self.seems_terminated(session, state.call.thread)
+
+    def seems_terminated(self, session: FakeSession, thread: str) -> bool:
+        """Whether the thread's newest status is a termination, going by the events that the runner was given.
+
+        Any of its statuses counts if the runner was given events out of order.
+        """
+        assert session.view is not None
+        statuses = [
+            event["type"]
+            for event in session.log
+            if event["id"] in session.view.delivered
+            and event["type"].startswith("session.thread_status_")
+            and event["session_thread_id"] == thread
+        ]
+        terminated = "session.thread_status_terminated"
+        return statuses[-1:] == [terminated] if session.view.in_order else terminated in statuses
 
     def was_terminated(self, session: FakeSession, id: str) -> bool:
         thread = session.calls[id].call.thread
@@ -262,7 +279,7 @@ class Oracle(Observer):
         ]
 
     def behind_unanswered_call(self, session: FakeSession, state: CallState) -> bool:
-        if session.view is None or not session.view.in_order:
+        if session.view is None or not session.view.in_order or session.is_async(state.call.thread):
             return False
         events = [event for event in session.log if event["id"] in session.view.delivered]
         positions = {event["id"]: n for n, event in enumerate(events)}
@@ -292,8 +309,13 @@ class Oracle(Observer):
         )
 
     def within_limits(self, session: FakeSession, running: set[str], id: str) -> bool:
-        threads = {session.calls[other].call.thread for other in running}
-        return len(running) < self.max_calls and session.calls[id].call.thread not in threads
+        def concurrency_group(of: str) -> str:
+            call = session.calls[of].call
+            if not session.is_async(call.thread):
+                return call.thread
+            return of if call.custom else f"{call.thread} {'files' if call.name in ('write', 'edit') else call.name}"
+
+        return len(running) < self.max_calls and concurrency_group(id) not in map(concurrency_group, running)
 
     def startable(self, session: FakeSession, running: set[str]) -> list[str]:
         """The calls of `running` start at the same instant, and so in any order."""
@@ -305,7 +327,14 @@ class Oracle(Observer):
 
     def unposted(self, session: FakeSession) -> set[str]:
         last = {target(post.events[0]): post.status for post in session.trace.posts}
-        return self.unyielded(session) - {id for id, status in last.items() if status == 200 or is_fatal(status)}
+        posted = {id for id, status in last.items() if status == 200 or is_fatal(status)}
+        # The runner posts no result to a terminated thread, so a call of one is over as soon as its tool ends.
+        never_posted = {
+            id
+            for id in session.trace.tool_ends
+            if id not in last and self.seems_terminated(session, session.calls[id].call.thread)
+        }
+        return self.unyielded(session) - posted - never_posted
 
     def unyielded(self, session: FakeSession) -> set[str]:
         return set(session.trace.started) - {call.tool_use_id for call in session.trace.calls}
@@ -509,19 +538,20 @@ def observable(trace: Trace) -> object:
     return trace.starts, trace.posts, yields, trace.ended
 
 
-@settings(quick, max_examples=300)
+@settings(quick, max_examples=450)
 @given(
     data=st.data(),
+    server=st.sampled_from([*[{}, {"async_tools": "enabled"}] * 2, {"async_tools": "disabled"}, {"self_hosted": True}]),
     max_idle=st.sampled_from([20, 20, 3, None]),
     limit=st.sampled_from([(1, 1), (2, 2), (None, math.inf)]),
     latency=st.sampled_from([0, 0.5, 2]),
     page_size=st.sampled_from([8, 1000]),
     custom_permissions=st.booleans(),
     lists_pending=st.sampled_from([True, True, False]),
-    self_hosted=st.sampled_from([False, False, True]),
 )
 def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
     data: st.DataObject,
+    server: dict[str, Any],
     max_idle: float | None,
     limit: tuple[int | None, float],
     **options: Any,
@@ -541,6 +571,7 @@ def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
         observer=oracle,
         max_idle=max_idle,
         max_concurrent_calls=max_concurrent_calls,
+        **server,
         **options,
     )
 
@@ -548,12 +579,19 @@ def test_oracle_finds_no_violation_in_any_schedule_of_actions_and_faults(
     assert oracle.violations == []
 
 
-@settings(quick, max_examples=100)
-@given(data=st.data())
-def test_reconnects_and_repeated_events_change_nothing_that_is_observable(data: st.DataObject) -> None:
+@settings(quick, max_examples=200)
+@given(data=st.data(), async_tools=st.sampled_from([None, "enabled"]))
+def test_reconnects_and_repeated_events_change_nothing_that_is_observable(
+    data: st.DataObject, async_tools: str | None
+) -> None:
     # A reconnect must tell the runner nothing new, so the history has no pending input and every ending is published.
     steps = schedule(data, [*[PROGRESS] * 40, *[UNUSUAL_ACTIONS] * 12, PUBLISHED_ENDINGS], [40])
-    options: dict[str, Any] = {"skip_disabled": True, "max_idle": None, "lists_pending": False}
+    options: dict[str, Any] = {
+        "skip_disabled": True,
+        "max_idle": None,
+        "lists_pending": False,
+        "async_tools": async_tools,
+    }
     until = steps[-1][0] + 500
     plain = run(steps, until=until, **options)
     # A queued call waits for the reconnect, which takes at most 10 seconds.
@@ -606,9 +644,9 @@ def yielding(*copies: dict[str, Any], delay: float = 0) -> dict[str, Any]:
     return {"runner": runner, "max_idle": 20}
 
 
-def violations(steps: list[Step], max_calls: int = 1, **options: Any) -> str:
-    oracle = Oracle(max_idle=20, until=100, max_calls=max_calls)
-    run(steps, until=100, observer=oracle, **options)
+def violations(steps: list[Step], max_calls: int = 1, *, until: float = 100, **options: Any) -> str:
+    oracle = Oracle(max_idle=20, until=until, max_calls=max_calls)
+    run(steps, until=until, observer=oracle, **options)
     return "\n".join(oracle.violations)
 
 
@@ -632,21 +670,27 @@ UNCHANGED: dict[str, Any] = {}
         ([*requiring_action(A), (0, "interrupt")], [CONNECT, CALL_A], "ran a, which is not waited on"),
         ([*requiring_action(CHILD_A), (0, "terminate_thread")], [CONNECT, CALL_A], "ran a, which is not waited on"),
         (requiring_action(A, B), [CONNECT, CALL_A, CALL_B], "ran b over a limit on concurrent calls"),
+        (
+            [
+                *running(CHILD),
+                (0, "terminate_thread"),
+                (0, "resume_terminated_thread"),
+                (0, "emit_calls", CHILD_A, replace(B, thread=CHILD)),
+                (0, "require_action", CHILD),
+            ],
+            [CONNECT, CALL_A, CALL_B],
+            "ran b over a limit on concurrent calls",
+        ),
         ([*requiring_action(A), (0, "archive")], [CONNECT, CALL_A], "ran a while stopping"),
         (requiring_action(A, B), [CONNECT, CALL_B], "ran b before an older call"),
         (requiring_action(ASK_A, B), [CONNECT, CALL_B], "ran b, which is not waited on"),
-        (
-            [*running(PRIMARY), (0, "emit_calls", replace(A, name="lookup", custom=True), B)],
-            [CONNECT, CALL_B],
-            "ran b, which is not waited on",
-        ),
         ([*requiring_action(APPS_A, B), (1, "send_message")], [CONNECT, SLEEP_FOREVER], "has not started ['b']"),
-        (
-            [*requiring_action(replace(DENY_A, name="lookup", custom=True), B), (1, "send_message")],
-            [CONNECT, SLEEP_FOREVER],
-            "has not started ['b']",
-        ),
         ([*requiring_action(A), (1, "send_message")], [CONNECT, SLEEP_FOREVER], "has not started ['a']"),
+        (
+            [*running(PRIMARY), (0, "emit_calls", replace(A, name="lookup", custom=True)), (1, "send_message")],
+            [CONNECT, SLEEP_FOREVER],
+            "has not started ['a']",
+        ),
         (requiring_action(A), [CONNECT, (*CALL_A, 10, 5)], "cancelled a for no reason"),
         (
             [*requiring_action(CHILD_A), (0, "exhaust_retries", CHILD)],
@@ -778,6 +822,25 @@ def test_oracle_lets_a_tool_run_at_the_instant_at_which_the_consumer_is_cancelle
     steps = [*requiring_action(Call("a", seconds=10)), (1, "cancel_consumer"), (1, "send_message")]
 
     assert violations(steps, max_idle=20) == ""
+
+
+def waiting_on_both_threads(calls: int, **fields: Any) -> list[Step]:
+    of_child, of_primary = (
+        [Call(f"{n}_{thread}", thread=thread, **fields) for n in range(calls)] for thread in (CHILD, PRIMARY)
+    )
+    return [*requiring_action(*of_child), (0, "emit_calls", *of_primary), (0, "require_action")]
+
+
+def test_oracle_lets_calls_start_once_the_tools_of_a_terminated_thread_have_ended() -> None:
+    steps = [*waiting_on_both_threads(2, name="lookup", custom=True, seconds=10), (1, "terminate_thread")]
+
+    assert violations(steps, 2, max_idle=20, max_concurrent_calls=2, async_tools="enabled") == ""
+
+
+def test_recovery_time_is_enough_for_queues_of_slow_calls_and_many_failed_posts() -> None:
+    steps = [*waiting_on_both_threads(4, seconds=400), *[(1, "fail", "send", 503, 15)] * 2]
+
+    assert violations(steps, until=1 + RECOVERY_TIME, max_idle=20) == ""
 
 
 def test_oracle_expects_no_call_to_run_once_events_are_reordered_after_the_last_read() -> None:

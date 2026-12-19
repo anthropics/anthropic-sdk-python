@@ -10,9 +10,7 @@ from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
 from anthropic.resources.beta.bedrock.bedrock import Bedrock, AsyncBedrock
-from anthropic.types.beta.bedrock.memory_stores import (
-    BetaManagedAgentsBedrockMemoryVersion,
-)
+from anthropic.types.beta.bedrock.memory_stores import BetaManagedAgentsBedrockMemoryVersion
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
