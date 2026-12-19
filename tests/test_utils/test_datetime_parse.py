@@ -92,6 +92,11 @@ def test_date_parsing(value: Union[str, bytes, int, float], result: Union[date, 
         (1_549_316_052_104, datetime(2019, 2, 4, 21, 34, 12, 104_000, tzinfo=timezone.utc)),  # nowish in ms
         (1_549_316_052_104_324, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),  # nowish in μs
         (1_549_316_052_104_324_096, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),  # nowish in ns
+        # Adjacent nanoseconds on opposite sides of a microsecond rounding boundary.
+        (1_549_316_052_104_324_499, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),
+        (1_549_316_052_104_324_501, datetime(2019, 2, 4, 21, 34, 12, 104_325, tzinfo=timezone.utc)),
+        ("1549316052104324499", datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),
+        (b"-1549316052104324499", datetime(1920, 11, 27, 2, 25, 47, 895_676, tzinfo=timezone.utc)),
         ("infinity", datetime(9999, 12, 31, 23, 59, 59, 999999)),
         ("inf", datetime(9999, 12, 31, 23, 59, 59, 999999)),
         ("inf ", datetime(9999, 12, 31, 23, 59, 59, 999999)),

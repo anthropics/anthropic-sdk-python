@@ -34,6 +34,11 @@ def _get_numeric(value: StrBytesIntFloat, native_expected_type: str) -> Union[No
     if isinstance(value, (int, float)):
         return value
     try:
+        if isinstance(value, (str, bytes)):
+            try:
+                return int(value)
+            except ValueError:
+                pass
         return float(value)
     except ValueError:
         return None
@@ -46,6 +51,15 @@ def _from_unix_seconds(seconds: Union[int, float]) -> datetime:
         return datetime.max
     elif seconds < -MAX_NUMBER:
         return datetime.min
+
+    if isinstance(seconds, int) and abs(seconds) > MS_WATERSHED:
+        # Keep the full timestamp integral until only the fractional second remains.
+        scale = 1000
+        while abs(seconds) > MS_WATERSHED * scale:
+            scale *= 1000
+        whole, remainder = divmod(seconds, scale)
+        dt = EPOCH + timedelta(seconds=whole, microseconds=remainder * 1_000_000 / scale)
+        return dt.replace(tzinfo=timezone.utc)
 
     while abs(seconds) > MS_WATERSHED:
         seconds /= 1000
