@@ -764,6 +764,29 @@ async def test_bash_names_the_workdir_as_the_file_tools_do(tmp_path: Path, monke
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
+@pytest.mark.parametrize("fail_watchdog", [False, True])
+async def test_bash_watchdog_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fail_watchdog: bool
+) -> None:
+    popen = subprocess.Popen
+
+    def start(argv: list[str], **options: Any) -> subprocess.Popen[Any]:
+        if fail_watchdog and argv[0] == "/bin/sh":
+            raise OSError("watchdog unavailable")
+        return popen(argv, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", start)
+    session = await BashSession.start(tmp_path)
+    try:
+        assert await session.exec("echo ready") == ("ready", 0)
+        assert caplog.messages.count("Bash watchdog could not start. Cleanup on parent exit is unavailable.") == int(
+            fail_watchdog
+        )
+    finally:
+        await session.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash session requires /bin/bash")
 async def test_bash_session_persistence(tmp_path: Path) -> None:
     s = await BashSession.start(str(tmp_path))
     try:

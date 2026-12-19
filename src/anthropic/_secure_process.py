@@ -300,6 +300,11 @@ class Session:
         return session
 
     @property
+    def has_watchdog(self) -> bool:
+        """Whether a watchdog started for this session."""
+        return self._child.watchdog is not None
+
+    @property
     def closed(self) -> bool:
         """True from a time limit, a cancellation, `close` or the exit of the child on."""
         return self._child.stopped or self._child.exited
