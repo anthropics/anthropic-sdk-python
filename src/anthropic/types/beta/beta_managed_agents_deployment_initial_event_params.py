@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union
@@ -16,3 +14,7 @@ BetaManagedAgentsDeploymentInitialEventParams: TypeAlias = Union[
     BetaManagedAgentsUserDefineOutcomeEventParams,
     BetaManagedAgentsSystemMessageEventParams,
 ]
+"""An event sent to a session immediately after it is created.
+
+Supports `user.message`, `user.define_outcome`, and `system.message`.
+"""

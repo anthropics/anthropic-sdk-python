@@ -1,5 +1,11 @@
+import os
+import sys
 import json
-from typing import TYPE_CHECKING, Any, Dict, List, Union, Iterable, Optional, cast
+import time
+import signal
+import threading
+import subprocess
+from typing import TYPE_CHECKING, Any, Dict, List, Union, Generic, TypeVar, Iterable, Optional, cast
 from datetime import datetime, timezone
 from collections import deque
 from typing_extensions import Literal, Annotated, TypedDict, TypeAliasType
@@ -8,9 +14,18 @@ import pytest
 import pydantic
 from pydantic import Field
 
-from anthropic._utils import PropertyInfo
+from anthropic._types import Omit, omit
 from anthropic._compat import PYDANTIC_V1, parse_obj, model_dump, model_json
-from anthropic._models import DISCRIMINATOR_CACHE, BaseModel, EagerIterable, construct_type
+from anthropic._models import (
+    DISCRIMINATOR_CACHE,
+    _PYDANTIC_LOCKS_MODEL_REBUILD,
+    BaseModel,
+    Sensitive,
+    EagerIterable,
+    UnionDiscriminator,
+    validate_type,
+    construct_type,
+)
 
 
 class BasicModel(BaseModel):
@@ -175,6 +190,7 @@ def test_aliases() -> None:
 
     m = Model.construct(myField=1)
     assert m.my_field == 1
+    assert m.to_dict(use_api_names=False) == {"my_field": 1}
 
     # mismatched types
     m = Model.construct(myField={"hello": False})
@@ -199,6 +215,31 @@ def test_repr_nested_model() -> None:
     model = Parent(name="Robert", child=Child(name="Foo", age=5))
     assert str(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
     assert repr(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
+
+
+@pytest.mark.parametrize("validate", [True, False], ids=["validated", "constructed"])
+def test_repr_redacts_sensitive_fields(validate: bool) -> None:
+    class Child(BaseModel):
+        token: Annotated[Optional[str], Sensitive()] = None
+
+    class Parent(BaseModel):
+        secret: Annotated[str, Sensitive()] = Field(alias="theSecret")
+        name: str
+        children: List[Child] = Field(alias="theChildren")
+
+    def build(data: Dict[str, Any]) -> Parent:
+        return parse_obj(Parent, data) if validate else Parent.construct(**data)
+
+    data = {"theSecret": "FAKE", "name": "Robert", "theChildren": [{"token": "FAKE"}, {}], "extra": 1}
+    printed = "Parent(secret=REDACTED, name='Robert', children=[Child(token=REDACTED), Child(token=REDACTED)], extra=1)"
+
+    model = build(data)
+    assert repr(model) == printed
+    assert str(model) == printed
+    assert model.secret == "FAKE"
+    assert model.to_dict() == data
+    assert model == build(data)
+    assert model != build({**data, "theSecret": "FAKE_rotated"})
 
 
 def test_optional_list() -> None:
@@ -357,6 +398,25 @@ def test_union_of_lists() -> None:
     assert isinstance(m.items[0], SubModel1)
     assert m.items[0].level == -1
     assert cast(Any, m.items[1]) == 156
+
+
+def test_union_of_model_and_list_invalid_data() -> None:
+    class Error(BaseModel):
+        code: str
+
+    class Result(BaseModel):
+        level: int
+
+    class Model(BaseModel):
+        content: Union[Error, List[Result]]
+
+    m = Model.construct(content=[{"level": "high"}])
+    assert isinstance(m.content, list)
+    assert isinstance(m.content[0], Result)
+    assert cast(Any, m.content[0].level) == "high"
+
+    m = Model.construct(content={"level": "high"})
+    assert isinstance(m.content, Error)
 
 
 def test_dict_of_union() -> None:
@@ -668,7 +728,7 @@ def test_discriminated_unions_invalid_data() -> None:
 
     m = construct_type(
         value={"type": "b", "data": "foo"},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]),
     )
     assert isinstance(m, B)
     assert m.type == "b"
@@ -676,7 +736,7 @@ def test_discriminated_unions_invalid_data() -> None:
 
     m = construct_type(
         value={"type": "a", "data": 100},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]),
     )
     assert isinstance(m, A)
     assert m.type == "a"
@@ -701,7 +761,7 @@ def test_discriminated_unions_unknown_variant() -> None:
 
     m = construct_type(
         value={"type": "c", "data": None, "new_thing": "bar"},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]),
     )
 
     # just chooses the first variant
@@ -729,7 +789,7 @@ def test_discriminated_unions_invalid_data_nested_unions() -> None:
 
     m = construct_type(
         value={"type": "b", "data": "foo"},
-        type_=cast(Any, Annotated[Union[Union[A, B], C], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[Union[A, B], C], UnionDiscriminator("type")]),
     )
     assert isinstance(m, B)
     assert m.type == "b"
@@ -737,7 +797,7 @@ def test_discriminated_unions_invalid_data_nested_unions() -> None:
 
     m = construct_type(
         value={"type": "c", "data": "foo"},
-        type_=cast(Any, Annotated[Union[Union[A, B], C], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[Union[A, B], C], UnionDiscriminator("type")]),
     )
     assert isinstance(m, C)
     assert m.type == "c"
@@ -757,7 +817,7 @@ def test_discriminated_unions_with_aliases_invalid_data() -> None:
 
     m = construct_type(
         value={"type": "b", "data": "foo"},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="foo_type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("foo_type")]),
     )
     assert isinstance(m, B)
     assert m.foo_type == "b"
@@ -765,7 +825,7 @@ def test_discriminated_unions_with_aliases_invalid_data() -> None:
 
     m = construct_type(
         value={"type": "a", "data": 100},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="foo_type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("foo_type")]),
     )
     assert isinstance(m, A)
     assert m.foo_type == "a"
@@ -790,11 +850,41 @@ def test_discriminated_unions_overlapping_discriminators_invalid_data() -> None:
 
     m = construct_type(
         value={"type": "a", "data": "foo"},
-        type_=cast(Any, Annotated[Union[A, B], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]),
     )
     assert isinstance(m, B)
     assert m.type == "a"
     assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+
+def test_discriminated_unions_generic_variant_invalid_data() -> None:
+    _T = TypeVar("_T")
+
+    class A(BaseModel, Generic[_T]):
+        type: Literal["a"]
+
+        data: int
+
+        parsed: _T | None = None
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    UnionType = cast(Any, Annotated[Union[A[str], B], UnionDiscriminator("type")])
+
+    m = construct_type(value={"type": "a", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "b", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, B)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "c"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.type == "c"  # type: ignore[comparison-overlap]
 
 
 def test_discriminated_unions_invalid_data_uses_cache() -> None:
@@ -813,7 +903,7 @@ def test_discriminated_unions_invalid_data_uses_cache() -> None:
     assert not DISCRIMINATOR_CACHE.get(UnionType)
 
     m = construct_type(
-        value={"type": "b", "data": "foo"}, type_=cast(Any, Annotated[UnionType, PropertyInfo(discriminator="type")])
+        value={"type": "b", "data": "foo"}, type_=cast(Any, Annotated[UnionType, UnionDiscriminator("type")])
     )
     assert isinstance(m, B)
     assert m.type == "b"
@@ -823,7 +913,7 @@ def test_discriminated_unions_invalid_data_uses_cache() -> None:
     assert discriminator is not None
 
     m = construct_type(
-        value={"type": "b", "data": "foo"}, type_=cast(Any, Annotated[UnionType, PropertyInfo(discriminator="type")])
+        value={"type": "b", "data": "foo"}, type_=cast(Any, Annotated[UnionType, UnionDiscriminator("type")])
     )
     assert isinstance(m, B)
     assert m.type == "b"
@@ -834,10 +924,108 @@ def test_discriminated_unions_invalid_data_uses_cache() -> None:
     assert DISCRIMINATOR_CACHE.get(UnionType) is discriminator
 
 
+def test_discriminated_unions_pep604_uses_cache() -> None:
+    class A(BaseModel):
+        type: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    UnionType = cast(Any, A | B)
+    # `A | B` can't be weakly referenced before Python 3.14, so look up via the equal `Union[A, B]`
+    CacheKey = cast(Any, Union[A, B])
+
+    assert not DISCRIMINATOR_CACHE.get(CacheKey)
+
+    m = construct_type(
+        value={"type": "b", "data": "foo"}, type_=cast(Any, Annotated[UnionType, UnionDiscriminator("type")])
+    )
+    assert isinstance(m, B)
+    assert m.type == "b"
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    discriminator = DISCRIMINATOR_CACHE.get(CacheKey)
+    assert discriminator is not None
+
+    m = construct_type(
+        value={"type": "a", "data": 0}, type_=cast(Any, Annotated[UnionType, UnionDiscriminator("type")])
+    )
+    assert isinstance(m, A)
+    assert DISCRIMINATOR_CACHE.get(CacheKey) is discriminator
+
+
+def test_plain_union_ignores_discriminator_of_equal_union() -> None:
+    class A(BaseModel):
+        type: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    value = {"type": "b", "data": "foo"}
+    construct_type(value=value, type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]))
+
+    m = construct_type(value=value, type_=cast(Any, Union[A, B]))
+    assert isinstance(m, A)
+
+
+def test_pep604_union_field_invalid_data() -> None:
+    class A(BaseModel):
+        kind: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        kind: Literal["b"]
+
+        data: int
+
+    class Model(BaseModel):
+        item: A | B
+
+    # fails strict validation for both variants, so the union fallback in `construct_type` runs
+    m = Model.construct(item={"kind": "b", "data": "foo"})
+    assert isinstance(m, Model)
+    assert isinstance(m.item, (A, B))
+    assert m.item.data == "foo"
+
+    item = construct_type(value={"kind": "b", "data": "foo"}, type_=cast(Any, A | B))
+    assert isinstance(item, (A, B))
+
+
+def test_pep604_discriminated_union_in_optional_invalid_data() -> None:
+    class A(BaseModel):
+        type: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    # an enclosing `Optional` swallows errors from building the inner union and returns the raw data,
+    # so a failure here shows up as `m` being a dict rather than as an exception
+    m = construct_type(
+        value={"type": "b", "data": "foo"},
+        type_=cast(Any, Optional[Annotated[cast(Any, A | B), UnionDiscriminator("type")]]),
+    )
+    assert isinstance(m, B)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+
+Alias = TypeAliasType("Alias", str)
+
+
 @pytest.mark.skipif(PYDANTIC_V1, reason="TypeAliasType is not supported in Pydantic v1")
 def test_type_alias_type() -> None:
-    Alias = TypeAliasType("Alias", str)  # pyright: ignore
-
     class Model(BaseModel):
         alias: Alias
         union: Union[int, Alias]
@@ -886,7 +1074,7 @@ def test_discriminated_union_case() -> None:
     # when constructing ModelA | ModelB, value data doesn't match ModelB exactly - missing `required`
     m = construct_type(
         value={"type": "modelB", "data": {"type": "a", "data": True}},
-        type_=cast(Any, Annotated[Union[ModelA, ModelB], PropertyInfo(discriminator="type")]),
+        type_=cast(Any, Annotated[Union[ModelA, ModelB], UnionDiscriminator("type")]),
     )
 
     assert isinstance(m, ModelB)
@@ -910,7 +1098,7 @@ def test_nested_discriminated_union() -> None:
                 InnerType1,
                 InnerType2,
             ],
-            PropertyInfo(discriminator="type"),
+            UnionDiscriminator("type"),
         ]
 
     class Type2(BaseModel):
@@ -921,7 +1109,7 @@ def test_nested_discriminated_union() -> None:
             Type1,
             Type2,
         ],
-        PropertyInfo(discriminator="base_type"),
+        UnionDiscriminator("base_type"),
     ]
 
     model = construct_type(
@@ -1015,3 +1203,178 @@ def test_iterable_construction_str_falls_back_to_list() -> None:
     # falls back to list of chars rather than calling str(["h", "e", "l", "l", "o"])
     assert m.data["items"] == ["h", "e", "l", "l", "o"]
     assert m.model_dump()["data"]["items"] == ["h", "e", "l", "l", "o"]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="this is only supported in pydantic v2")
+def test_typeddict_with_omit_field() -> None:
+    class Params(TypedDict, total=False):
+        tier: Literal["auto", "standard"] | Omit
+
+    adapter = pydantic.TypeAdapter(Params)
+
+    assert adapter.validate_python({"tier": "auto"}) == {"tier": "auto"}
+    assert adapter.validate_python({"tier": omit}) == {"tier": omit}
+    with pytest.raises(pydantic.ValidationError):
+        adapter.validate_python({"tier": "other"})
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="model_rebuild only exists in pydantic v2")
+def test_no_model_rebuild_override_when_pydantic_locks_it() -> None:
+    code = (
+        "import threading, pydantic.main\n"
+        "pydantic.main._rebuild_lock = threading.RLock()\n"
+        "from anthropic._models import BaseModel\n"
+        "assert 'model_rebuild' not in BaseModel.__dict__\n"
+    )
+
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="model_rebuild only exists in pydantic v2")
+def test_model_rebuild_of_built_model_returns_none() -> None:
+    BasicModel(foo="bar")
+
+    assert BasicModel.model_rebuild() is None
+
+
+def _model_with_slow_build(entered: threading.Event, release: threading.Event, builds: List[str]) -> Any:
+    from pydantic_core import core_schema
+
+    owner = os.getpid()
+
+    class Slow(str):
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:
+            # A forked child must not touch these events: another thread may have held their locks at the fork.
+            if os.getpid() == owner:
+                builds.append(threading.current_thread().name)
+                entered.set()
+                release.wait(10)
+            return core_schema.str_schema()
+
+    class Model(BaseModel):
+        # scripts/test sets DEFER_PYDANTIC_BUILD=false, so defer this model's build explicitly
+        model_config = {"defer_build": True}
+        name: Slow
+
+    return Model
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="defer_build is only supported in pydantic v2")
+def test_concurrent_first_construct_waits_for_build() -> None:
+    entered, release = threading.Event(), threading.Event()
+    builds: List[str] = []
+    Model = _model_with_slow_build(entered, release, builds)
+    results: dict[str, object] = {}
+
+    def parse(key: str) -> None:
+        try:
+            if key == "validate":
+                results[key] = Model.model_validate({"name": "x"})
+            else:
+                results[key] = construct_type(type_=Model, value={"name": "x"})
+        except Exception as e:
+            results[key] = e
+
+    threads = {
+        key: threading.Thread(target=parse, args=(key,), daemon=True) for key in ("first", "construct", "validate")
+    }
+    try:
+        threads["first"].start()
+        assert entered.wait(10)
+        threads["construct"].start()
+        threads["validate"].start()
+        time.sleep(0.2)
+        finished_during_build = list(results)
+    finally:
+        release.set()
+    for thread in threads.values():
+        thread.join(10)
+        assert not thread.is_alive()
+
+    assert finished_during_build == []
+    assert len(builds) == 1
+    assert set(results) == set(threads)
+    for value in results.values():
+        assert isinstance(value, Model), value
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="defer_build is only supported in pydantic v2")
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.skipif(
+    _PYDANTIC_LOCKS_MODEL_REBUILD, reason="pydantic's own model_rebuild lock isn't reset in a forked child"
+)
+def test_fork_during_build_does_not_block_child() -> None:
+    entered, release = threading.Event(), threading.Event()
+    Model = _model_with_slow_build(entered, release, [])
+
+    builder = threading.Thread(target=lambda: construct_type(type_=Model, value={"name": "x"}), daemon=True)
+    try:
+        builder.start()
+        assert entered.wait(10)
+
+        pid = os.fork()
+        if pid == 0:
+            signal.alarm(5)
+            try:
+                code = 0 if isinstance(construct_type(type_=Model, value={"name": "x"}), Model) else 1
+            except BaseException:
+                code = 2
+            os._exit(code)
+    finally:
+        release.set()
+    builder.join(10)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+@pytest.mark.skipif(not PYDANTIC_V1, reason="this race only happens with pydantic v1")
+def test_concurrent_first_validation_validates_on_every_thread() -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    class Slow(str):
+        @classmethod
+        def __get_validators__(cls) -> Any:
+            # Pydantic calls this while it sets up a class. RootModel[Slow] would already be in pydantic's cache by now.
+            entered.set()
+            release.wait(10)
+            yield cls.check
+
+        @classmethod
+        def check(cls, value: str) -> "Slow":
+            return cls(value)
+
+    results: dict[str, object] = {}
+
+    def validate(key: str) -> None:
+        try:
+            results[key] = validate_type(type_=Slow, value="x")
+        except Exception as e:
+            results[key] = e
+
+    threads = {key: threading.Thread(target=validate, args=(key,), daemon=True) for key in ("first", "second")}
+    try:
+        threads["first"].start()
+        assert entered.wait(10)
+        threads["second"].start()
+        time.sleep(0.2)
+    finally:
+        release.set()
+    for thread in threads.values():
+        thread.join(10)
+        assert not thread.is_alive()
+
+    for value in results.values():
+        assert type(value) is Slow, value
+
+
+@pytest.mark.skipif(not PYDANTIC_V1, reason="the RootModel cache is only used with pydantic v1")
+def test_validate_type_tries_union_members_in_order() -> None:
+    class A(BaseModel):
+        a: int
+
+    class B(BaseModel):
+        a: int
+
+    assert type(validate_type(type_=cast(Any, Union[A, B]), value={"a": 1})) is A
+    assert type(validate_type(type_=cast(Any, Union[B, A]), value={"a": 1})) is B

@@ -6,8 +6,6 @@ import pathlib
 from typing import Sequence, cast, overload
 from typing_extensions import TypeVar, TypeGuard
 
-import anyio
-
 from ._types import (
     FileTypes,
     FileContent,
@@ -18,6 +16,7 @@ from ._types import (
     HttpxRequestFiles,
 )
 from ._utils import is_list, is_mapping, is_tuple_t, is_mapping_t, is_sequence_t
+from ._secure_fs import TrustedPath, open_upload_file, async_open_upload_file
 
 _T = TypeVar("_T")
 
@@ -27,16 +26,14 @@ def is_base64_file_input(obj: object) -> TypeGuard[Base64FileInput]:
 
 
 def is_file_content(obj: object) -> TypeGuard[FileContent]:
-    return (
-        isinstance(obj, bytes) or isinstance(obj, tuple) or isinstance(obj, io.IOBase) or isinstance(obj, os.PathLike)
-    )
+    return isinstance(obj, bytes) or isinstance(obj, io.IOBase) or isinstance(obj, os.PathLike)
 
 
 def assert_is_file_content(obj: object, *, key: str | None = None) -> None:
-    if not is_file_content(obj):
+    if not is_file_content(obj) and not is_tuple_t(obj):
         prefix = f"Expected entry at `{key}`" if key is not None else f"Expected file input `{obj!r}`"
         raise RuntimeError(
-            f"{prefix} to be bytes, an io.IOBase instance, PathLike or a tuple but received {type(obj)} instead. See https://github.com/anthropics/anthropic-sdk-python/tree/main#file-uploads"
+            f"{prefix} to be bytes, an io.IOBase instance, PathLike or a tuple but received {type(obj)} instead. See https://platform.claude.com/docs/en/api/sdks/python"
         ) from None
 
 
@@ -65,20 +62,43 @@ def to_httpx_files(files: RequestFiles | None) -> HttpxRequestFiles | None:
 def _transform_file(file: FileTypes) -> HttpxFileTypes:
     if is_file_content(file):
         if isinstance(file, os.PathLike):
-            path = pathlib.Path(file)
-            return (path.name, path.read_bytes())
+            return (file_name(file), read_file_content(file))
+
+        if file_name(file) is None:
+            return unnamed_file(file)
 
         return file
 
     if is_tuple_t(file):
-        return (file[0], read_file_content(file[1]), *file[2:])
+        return copy_file_headers((file[0] or file_name(file[1]), read_file_content(file[1]), *file[2:]))
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")
 
 
+def file_name(file: FileContent) -> str | None:
+    name = os.fspath(file) if isinstance(file, os.PathLike) else getattr(file, "name", None)
+    if isinstance(name, (str, bytes)):
+        return pathlib.PurePath(os.fsdecode(name)).name
+    return None
+
+
+def copy_file_headers(file: HttpxFileTypes) -> HttpxFileTypes:
+    # httpx writes the file's Content-Type into the headers it is given.
+    if isinstance(file, tuple) and len(file) == 4:
+        name, content, content_type, headers = file
+        return (name, content, content_type, dict(headers))
+    return file
+
+
+def unnamed_file(file: HttpxFileContent) -> HttpxFileTypes:
+    # Passed bare, httpx would name the file "upload"; the content type is the one that name implied.
+    return (None, file, "application/octet-stream")
+
+
 def read_file_content(file: FileContent) -> HttpxFileContent:
     if isinstance(file, os.PathLike):
-        return pathlib.Path(file).read_bytes()
+        with open_upload_file(TrustedPath.trust(file)) as upload:
+            return upload.read()
     return file
 
 
@@ -107,20 +127,23 @@ async def async_to_httpx_files(files: RequestFiles | None) -> HttpxRequestFiles 
 async def _async_transform_file(file: FileTypes) -> HttpxFileTypes:
     if is_file_content(file):
         if isinstance(file, os.PathLike):
-            path = anyio.Path(file)
-            return (path.name, await path.read_bytes())
+            return (file_name(file), await async_read_file_content(file))
+
+        if file_name(file) is None:
+            return unnamed_file(file)
 
         return file
 
     if is_tuple_t(file):
-        return (file[0], await async_read_file_content(file[1]), *file[2:])
+        return copy_file_headers((file[0] or file_name(file[1]), await async_read_file_content(file[1]), *file[2:]))
 
     raise TypeError(f"Expected file types input to be a FileContent type or to be a tuple")
 
 
 async def async_read_file_content(file: FileContent) -> HttpxFileContent:
     if isinstance(file, os.PathLike):
-        return await anyio.Path(file).read_bytes()
+        async with await async_open_upload_file(TrustedPath.trust(file)) as upload:
+            return await upload.read()
 
     return file
 

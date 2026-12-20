@@ -5,8 +5,9 @@ import json
 import logging
 import threading
 from typing import Any, List, Protocol, cast
+from typing_extensions import Literal
 
-import httpx
+import httpx2
 import pytest
 from respx import MockRouter
 
@@ -14,12 +15,15 @@ from anthropic import (
     Omit,
     Anthropic,
     AnthropicError,
+    APIStatusError,
     AsyncAnthropic,
     BetaFallbackState,
     BetaRefusalFallbackMiddleware,
     omit,
 )
-from anthropic.types.beta import BetaMessage, BetaFallbackParam
+from anthropic._compat import PYDANTIC_V1
+from anthropic.types.beta import BetaMessage, BetaFallbackParam, BetaOutputConfigParam
+from anthropic._base_client import make_request_options
 from anthropic.lib.middleware._fallbacks import _fallback_state
 from anthropic.types.anthropic_beta_param import AnthropicBetaParam
 
@@ -37,8 +41,8 @@ def make_async_client(**kwargs: Any) -> AsyncAnthropic:
     return AsyncAnthropic(base_url=base_url, api_key=api_key, _strict_response_validation=True, max_retries=0, **kwargs)
 
 
-def message(model: str, **overrides: Any) -> httpx.Response:
-    return httpx.Response(
+def message(model: str, **overrides: Any) -> httpx2.Response:
+    return httpx2.Response(
         200,
         json={
             "id": "msg_1",
@@ -54,7 +58,7 @@ def message(model: str, **overrides: Any) -> httpx.Response:
     )
 
 
-def refusal(model: str, fallback_credit_token: str | None = None) -> httpx.Response:
+def refusal(model: str, fallback_credit_token: str | None = None) -> httpx2.Response:
     return message(
         model,
         stop_reason="refusal",
@@ -67,8 +71,12 @@ def refusal(model: str, fallback_credit_token: str | None = None) -> httpx.Respo
     )
 
 
+def error(status: int) -> httpx2.Response:
+    return httpx2.Response(status, json={"type": "error", "error": {"type": "api_error", "message": "nope"}})
+
+
 class MockRequestCall(Protocol):
-    request: httpx.Request
+    request: httpx2.Request
 
 
 def create_message(
@@ -76,6 +84,8 @@ def create_message(
     *,
     betas: List[AnthropicBetaParam] | Omit = omit,
     fallbacks: List[BetaFallbackParam] | Omit = omit,
+    output_config: BetaOutputConfigParam | Omit = omit,
+    speed: Literal["standard", "fast"] | Omit = omit,
 ) -> BetaMessage:
     return client.beta.messages.create(
         model="primary-model",
@@ -83,14 +93,19 @@ def create_message(
         messages=[{"role": "user", "content": "hi"}],
         betas=betas,
         fallbacks=fallbacks,
+        output_config=output_config,
+        speed=speed,
     )
 
 
-async def create_message_async(client: AsyncAnthropic) -> BetaMessage:
+async def create_message_async(
+    client: AsyncAnthropic, *, speed: Literal["standard", "fast"] | Omit = omit
+) -> BetaMessage:
     return await client.beta.messages.create(
         model="primary-model",
         max_tokens=1024,
         messages=[{"role": "user", "content": "hi"}],
+        speed=speed,
     )
 
 
@@ -102,6 +117,15 @@ def request_bodies(respx_mock: MockRouter) -> list[dict[str, Any]]:
 def beta_headers(respx_mock: MockRouter) -> list[str | None]:
     calls = cast("list[MockRequestCall]", respx_mock.calls)
     return [call.request.headers.get("anthropic-beta") for call in calls]
+
+
+def without_speed(body: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in body.items() if key != "speed"}
+
+
+def resend_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    messages = [record.getMessage() for record in caplog.records if record.name == LOGGER_NAME]
+    return [message for message in messages if "retrying without `speed`" in message]
 
 
 class TestRefusalFallback:
@@ -119,11 +143,16 @@ class TestRefusalFallback:
         # a `fallback` seam block is prepended at the model boundary — the same
         # block shape the streaming splice emits
         assert [block.to_dict() for block in result.content] == [
-            {"type": "fallback", "from": {"model": "primary-model"}, "to": {"model": "fallback-model"}, "trigger": {"type": "refusal", "category": None}}
+            {
+                "type": "fallback",
+                "from": {"model": "primary-model"},
+                "to": {"model": "fallback-model"},
+                "trigger": {"type": "refusal", "category": None},
+            }
         ]
         bodies = request_bodies(respx_mock)
         assert [body["model"] for body in bodies] == ["primary-model", "fallback-model"]
-        assert bodies[1]["fallback_credit_token"] == "credit-token"
+        assert bodies[1]["fallback_credit_token"] == {"token": "credit-token", "mode": "best_effort"}
 
     @pytest.mark.respx(base_url=base_url)
     def test_pins_the_conversation_to_the_accepted_fallback_via_state(
@@ -235,8 +264,18 @@ class TestRefusalFallback:
         assert state.index == 1
         # one seam per model boundary, in hop order, ahead of the served content
         assert [block.to_dict() for block in result.content] == [
-            {"type": "fallback", "from": {"model": "primary-model"}, "to": {"model": "mid-model"}, "trigger": {"type": "refusal", "category": None}},
-            {"type": "fallback", "from": {"model": "mid-model"}, "to": {"model": "last-model"}, "trigger": {"type": "refusal", "category": None}},
+            {
+                "type": "fallback",
+                "from": {"model": "primary-model"},
+                "to": {"model": "mid-model"},
+                "trigger": {"type": "refusal", "category": None},
+            },
+            {
+                "type": "fallback",
+                "from": {"model": "mid-model"},
+                "to": {"model": "last-model"},
+                "trigger": {"type": "refusal", "category": None},
+            },
             {"type": "text", "text": "ok"},
         ]
         bodies = request_bodies(respx_mock)
@@ -261,7 +300,12 @@ class TestRefusalFallback:
 
         assert result.model == "last-model"
         assert [block.to_dict() for block in result.content] == [
-            {"type": "fallback", "from": {"model": "mid-model"}, "to": {"model": "last-model"}, "trigger": {"type": "refusal", "category": None}},
+            {
+                "type": "fallback",
+                "from": {"model": "mid-model"},
+                "to": {"model": "last-model"},
+                "trigger": {"type": "refusal", "category": None},
+            },
             {"type": "text", "text": "ok"},
         ]
         bodies = request_bodies(respx_mock)
@@ -294,11 +338,200 @@ class TestRefusalFallback:
         assert bodies[1]["max_tokens"] == 32
 
     @pytest.mark.respx(base_url=base_url)
+    def test_an_explicit_none_entry_field_unsets_it_on_the_retry(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model", "max_tokens": None}])]
+        )
+
+        create_message(client)
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[0]["max_tokens"] == 1024
+        # explicit None unsets: absent from the retried request, not sent as null
+        assert "max_tokens" not in bodies[1]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_between_tools_thinking_degrades_to_disabled_on_the_hop(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model", "tok"), message("fallback-model")])
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        client.beta.messages.create(
+            model="primary-model",
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "hi"}],
+            thinking={"type": "between_tools"},
+        )
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[0]["thinking"] == {"type": "between_tools"}
+        assert bodies[1]["thinking"] == {"type": "disabled"}
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_an_entry_that_sets_thinking_overrides_between_tools(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model", "tok"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware([{"model": "fallback-model", "thinking": {"type": "between_tools"}}])
+            ]
+        )
+
+        client.beta.messages.create(
+            model="primary-model",
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "hi"}],
+            thinking={"type": "between_tools"},
+        )
+
+        assert request_bodies(respx_mock)[1]["thinking"] == {"type": "between_tools"}
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_each_hop_patches_the_original_params_not_the_previous_hop(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model"), refusal("mid-model"), message("last-model")]
+        )
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware([{"model": "mid-model", "max_tokens": 32}, {"model": "last-model"}])
+            ]
+        )
+
+        create_message(client)
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[0]["max_tokens"] == 1024
+        assert bodies[1]["max_tokens"] == 32
+        # hop 2 patches the ORIGINAL request — hop 1's override does not leak,
+        # and its absent field keeps the original value
+        assert bodies[2]["max_tokens"] == 1024
+        assert bodies[2]["model"] == "last-model"
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_output_config_subfields_patch_one_level_deep(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware(
+                    [{"model": "fallback-model", "output_config": {"effort": "high", "format": None}}]
+                )
+            ]
+        )
+
+        create_message(
+            client,
+            output_config={
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": {"type": "object"}},
+                "task_budget": {"type": "tokens", "total": 500},
+            },
+        )
+
+        bodies = request_bodies(respx_mock)
+        # `effort` set overrides, `format: None` unsets only `format`, the
+        # absent `task_budget` keeps its original value
+        assert bodies[1]["output_config"] == {"effort": "high", "task_budget": {"type": "tokens", "total": 500}}
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_an_explicit_none_output_config_unsets_it_whole(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model", "output_config": None}])]
+        )
+
+        create_message(client, output_config={"effort": "low"})
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[0]["output_config"] == {"effort": "low"}
+        assert "output_config" not in bodies[1]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_an_absent_output_config_keeps_the_original(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        create_message(client, output_config={"effort": "low"})
+
+        assert request_bodies(respx_mock)[1]["output_config"] == {"effort": "low"}
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_output_config_subfields_seed_a_missing_original(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware(
+                    [{"model": "fallback-model", "output_config": {"effort": "high", "format": None}}]
+                )
+            ]
+        )
+
+        create_message(client)
+
+        bodies = request_bodies(respx_mock)
+        assert "output_config" not in bodies[0]
+        # the subfields the hop sets seed a new object; None entries are dropped
+        assert bodies[1]["output_config"] == {"effort": "high"}
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_unsetting_every_output_config_subfield_drops_the_key(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware(
+                    [{"model": "fallback-model", "output_config": {"effort": None, "format": None}}]
+                )
+            ]
+        )
+
+        create_message(
+            client,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": {"type": "object"}}},
+        )
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[0]["output_config"]
+        # nothing left after the unsets — the key is dropped, never sent as `{}`
+        assert "output_config" not in bodies[1]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_all_none_output_config_subfields_on_a_missing_original_add_nothing(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model"), message("fallback-model")])
+        client = make_sync_client(
+            middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model", "output_config": {"effort": None}}])]
+        )
+
+        create_message(client)
+
+        bodies = request_bodies(respx_mock)
+        assert "output_config" not in bodies[0]
+        # an empty result is never added as `{}`
+        assert "output_config" not in bodies[1]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_output_config_subfields_do_not_leak_into_the_next_hop(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model"), refusal("mid-model"), message("last-model")]
+        )
+        client = make_sync_client(
+            middleware=[
+                BetaRefusalFallbackMiddleware(
+                    [{"model": "mid-model", "output_config": {"effort": "high"}}, {"model": "last-model"}]
+                )
+            ]
+        )
+
+        create_message(client, output_config={"effort": "low"})
+
+        bodies = request_bodies(respx_mock)
+        assert bodies[1]["output_config"] == {"effort": "high"}
+        # hop 2 patches the ORIGINAL output_config — hop 1's subfield does not leak
+        assert bodies[2]["output_config"] == {"effort": "low"}
+
+    @pytest.mark.respx(base_url=base_url)
     def test_a_hop_http_error_surfaces_to_the_app(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(
             side_effect=[
                 refusal("primary-model", "credit-token"),
-                httpx.Response(
+                httpx2.Response(
                     400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "nope"}}
                 ),
             ]
@@ -318,7 +551,7 @@ class TestRefusalFallback:
 
         with pytest.raises(
             AnthropicError,
-            match=r"Sending the `fallbacks:` request param is not supported when using the `BetaRefusalFallbackMiddleware`\. You should either remove the middleware and send `fallbacks:` with the `server-side-fallback-2026-06-01` beta header to let the API handle refusal fallbacks, or omit the `fallbacks:` param if you'd like `BetaRefusalFallbackMiddleware` to handle fallbacks on the client side\.",
+            match=r"Sending the `fallbacks:` request param is not supported when using the `BetaRefusalFallbackMiddleware`\. You should either remove the middleware and send `fallbacks:` with the `server-side-fallback-2026-07-01` beta header to let the API handle refusal fallbacks, or omit the `fallbacks:` param if you'd like `BetaRefusalFallbackMiddleware` to handle fallbacks on the client side\.",
         ):
             create_message(client, fallbacks=[{"model": "server-fallback"}])
         # the error is raised before any request is sent
@@ -360,6 +593,44 @@ class TestRefusalFallback:
         assert len(respx_mock.calls) == 1
         assert beta_headers(respx_mock) == [None]
 
+    @pytest.mark.parametrize(
+        ("path", "qualifiers", "models"),
+        [
+            ("/v1/messages", {"beta": "true"}, ["primary-model", "fallback-model"]),
+            ("/v1/messages?beta=true", None, ["primary-model"]),
+        ],
+        ids=["qualifier", "query"],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_only_the_qualifier_marks_a_request_as_beta(
+        self, respx_mock: MockRouter, path: str, qualifiers: dict[str, str] | None, models: list[str]
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        client.post(
+            path,
+            body={"model": "primary-model", "max_tokens": 1024, "messages": [{"role": "user", "content": "hi"}]},
+            cast_to=BetaMessage,
+            options=make_request_options(qualifiers=qualifiers),
+        )
+
+        assert [body["model"] for body in request_bodies(respx_mock)] == models
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="parse() response post-parser is pydantic-v2 only")
+    @pytest.mark.respx(base_url=base_url)
+    def test_parse_gets_the_fallback(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        client.beta.messages.parse(model="primary-model", max_tokens=1024, messages=[{"role": "user", "content": "hi"}])
+
+        assert [body["model"] for body in request_bodies(respx_mock)] == ["primary-model", "fallback-model"]
+
 
 class TestBetaHeader:
     @pytest.mark.respx(base_url=base_url)
@@ -371,7 +642,7 @@ class TestBetaHeader:
 
         create_message(client)
 
-        assert beta_headers(respx_mock) == ["fallback-credit-2026-06-01", "fallback-credit-2026-06-01"]
+        assert beta_headers(respx_mock) == ["fallback-credit-2026-07-01", "fallback-credit-2026-07-01"]
 
     @pytest.mark.respx(base_url=base_url)
     def test_the_betas_option_replaces_the_default(self, respx_mock: MockRouter) -> None:
@@ -387,7 +658,7 @@ class TestBetaHeader:
 
         create_message(client)
 
-        assert beta_headers(respx_mock) == ["fallback-credit-2027-01-01, interleaved-thinking-2025-05-14"]
+        assert beta_headers(respx_mock) == ["fallback-credit-2027-01-01,interleaved-thinking-2025-05-14"]
 
     @pytest.mark.respx(base_url=base_url)
     def test_empty_betas_sends_no_beta_header(self, respx_mock: MockRouter) -> None:
@@ -403,9 +674,9 @@ class TestBetaHeader:
         respx_mock.post("/v1/messages").mock(side_effect=[message("primary-model")])
         client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
 
-        create_message(client, betas=["fallback-credit-2026-06-01"])
+        create_message(client, betas=["fallback-credit-2026-07-01"])
 
-        assert beta_headers(respx_mock) == ["fallback-credit-2026-06-01"]
+        assert beta_headers(respx_mock) == ["fallback-credit-2026-07-01"]
 
     @pytest.mark.respx(base_url=base_url)
     def test_appends_to_betas_already_on_the_request(self, respx_mock: MockRouter) -> None:
@@ -414,7 +685,7 @@ class TestBetaHeader:
 
         create_message(client, betas=["interleaved-thinking-2025-05-14"])
 
-        assert beta_headers(respx_mock) == ["interleaved-thinking-2025-05-14, fallback-credit-2026-06-01"]
+        assert beta_headers(respx_mock) == ["interleaved-thinking-2025-05-14,fallback-credit-2026-07-01"]
 
 
 def helper_headers(respx_mock: MockRouter) -> list[list[str]]:
@@ -484,11 +755,16 @@ class TestAsyncRefusalFallback:
 
         assert result.model == "fallback-model"
         assert [block.to_dict() for block in result.content] == [
-            {"type": "fallback", "from": {"model": "primary-model"}, "to": {"model": "fallback-model"}, "trigger": {"type": "refusal", "category": None}}
+            {
+                "type": "fallback",
+                "from": {"model": "primary-model"},
+                "to": {"model": "fallback-model"},
+                "trigger": {"type": "refusal", "category": None},
+            }
         ]
         bodies = request_bodies(respx_mock)
         assert [body["model"] for body in bodies] == ["primary-model", "fallback-model"]
-        assert bodies[1]["fallback_credit_token"] == "credit-token"
+        assert bodies[1]["fallback_credit_token"] == {"token": "credit-token", "mode": "best_effort"}
 
     @pytest.mark.respx(base_url=base_url)
     async def test_pins_the_conversation_to_the_accepted_fallback_via_state(self, respx_mock: MockRouter) -> None:
@@ -509,6 +785,20 @@ class TestAsyncRefusalFallback:
         assert [body["model"] for body in bodies] == ["primary-model", "fallback-model", "fallback-model"]
 
     @pytest.mark.respx(base_url=base_url)
+    async def test_between_tools_thinking_degrades_to_disabled_on_the_hop(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model", "tok"), message("fallback-model")])
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        await client.beta.messages.create(
+            model="primary-model",
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "hi"}],
+            thinking={"type": "between_tools"},
+        )
+
+        assert request_bodies(respx_mock)[1]["thinking"] == {"type": "disabled"}
+
+    @pytest.mark.respx(base_url=base_url)
     async def test_walks_each_hop_through_the_chain_until_a_model_accepts(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(
             side_effect=[refusal("primary-model"), refusal("mid-model"), message("last-model")]
@@ -523,6 +813,225 @@ class TestAsyncRefusalFallback:
 
         assert result.model == "last-model"
         assert state.index == 1
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="parse() response post-parser is pydantic-v2 only")
+    @pytest.mark.respx(base_url=base_url)
+    async def test_parse_gets_the_fallback(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), message("fallback-model")]
+        )
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        await client.beta.messages.parse(
+            model="primary-model", max_tokens=1024, messages=[{"role": "user", "content": "hi"}]
+        )
+
+        assert [body["model"] for body in request_bodies(respx_mock)] == ["primary-model", "fallback-model"]
+
+
+FAILED_HOPS_THAT_ARE_NOT_RESENT = [
+    pytest.param({"model": "fallback-model", "speed": "fast"}, "fast", 429, id="the-entry-sets-fast"),
+    pytest.param({"model": "fallback-model"}, omit, 429, id="no-speed"),
+    pytest.param({"model": "fallback-model"}, "standard", 429, id="standard-speed"),
+    pytest.param({"model": "fallback-model"}, "fast", 400, id="http-400"),
+    pytest.param({"model": "fallback-model"}, "fast", 500, id="http-500"),
+]
+
+
+class TestRateLimitedFastHop:
+    @pytest.mark.parametrize("status", [429, 529])
+    @pytest.mark.respx(base_url=base_url)
+    def test_is_resent_once_without_speed(
+        self, respx_mock: MockRouter, caplog: pytest.LogCaptureFixture, status: int
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(status), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        result = create_message(client, speed="fast")
+
+        assert result.model == "fallback-model"
+        assert result.stop_reason == "end_turn"
+        assert [block.type for block in result.content] == ["fallback"]
+        bodies = request_bodies(respx_mock)
+        assert [(body["model"], body.get("speed")) for body in bodies] == [
+            ("primary-model", "fast"),
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+        ]
+        assert "speed" not in bodies[2]
+        assert bodies[2]["fallback_credit_token"] == {"token": "credit-token", "mode": "best_effort"}
+        assert bodies[2] == without_speed(bodies[1])
+        assert len(resend_warnings(caplog)) == 1
+
+    @pytest.mark.parametrize(("entry", "speed", "status"), FAILED_HOPS_THAT_ARE_NOT_RESENT)
+    @pytest.mark.respx(base_url=base_url)
+    def test_any_other_failed_hop_is_not_resent(
+        self,
+        respx_mock: MockRouter,
+        entry: BetaFallbackParam,
+        speed: Literal["standard", "fast"] | Omit,
+        status: int,
+    ) -> None:
+        # the last response is a spare: an unwanted resend would be served and counted
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(status), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([entry])])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            create_message(client, speed=speed)
+
+        assert exc_info.value.status_code == status
+        assert len(respx_mock.calls) == 2
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_a_resend_that_is_rate_limited_too_surfaces_to_the_app(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(429), error(429), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            create_message(client, speed="fast")
+
+        assert exc_info.value.status_code == 429
+        assert [body.get("speed") for body in request_bodies(respx_mock)] == ["fast", "fast", None]
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_a_request_that_starts_on_the_pinned_entry_is_resent_without_speed(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[error(429), message("fallback-model"), error(429), message("fallback-model")]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        state = BetaFallbackState()
+        state.index = 0
+        with state:
+            result = create_message(client, speed="fast")
+            create_message(client, speed="fast")
+
+        assert result.model == "fallback-model"
+        assert state.index == 0
+        # the second request starts fast again: the dropped `speed` is not remembered
+        bodies = request_bodies(respx_mock)
+        assert [(body["model"], body.get("speed")) for body in bodies] == [
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+        ]
+        assert bodies[1] == without_speed(bodies[0])
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_the_original_request_is_not_resent(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[error(429), message("primary-model")])
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        with pytest.raises(APIStatusError):
+            create_message(client, speed="fast")
+
+        assert len(respx_mock.calls) == 1
+
+
+class TestAsyncRateLimitedFastHop:
+    @pytest.mark.parametrize("status", [429, 529])
+    @pytest.mark.respx(base_url=base_url)
+    async def test_is_resent_once_without_speed(
+        self, respx_mock: MockRouter, caplog: pytest.LogCaptureFixture, status: int
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(status), message("fallback-model")]
+        )
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        result = await create_message_async(client, speed="fast")
+
+        assert result.model == "fallback-model"
+        assert result.stop_reason == "end_turn"
+        assert [block.type for block in result.content] == ["fallback"]
+        bodies = request_bodies(respx_mock)
+        assert [(body["model"], body.get("speed")) for body in bodies] == [
+            ("primary-model", "fast"),
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+        ]
+        assert "speed" not in bodies[2]
+        assert bodies[2]["fallback_credit_token"] == {"token": "credit-token", "mode": "best_effort"}
+        assert bodies[2] == without_speed(bodies[1])
+        assert len(resend_warnings(caplog)) == 1
+
+    @pytest.mark.parametrize(("entry", "speed", "status"), FAILED_HOPS_THAT_ARE_NOT_RESENT)
+    @pytest.mark.respx(base_url=base_url)
+    async def test_any_other_failed_hop_is_not_resent(
+        self,
+        respx_mock: MockRouter,
+        entry: BetaFallbackParam,
+        speed: Literal["standard", "fast"] | Omit,
+        status: int,
+    ) -> None:
+        # the last response is a spare: an unwanted resend would be served and counted
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(status), message("fallback-model")]
+        )
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([entry])])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await create_message_async(client, speed=speed)
+
+        assert exc_info.value.status_code == status
+        assert len(respx_mock.calls) == 2
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_a_resend_that_is_rate_limited_too_surfaces_to_the_app(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[refusal("primary-model", "credit-token"), error(429), error(429), message("fallback-model")]
+        )
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        with pytest.raises(APIStatusError) as exc_info:
+            await create_message_async(client, speed="fast")
+
+        assert exc_info.value.status_code == 429
+        assert [body.get("speed") for body in request_bodies(respx_mock)] == ["fast", "fast", None]
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_a_request_that_starts_on_the_pinned_entry_is_resent_without_speed(
+        self, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[error(429), message("fallback-model"), error(429), message("fallback-model")]
+        )
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        state = BetaFallbackState()
+        state.index = 0
+        with state:
+            result = await create_message_async(client, speed="fast")
+            await create_message_async(client, speed="fast")
+
+        assert result.model == "fallback-model"
+        assert state.index == 0
+        # the second request starts fast again: the dropped `speed` is not remembered
+        bodies = request_bodies(respx_mock)
+        assert [(body["model"], body.get("speed")) for body in bodies] == [
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+            ("fallback-model", "fast"),
+            ("fallback-model", None),
+        ]
+        assert bodies[1] == without_speed(bodies[0])
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_the_original_request_is_not_resent(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[error(429), message("primary-model")])
+        client = make_async_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        with pytest.raises(APIStatusError):
+            await create_message_async(client, speed="fast")
+
+        assert len(respx_mock.calls) == 1
 
 
 class TestBetaFallbackState:

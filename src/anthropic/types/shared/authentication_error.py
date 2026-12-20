@@ -1,13 +1,6 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
-from typing_extensions import Literal
-
-from ..._models import BaseModel
+from .authentication_error_object import AuthenticationErrorObject
 
 __all__ = ["AuthenticationError"]
 
-
-class AuthenticationError(BaseModel):
-    message: str
-
-    type: Literal["authentication_error"]
+AuthenticationError = AuthenticationErrorObject
+"""Deprecated: AuthenticationError has been renamed to AuthenticationErrorObject"""

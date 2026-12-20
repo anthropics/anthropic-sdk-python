@@ -20,16 +20,24 @@ from typing import (
 )
 from typing_extensions import Awaitable, ParamSpec, override, get_origin
 
-import anyio
-import httpx
+import httpx2
 import pydantic
 
 from ._types import NoneType
 from ._utils import is_given, extract_type_arg, is_annotated_type, is_type_alias_type, extract_type_var_from_base
-from ._models import BaseModel, is_basemodel, add_request_id
+from ._models import BaseModel, is_basemodel, add_response_ids
 from ._constants import RAW_RESPONSE_HEADER, OVERRIDE_CAST_TO_HEADER
-from ._streaming import Stream, AsyncStream, is_stream_class_type, extract_stream_chunk_type
+from ._secure_fs import TrustedPath, write_download_file, async_write_download_file
+from ._streaming import (
+    Stream,
+    AsyncStream,
+    iter_response_bytes,
+    is_stream_class_type,
+    async_iter_response_bytes,
+    extract_stream_chunk_type,
+)
 from ._exceptions import AnthropicError, APIResponseValidationError
+from ._utils._typing import is_union_type
 from ._decoders.jsonl import JSONLDecoder, AsyncJSONLDecoder
 
 if TYPE_CHECKING:
@@ -54,7 +62,7 @@ class BaseAPIResponse(Generic[R]):
     _stream_cls: type[Stream[Any]] | type[AsyncStream[Any]] | None
     _options: FinalRequestOptions
 
-    http_response: httpx.Response
+    http_response: httpx2.Response
 
     retries_taken: int
     """The number of retries made. If no retries happened this will be `0`"""
@@ -62,7 +70,7 @@ class BaseAPIResponse(Generic[R]):
     def __init__(
         self,
         *,
-        raw: httpx.Response,
+        raw: httpx2.Response,
         cast_to: type[R],
         client: BaseClient[Any, Any],
         stream: bool,
@@ -80,11 +88,11 @@ class BaseAPIResponse(Generic[R]):
         self.retries_taken = retries_taken
 
     @property
-    def headers(self) -> httpx.Headers:
+    def headers(self) -> httpx2.Headers:
         return self.http_response.headers
 
     @property
-    def http_request(self) -> httpx.Request:
+    def http_request(self) -> httpx2.Request:
         """Returns the httpx Request instance associated with the current response."""
         return self.http_response.request
 
@@ -93,7 +101,7 @@ class BaseAPIResponse(Generic[R]):
         return self.http_response.status_code
 
     @property
-    def url(self) -> httpx.URL:
+    def url(self) -> httpx2.URL:
         """Returns the URL for which the request was made."""
         return self.http_response.url
 
@@ -133,6 +141,8 @@ class BaseAPIResponse(Generic[R]):
         if is_type_alias_type(cast_to):
             cast_to = cast_to.__value__  # type: ignore[unreachable]
 
+        annotated_cast_to = cast_to
+
         # unwrap `Annotated[T, ...]` -> `T`
         if cast_to and is_annotated_type(cast_to):
             cast_to = extract_type_arg(cast_to, 0)
@@ -144,7 +154,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[JSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.iter_bytes(chunk_size=64),
+                        raw_iterator=iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),
@@ -154,7 +164,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[AsyncJSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.aiter_bytes(chunk_size=64),
+                        raw_iterator=async_iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),
@@ -196,7 +206,7 @@ class BaseAPIResponse(Generic[R]):
             return cast(
                 R,
                 stream_cls(
-                    cast_to=cast_to,
+                    cast_to=annotated_cast_to,
                     response=self.http_response,
                     client=cast(Any, self._client),
                     options=self._options,
@@ -222,23 +232,19 @@ class BaseAPIResponse(Generic[R]):
         if cast_to == bool:
             return cast(R, response.text.lower() == "true")
 
-        # handle the legacy binary response case
-        if inspect.isclass(cast_to) and cast_to.__name__ == "HttpxBinaryResponseContent":
-            return cast(R, cast_to(response))  # type: ignore
-
         if origin == APIResponse:
             raise RuntimeError("Unexpected state - cast_to is `APIResponse`")
 
         if inspect.isclass(
             origin  # pyright: ignore[reportUnknownArgumentType]
-        ) and issubclass(origin, httpx.Response):
-            # Because of the invariance of our ResponseT TypeVar, users can subclass httpx.Response
+        ) and issubclass(origin, httpx2.Response):
+            # Because of the invariance of our ResponseT TypeVar, users can subclass httpx2.Response
             # and pass that class to our request functions. We cannot change the variance to be either
             # covariant or contravariant as that makes our usage of ResponseT illegal. We could construct
             # the response class ourselves but that is something that should be supported directly in httpx
             # as it would be easy to incorrectly construct the Response object due to the multitude of arguments.
-            if cast_to != httpx.Response:
-                raise ValueError(f"Subclasses of httpx.Response cannot be passed to `cast_to`")
+            if cast_to != httpx2.Response:
+                raise ValueError(f"Subclasses of httpx2.Response cannot be passed to `cast_to`")
             return cast(R, response)
 
         if (
@@ -254,17 +260,17 @@ class BaseAPIResponse(Generic[R]):
             cast_to is not object
             and not origin is list
             and not origin is dict
-            and not origin is Union
+            and not is_union_type(cast_to)
             and not issubclass(origin, BaseModel)
         ):
             raise RuntimeError(
-                f"Unsupported type, expected {cast_to} to be a subclass of {BaseModel}, {dict}, {list}, {Union}, {NoneType}, {str} or {httpx.Response}."
+                f"Unsupported type, expected {cast_to} to be a subclass of {BaseModel}, {dict}, {list}, {Union}, {NoneType}, {str} or {httpx2.Response}."
             )
 
         # split is required to handle cases where additional information is included
         # in the response, e.g. application/json; charset=utf-8
         content_type, *_ = response.headers.get("content-type", "*").split(";")
-        if not content_type.endswith("json"):
+        if not content_type.lower().endswith("json"):
             if is_basemodel(cast_to):
                 try:
                     data = response.json()
@@ -273,7 +279,7 @@ class BaseAPIResponse(Generic[R]):
                 else:
                     return self._client._process_response_data(
                         data=data,
-                        cast_to=cast_to,  # type: ignore
+                        cast_to=annotated_cast_to,  # type: ignore
                         response=response,
                     )
 
@@ -293,7 +299,7 @@ class BaseAPIResponse(Generic[R]):
 
         return self._client._process_response_data(
             data=data,
-            cast_to=cast_to,  # type: ignore
+            cast_to=annotated_cast_to,  # type: ignore
             response=response,
         )
 
@@ -302,6 +308,10 @@ class APIResponse(BaseAPIResponse[R]):
     @property
     def request_id(self) -> str | None:
         return self.http_response.headers.get("request-id")  # type: ignore[no-any-return]
+
+    @property
+    def workspace_id(self) -> str | None:
+        return self.http_response.headers.get("anthropic-workspace-id")  # type: ignore[no-any-return]
 
     @overload
     def parse(self, *, to: type[_T]) -> _T: ...
@@ -337,7 +347,7 @@ class APIResponse(BaseAPIResponse[R]):
           - `str`
           - `int`
           - `float`
-          - `httpx.Response`
+          - `httpx2.Response`
         """
         cache_key = to if to is not None else self._cast_to
         cached = self._parsed_by_type.get(cache_key)
@@ -352,7 +362,7 @@ class APIResponse(BaseAPIResponse[R]):
             parsed = self._options.post_parser(parsed)
 
         if isinstance(parsed, BaseModel):
-            add_request_id(parsed, self.request_id)
+            add_response_ids(parsed, request_id=self.request_id, workspace_id=self.workspace_id)
 
         self._parsed_by_type[cache_key] = parsed
         return cast(R, parsed)
@@ -361,7 +371,7 @@ class APIResponse(BaseAPIResponse[R]):
         """Read and return the binary response content."""
         try:
             return self.http_response.read()
-        except httpx.StreamConsumed as exc:
+        except httpx2.StreamConsumed as exc:
             # The default error raised by httpx isn't very
             # helpful in our case so we re-raise it with
             # a different error message.
@@ -412,6 +422,10 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
     def request_id(self) -> str | None:
         return self.http_response.headers.get("request-id")  # type: ignore[no-any-return]
 
+    @property
+    def workspace_id(self) -> str | None:
+        return self.http_response.headers.get("anthropic-workspace-id")  # type: ignore[no-any-return]
+
     @overload
     async def parse(self, *, to: type[_T]) -> _T: ...
 
@@ -434,7 +448,7 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
             foo: str
 
 
-        obj = response.parse(to=MyModel)
+        obj = await response.parse(to=MyModel)
         print(obj.foo)
         ```
 
@@ -444,7 +458,9 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
           - `list`
           - `Union`
           - `str`
-          - `httpx.Response`
+          - `int`
+          - `float`
+          - `httpx2.Response`
         """
         cache_key = to if to is not None else self._cast_to
         cached = self._parsed_by_type.get(cache_key)
@@ -459,7 +475,7 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
             parsed = self._options.post_parser(parsed)
 
         if isinstance(parsed, BaseModel):
-            add_request_id(parsed, self.request_id)
+            add_response_ids(parsed, request_id=self.request_id, workspace_id=self.workspace_id)
 
         self._parsed_by_type[cache_key] = parsed
         return cast(R, parsed)
@@ -468,7 +484,7 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
         """Read and return the binary response content."""
         try:
             return await self.http_response.aread()
-        except httpx.StreamConsumed as exc:
+        except httpx2.StreamConsumed as exc:
             # the default error raised by httpx isn't very
             # helpful in our case so we re-raise it with
             # a different error message
@@ -534,9 +550,7 @@ class BinaryAPIResponse(APIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes():
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -559,10 +573,7 @@ class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes():
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class StreamedBinaryAPIResponse(APIResponse[bytes]):
@@ -576,9 +587,7 @@ class StreamedBinaryAPIResponse(APIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes(chunk_size):
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -592,10 +601,7 @@ class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes(chunk_size):
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class MissingStreamClassError(TypeError):
@@ -611,7 +617,7 @@ class StreamAlreadyConsumed(AnthropicError):
     been streamed.
 
     This can happen if you use a method like `.iter_lines()` and then attempt
-    to read th entire response body afterwards, e.g.
+    to read the entire response body afterwards, e.g.
 
     ```py
     response = await client.post(...)

@@ -1,16 +1,14 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from typing import Optional
 from typing_extensions import Literal
 
 from .._models import BaseModel
-from .beta_error import BetaError
+from .beta_error_object import BetaErrorObject
 
 __all__ = ["BetaErrorResponse"]
 
 
 class BetaErrorResponse(BaseModel):
-    error: BetaError
+    error: BetaErrorObject
 
     request_id: Optional[str] = None
 

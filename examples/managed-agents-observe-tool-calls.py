@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Observe every tool call with the low-level session tool runner.
 
-``client.beta.sessions.events.tool_runner(...)`` is the "observe every call"
+`client.beta.sessions.events.tool_runner(...)` is the "observe every call"
 path: an async iterable that attaches to a session's event stream, runs the
 matching local tool for each tool-call event, posts the result back, and yields
-one ``DispatchedToolCall`` per completed call. It does NOT manage a work-item
-lease — ``EnvironmentWorker`` is what does that.
+one `DispatchedToolCall` per completed call. It does NOT manage a work-item
+lease — `EnvironmentWorker` is what does that.
 
 This file has two scenarios:
 
@@ -20,7 +20,7 @@ This file has two scenarios:
             the work poller + the agent tool context + your OWN heartbeat task
             running in parallel with the tool_runner loop. Reach for this only
             when you need per-call visibility AND lease management together —
-            otherwise ``EnvironmentWorker`` already does both for you.
+            otherwise `EnvironmentWorker` already does both for you.
 
 Security model: the tools execute bash and file operations directly on the host.
 Run inside a container or other isolation boundary you control.
@@ -39,7 +39,7 @@ from anthropic import AsyncAnthropic
 from anthropic.lib.environments import MANAGED_AGENTS_BETA
 from anthropic.lib.tools.agent_toolset import AgentToolContext, beta_agent_toolset_20260401
 
-MODEL_ID = "claude-haiku-4-5"
+MODEL_ID = "claude-haiku-5-5"
 
 
 def _require_env(name: str) -> str:
@@ -53,8 +53,8 @@ async def main() -> None:
     """Primary scenario: drive a session yourself and watch each tool call.
 
     No work queue and no lease are involved — we create the session, send a
-    prompt, and consume ``tool_runner`` directly. tool_runner is passed no
-    ``environment_key``, so it authenticates with the client's own credentials;
+    prompt, and consume `tool_runner` directly. tool_runner is passed no
+    `environment_key`, so it authenticates with the client's own credentials;
     that makes this scenario work against a non-self-hosted environment too.
     """
     logging.basicConfig(level=logging.INFO)
@@ -100,10 +100,10 @@ async def main() -> None:
         #    session's event stream, runs the matching local tool for each
         #    tool-call event, posts the result back, and yields one
         #    DispatchedToolCall per completed call. AgentToolContext gives the
-        #    tools their workdir; passing client + session_id also downloads the
+        #    tools their workdir; passing client + session also downloads the
         #    session agent's skills into the workdir before the first tool runs.
         print("\n--- dispatched tool calls ---")
-        async with AgentToolContext(workdir=workdir, client=client, session_id=session.id) as env:
+        async with AgentToolContext(workdir=workdir, client=client, session=session) as env:
             async for call in client.beta.sessions.events.tool_runner(
                 session.id,
                 tools=beta_agent_toolset_20260401(env),
@@ -144,11 +144,11 @@ async def observe_as_self_hosted_worker() -> None:
 
     async def heartbeat(work_id: str, env_id: str, stop: anyio.Event) -> None:
         # Scope the environment key onto a sub-client so each request carries
-        # `Authorization: Bearer <env_key>` and no `X-Api-Key`, inheriting the
-        # parent's timeout / retries / http_client / default_headers. This is
-        # what `EnvironmentWorker` does internally for its heartbeat.
-        scoped = client.copy(auth_token=environment_key, credentials=None)
-        scoped.api_key = None
+        # `Authorization: Bearer <env_key>` in place of the parent's API key,
+        # inheriting the parent's timeout / retries / http_client /
+        # default_headers. A base URL that came from the parent's profile goes
+        # with the parent's credential, so pass it on.
+        scoped = client.copy(auth_token=environment_key, base_url=client.base_url)
         # The first beat claims the lease with NO_HEARTBEAT; later beats echo
         # the server's last value back.
         last = "NO_HEARTBEAT"
@@ -168,7 +168,7 @@ async def observe_as_self_hosted_worker() -> None:
                 await stop.wait()
 
     # The poller claims + acks each work item; with auto_stop=True (the default)
-    # it also calls work.stop when our loop body returns. The lease heartbeat is
+    # it also force-stops the item when our loop body returns. The lease heartbeat is
     # the part tool_runner does not do, so we run it ourselves alongside the loop.
     async for work in client.beta.environments.work.poller(
         environment_id=environment_id,
@@ -176,9 +176,10 @@ async def observe_as_self_hosted_worker() -> None:
     ):
         session_id = work.data.id
 
-        # Passing client + session_id makes AgentToolContext fetch the session's
-        # resolved agent on enter and download each skill into the workdir.
-        async with AgentToolContext(workdir="/workspace", client=client, session_id=session_id) as env:
+        # Fetch the session once and hand it to AgentToolContext: on enter it
+        # downloads each of the session agent's skills into the workdir.
+        session = await client.beta.sessions.retrieve(session_id)
+        async with AgentToolContext(workdir="/workspace", client=client, session=session) as env:
             async with anyio.create_task_group() as tg:
                 stop = anyio.Event()
                 tg.start_soon(heartbeat, work.id, work.environment_id, stop)

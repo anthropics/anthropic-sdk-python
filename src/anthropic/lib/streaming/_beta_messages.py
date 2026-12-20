@@ -1,20 +1,24 @@
 from __future__ import annotations
 
+import json
 import builtins
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Type, Generic, Callable, cast
 from typing_extensions import Self, Iterator, Awaitable, AsyncIterator, assert_never
 
-import httpx
+import httpx2
 from pydantic import BaseModel
 
 from anthropic.types.beta.beta_tool_use_block import BetaToolUseBlock
 from anthropic.types.beta.beta_mcp_tool_use_block import BetaMCPToolUseBlock
 from anthropic.types.beta.beta_server_tool_use_block import BetaServerToolUseBlock
 
-from ..._types import NOT_GIVEN, NotGiven
-from ..._utils import consume_sync_iterator, consume_async_iterator
-from ..._models import build, construct_type, construct_type_unchecked
+from ..._types import NotGiven, not_given
+from ..._utils import is_dict, is_list, consume_sync_iterator, consume_async_iterator
+from ..._compat import cached_property
+from ..._models import construct_type, construct_type_unchecked
+from .._tracing import share_message_snapshot, withhold_message_snapshot
+from ._messages import build
 from ._beta_types import (
     BetaCitationEvent,
     BetaThinkingEvent,
@@ -34,15 +38,18 @@ from ...types.beta.parsed_beta_message import ParsedBetaMessage, ParsedBetaConte
 
 
 class BetaMessageStream(Generic[ResponseFormatT]):
-    text_stream: Iterator[str]
-    """Iterator over just the text deltas in the stream.
+    @cached_property
+    def text_stream(self) -> Iterator[str]:
+        """Iterator over just the text deltas in the stream.
 
-    ```py
-    for text in stream.text_stream:
-        print(text, end="", flush=True)
-    print()
-    ```
-    """
+        ```py
+        for text in stream.text_stream:
+            print(text, end="", flush=True)
+        print()
+        ```
+        """
+        # made on first use, as a generator that is never started would keep the stream in a reference cycle
+        return self.__stream_text__()
 
     def __init__(
         self,
@@ -50,18 +57,25 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
-        self.text_stream = self.__stream_text__()
         self._iterator = self.__stream__()
+        self._message_complete = False
+        self._completed_blocks = 0
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
+        self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
+        share_message_snapshot(raw_stream, self._current_snapshot_or_none)
 
     @property
-    def response(self) -> httpx.Response:
+    def response(self) -> httpx2.Response:
         return self._raw_stream.response
 
     @property
     def request_id(self) -> str | None:
         return self.response.headers.get("request-id")  # type: ignore[no-any-return]
+
+    @property
+    def workspace_id(self) -> str | None:
+        return self.response.headers.get("anthropic-workspace-id")  # type: ignore[no-any-return]
 
     def __next__(self) -> ParsedBetaMessageStreamEvent[ResponseFormatT]:
         return self._iterator.__next__()
@@ -122,20 +136,38 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         """Blocks until the stream has been consumed"""
         consume_sync_iterator(self)
 
-    # properties
     @property
     def current_message_snapshot(self) -> ParsedBetaMessage[ResponseFormatT]:
         assert self.__final_message_snapshot is not None
         return self.__final_message_snapshot
 
+    def _current_snapshot_or_none(self) -> ParsedBetaMessage[ResponseFormatT] | None:
+        return self.__final_message_snapshot
+
     def __stream__(self) -> Iterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
+        request_headers: httpx2.Headers | None = None
         for sse_event in self._raw_stream:
-            self.__final_message_snapshot = accumulate_event(
-                event=sse_event,
-                current_snapshot=self.__final_message_snapshot,
-                request_headers=self.response.request.headers,
-                output_format=self.__output_format,
-            )
+            if self.__final_message_snapshot is None and sse_event.type != "message_start":
+                yield cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", sse_event)
+                continue
+
+            try:
+                if request_headers is None:
+                    request_headers = beta_request_headers(self.response.request)
+                self.__final_message_snapshot = accumulate_event(
+                    event=sse_event,
+                    current_snapshot=self.__final_message_snapshot,
+                    json_bufs=self.__json_bufs,
+                    request_headers=request_headers,
+                    output_format=self.__output_format,
+                )
+            except Exception:
+                withhold_message_snapshot(self._raw_stream)
+                raise
+            if sse_event.type == "content_block_stop":
+                self._completed_blocks += 1
+            elif sse_event.type == "message_stop":
+                self._message_complete = True
 
             events_to_fire = build_events(event=sse_event, message_snapshot=self.current_message_snapshot)
             for event in events_to_fire:
@@ -183,15 +215,18 @@ class BetaMessageStreamManager(Generic[ResponseFormatT]):
 
 
 class BetaAsyncMessageStream(Generic[ResponseFormatT]):
-    text_stream: AsyncIterator[str]
-    """Async iterator over just the text deltas in the stream.
+    @cached_property
+    def text_stream(self) -> AsyncIterator[str]:
+        """Async iterator over just the text deltas in the stream.
 
-    ```py
-    async for text in stream.text_stream:
-        print(text, end="", flush=True)
-    print()
-    ```
-    """
+        ```py
+        async for text in stream.text_stream:
+            print(text, end="", flush=True)
+        print()
+        ```
+        """
+        # made on first use, as a generator that is never started would keep the stream in a reference cycle
+        return self.__stream_text__()
 
     def __init__(
         self,
@@ -199,18 +234,25 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
-        self.text_stream = self.__stream_text__()
         self._iterator = self.__stream__()
+        self._message_complete = False
+        self._completed_blocks = 0
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
+        self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
+        share_message_snapshot(raw_stream, self._current_snapshot_or_none)
 
     @property
-    def response(self) -> httpx.Response:
+    def response(self) -> httpx2.Response:
         return self._raw_stream.response
 
     @property
     def request_id(self) -> str | None:
         return self.response.headers.get("request-id")  # type: ignore[no-any-return]
+
+    @property
+    def workspace_id(self) -> str | None:
+        return self.response.headers.get("anthropic-workspace-id")  # type: ignore[no-any-return]
 
     async def __anext__(self) -> ParsedBetaMessageStreamEvent[ResponseFormatT]:
         return await self._iterator.__anext__()
@@ -271,20 +313,38 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         """Waits until the stream has been consumed"""
         await consume_async_iterator(self)
 
-    # properties
     @property
     def current_message_snapshot(self) -> ParsedBetaMessage[ResponseFormatT]:
         assert self.__final_message_snapshot is not None
         return self.__final_message_snapshot
 
+    def _current_snapshot_or_none(self) -> ParsedBetaMessage[ResponseFormatT] | None:
+        return self.__final_message_snapshot
+
     async def __stream__(self) -> AsyncIterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
+        request_headers: httpx2.Headers | None = None
         async for sse_event in self._raw_stream:
-            self.__final_message_snapshot = accumulate_event(
-                event=sse_event,
-                current_snapshot=self.__final_message_snapshot,
-                request_headers=self.response.request.headers,
-                output_format=self.__output_format,
-            )
+            if self.__final_message_snapshot is None and sse_event.type != "message_start":
+                yield cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", sse_event)
+                continue
+
+            try:
+                if request_headers is None:
+                    request_headers = beta_request_headers(self.response.request)
+                self.__final_message_snapshot = accumulate_event(
+                    event=sse_event,
+                    current_snapshot=self.__final_message_snapshot,
+                    json_bufs=self.__json_bufs,
+                    request_headers=request_headers,
+                    output_format=self.__output_format,
+                )
+            except Exception:
+                withhold_message_snapshot(self._raw_stream)
+                raise
+            if sse_event.type == "content_block_stop":
+                self._completed_blocks += 1
+            elif sse_event.type == "message_stop":
+                self._message_complete = True
 
             events_to_fire = build_events(event=sse_event, message_snapshot=self.current_message_snapshot)
             for event in events_to_fire:
@@ -312,7 +372,7 @@ class BetaAsyncMessageStreamManager(Generic[ResponseFormatT]):
         self,
         api_request: Awaitable[AsyncStream[BetaRawMessageStreamEvent]],
         *,
-        output_format: ResponseFormatT | NotGiven = NOT_GIVEN,
+        output_format: ResponseFormatT | NotGiven = not_given,
     ) -> None:
         self.__stream: BetaAsyncMessageStream[ResponseFormatT] | None = None
         self.__api_request = api_request
@@ -365,7 +425,7 @@ def build_events(
                     )
                 )
         elif event.delta.type == "input_json_delta":
-            if content_block.type == "tool_use" or content_block.type == "mcp_tool_use":
+            if isinstance(content_block, TRACKS_TOOL_INPUT):
                 events_to_fire.append(
                     build(
                         BetaInputJsonEvent,
@@ -381,7 +441,8 @@ def build_events(
                         BetaCitationEvent,
                         type="citation",
                         citation=event.delta.citation,
-                        snapshot=content_block.citations or [],
+                        # a copy, so citations accumulated later don't show up in this event's snapshot
+                        snapshot=list(content_block.citations or []),
                     )
                 )
         elif event.delta.type == "thinking_delta":
@@ -422,7 +483,7 @@ def build_events(
         content_block = message_snapshot.content[event.index]
 
         event_to_fire = build(
-            ParsedBetaContentBlockStopEvent,
+            ParsedBetaContentBlockStopEvent[ResponseFormatT],
             type="content_block_stop",
             index=event.index,
             content_block=content_block,
@@ -430,14 +491,29 @@ def build_events(
 
         events_to_fire.append(event_to_fire)
     else:
-        # we only want exhaustive checking for linters, not at runtime
-        if TYPE_CHECKING:  # type: ignore[unreachable]
-            assert_never(event)
+        events_to_fire.append(cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", event))
 
     return events_to_fire
 
 
-JSON_BUF_PROPERTY = "__json_buf"
+def beta_request_headers(request: httpx2.Request) -> httpx2.Headers:
+    if "anthropic-beta" in request.headers:
+        return request.headers
+
+    # Bedrock carries betas in the body's `anthropic_beta` array rather than the header
+    try:
+        content = request.content
+        body: object = json.loads(content) if b'"anthropic_beta"' in content else None
+    except Exception:
+        return request.headers
+    betas = body.get("anthropic_beta") if is_dict(body) else None
+    if not is_list(betas):
+        return request.headers
+
+    headers = request.headers.copy()
+    headers["anthropic-beta"] = ",".join(beta for beta in betas if isinstance(beta, str))
+    return headers
+
 
 TRACKS_TOOL_INPUT = (
     BetaToolUseBlock,
@@ -450,8 +526,9 @@ def accumulate_event(
     *,
     event: BetaRawMessageStreamEvent,
     current_snapshot: ParsedBetaMessage[ResponseFormatT] | None,
-    request_headers: httpx.Headers,
-    output_format: ResponseFormatT | NotGiven = NOT_GIVEN,
+    json_bufs: dict[int, bytes],
+    request_headers: httpx2.Headers,
+    output_format: ResponseFormatT | NotGiven = not_given,
 ) -> ParsedBetaMessage[ResponseFormatT]:
     if not isinstance(cast(Any, event), BaseModel):
         event = cast(  # pyright: ignore[reportUnnecessaryCast]
@@ -469,13 +546,12 @@ def accumulate_event(
     if current_snapshot is None:
         if event.type == "message_start":
             return cast(
-                ParsedBetaMessage[ResponseFormatT], ParsedBetaMessage.construct(**cast(Any, event.message.to_dict()))
+                "ParsedBetaMessage[ResponseFormatT]", ParsedBetaMessage.construct(**cast(Any, event.message.to_dict()))
             )
 
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')
 
     if event.type == "content_block_start":
-        # TODO: check index
         current_snapshot.content.append(
             cast(
                 Any,  # Pydantic does not support generic unions at runtime
@@ -495,10 +571,7 @@ def accumulate_event(
             if isinstance(content, TRACKS_TOOL_INPUT):
                 from jiter import from_json
 
-                # we need to keep track of the raw JSON string as well so that we can
-                # re-parse it for each delta, for now we just store it as an untyped
-                # property on the snapshot
-                json_buf = cast(bytes, getattr(content, JSON_BUF_PROPERTY, b""))
+                json_buf = json_bufs.get(event.index, b"")
                 json_buf += bytes(event.delta.partial_json, "utf-8")
 
                 if json_buf:
@@ -514,7 +587,7 @@ def accumulate_event(
                             f"Unable to parse tool parameter JSON from model. Please retry your request or adjust your prompt. Error: {e}. JSON: {json_buf.decode('utf-8')}"
                         ) from e
 
-                setattr(content, JSON_BUF_PROPERTY, json_buf)
+                json_bufs[event.index] = json_buf
         elif event.delta.type == "citations_delta":
             if content.type == "text":
                 if not content.citations:
@@ -540,15 +613,22 @@ def accumulate_event(
         if content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":
-        current_snapshot.container = event.delta.container
         current_snapshot.stop_reason = event.delta.stop_reason
         current_snapshot.stop_sequence = event.delta.stop_sequence
-        if event.delta.stop_details is not None:
-            current_snapshot.stop_details = event.delta.stop_details
+        current_snapshot.stop_details = event.delta.stop_details
+        if event.delta.container is not None:
+            current_snapshot.container = event.delta.container
         current_snapshot.usage.output_tokens = event.usage.output_tokens
-        current_snapshot.context_management = event.context_management
+        if event.context_management is not None:
+            current_snapshot.context_management = event.context_management
+        # only sent on `message_delta` after a mid-stream fallback, in which case it
+        # replaces the `message_start` value; otherwise that value must survive
+        if event.input_transformations is not None:
+            current_snapshot.input_transformations = event.input_transformations
 
-        # Update other usage fields if they exist in the event
+        # Usage counts on a message_delta are cumulative totals, so they overwrite rather
+        # than add; optional ones are omitted when not applicable, in which case the
+        # message_start value must survive.
         if event.usage.input_tokens is not None:
             current_snapshot.usage.input_tokens = event.usage.input_tokens
         if event.usage.cache_creation_input_tokens is not None:
@@ -557,7 +637,11 @@ def accumulate_event(
             current_snapshot.usage.cache_read_input_tokens = event.usage.cache_read_input_tokens
         if event.usage.server_tool_use is not None:
             current_snapshot.usage.server_tool_use = event.usage.server_tool_use
+        if event.usage.output_tokens_details is not None:
+            current_snapshot.usage.output_tokens_details = event.usage.output_tokens_details
         if event.usage.iterations is not None:
             current_snapshot.usage.iterations = event.usage.iterations
+        if event.usage.fallback_credit is not None:
+            current_snapshot.usage.fallback_credit = event.usage.fallback_credit
 
     return current_snapshot

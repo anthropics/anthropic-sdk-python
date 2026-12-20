@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union, Iterable
@@ -15,6 +13,7 @@ __all__ = ["BetaManagedAgentsSessionAgentUpdateParam", "Tool"]
 Tool: TypeAlias = Union[
     BetaManagedAgentsAgentToolset20260401Params, BetaManagedAgentsMCPToolsetParams, BetaManagedAgentsCustomToolParams
 ]
+"""Union type for tool configurations in the tools array."""
 
 
 class BetaManagedAgentsSessionAgentUpdateParam(TypedDict, total=False):

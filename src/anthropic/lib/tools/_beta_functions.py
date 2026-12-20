@@ -5,6 +5,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Union, Generic, TypeVar, Callable, Iterable, Coroutine, cast, overload
 from inspect import isawaitable, isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
+from traceback import walk_tb
 from collections.abc import Awaitable
 from typing_extensions import Literal, TypeAlias, override
 
@@ -28,19 +29,21 @@ BetaFunctionToolResultType: TypeAlias = Union[str, Iterable[BetaContent]]
 
 
 class ToolError(Exception):
-    """Error that can be raised from a tool to return structured content with ``is_error: True``.
+    """Error that can be raised from a tool to return structured content with `is_error: True`.
 
-    When the tool runner catches this error, it will use the :attr:`content`
-    property as the tool result instead of ``repr(exc)``.
+    When the tool runner catches this error, it will use the `content`
+    property as the tool result instead of `repr(exc)`.
 
-    Example::
+    Example:
 
-        raise ToolError(
-            [
-                {"type": "text", "text": "Error details here"},
-                {"type": "image", "source": {"type": "base64", "data": "...", "media_type": "image/png"}},
-            ]
-        )
+    ```py
+    raise ToolError(
+        [
+            {"type": "text", "text": "Error details here"},
+            {"type": "image", "source": {"type": "base64", "data": "...", "media_type": "image/png"}},
+        ]
+    )
+    ```
     """
 
     content: BetaFunctionToolResultType
@@ -80,7 +83,10 @@ class BetaBuiltinFunctionTool(ABC):
         raw = self.to_dict()
         if "mcp_server_name" in raw:
             return raw["mcp_server_name"]
-        return raw["name"]
+        name = raw.get("name")
+        if name is None:
+            raise ValueError(f"Tool of type {raw.get('type')!r} does not have a name")
+        return name
 
 
 class BetaAsyncBuiltinFunctionTool(ABC):
@@ -95,7 +101,10 @@ class BetaAsyncBuiltinFunctionTool(ABC):
         raw = self.to_dict()
         if "mcp_server_name" in raw:
             return raw["mcp_server_name"]
-        return raw["name"]
+        name = raw.get("name")
+        if name is None:
+            raise ValueError(f"Tool of type {raw.get('type')!r} does not have a name")
+        return name
 
 
 class BaseFunctionTool(Generic[CallableT]):
@@ -118,22 +127,22 @@ class BaseFunctionTool(Generic[CallableT]):
     Which runners actually invoke it differs — check before relying on it for a
     stateful tool:
 
-    - ``SessionToolRunner`` (``client.beta.sessions.events.tool_runner(...)``)
-      and the :class:`~anthropic.lib.environments.EnvironmentWorker` built on it
-      **do** call ``close`` when the run ends.
-    - The Messages :class:`BetaToolRunner` / ``BetaAsyncToolRunner``
-      (``client.beta.messages.tool_runner(...)``) does **not** call ``close``.
-      A stateful tool (e.g. the ``bash`` tool's subprocess) handed to the
+    - `SessionToolRunner` (`client.beta.sessions.events.tool_runner(...)`)
+      and the `anthropic.lib.environments.EnvironmentWorker` built on it
+      **do** call `close` when the run ends.
+    - The Messages `BetaToolRunner` / `BetaAsyncToolRunner`
+      (`client.beta.messages.tool_runner(...)`) does **not** call `close`.
+      A stateful tool (e.g. the `bash` tool's subprocess) handed to the
       Messages tool runner therefore leaks its resource — run it under
-      ``SessionToolRunner`` / the environment worker instead.
+      `SessionToolRunner` / the environment worker instead.
     """
 
     _context_manager: object | None = None
-    """Set by :func:`beta_tool` / :func:`beta_async_tool` when the tool was
+    """Set by `beta_tool` / `beta_async_tool` when the tool was
     defined as a (sync/async) context manager: the *entered* context manager
-    whose ``__exit__`` / ``__aexit__`` the tool-runner cleanup path drives on the
-    way out. Additive to :attr:`close` — both run if both are present, so other
-    tool-runner consumers that only set ``close`` keep working unchanged.
+    whose `__exit__` / `__aexit__` the tool-runner cleanup path drives on the
+    way out. Additive to `close` — both run if both are present, so other
+    tool-runner consumers that only set `close` keep working unchanged.
     """
 
     def __init__(
@@ -243,7 +252,6 @@ class BaseFunctionTool(Generic[CallableT]):
                 if not properties or not is_dict(properties):
                     return schema
 
-                # Add parameter descriptions from docstring
                 for param in self._parsed_docstring.params:
                     prop_schema = properties.get(param.arg_name)
                     if not prop_schema or not is_dict(prop_schema):
@@ -261,6 +269,17 @@ class BaseFunctionTool(Generic[CallableT]):
     def _adapter(self) -> TypeAdapter[Any]:
         return TypeAdapter(self._func_with_validate)
 
+    def _invalid_arguments_message(self, exc: pydantic.ValidationError) -> str:
+        message = f"Invalid arguments for function {self.name}"
+
+        # A frame of the function means that its arguments were valid and its body raised the error, which may be
+        # about data the model did not write.
+        code = getattr(self.func, "__code__", None)
+        if code is None or any(frame.f_code is code for frame, _ in walk_tb(exc.__traceback__)):
+            return message
+
+        return f"{message}: {input_problems(exc)}"
+
 
 class BetaFunctionTool(BaseFunctionTool[FunctionT]):
     def call(self, input: object) -> BetaFunctionToolResultType:
@@ -271,9 +290,9 @@ class BetaFunctionTool(BaseFunctionTool[FunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return self._func_with_validate(**cast(Any, input))
+            return cast(Function, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            raise ValueError(self._invalid_arguments_message(e)) from e
 
 
 class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
@@ -285,17 +304,17 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
             raise TypeError(f"Input must be a dictionary, got {type(input).__name__}")
 
         try:
-            return await self._func_with_validate(**cast(Any, input))
+            return await cast(AsyncFunction, self._func_with_validate)(**cast(Any, input))
         except pydantic.ValidationError as e:
-            raise ValueError(f"Invalid arguments for function {self.name}") from e
+            raise ValueError(self._invalid_arguments_message(e)) from e
 
 
 def _is_sync_cm_factory(fn: object) -> bool:
-    """True when ``fn`` is a function produced by :func:`contextlib.contextmanager`.
+    """True when `fn` is a function produced by `contextlib.contextmanager`.
 
-    ``contextmanager`` wraps the generator function with ``functools.wraps``, so
-    the original generator function is reachable as ``__wrapped__`` — the same
-    signal :mod:`inspect` itself uses. We never call ``fn`` to find out, so a
+    `contextmanager` wraps the generator function with `functools.wraps`, so
+    the original generator function is reachable as `__wrapped__` — the same
+    signal `inspect` itself uses. We never call `fn` to find out, so a
     plain tool function is never accidentally invoked during detection.
     """
     wrapped = getattr(fn, "__wrapped__", None)
@@ -303,7 +322,7 @@ def _is_sync_cm_factory(fn: object) -> bool:
 
 
 def _is_async_cm_factory(fn: object) -> bool:
-    """True when ``fn`` is a function produced by :func:`contextlib.asynccontextmanager`."""
+    """True when `fn` is a function produced by `contextlib.asynccontextmanager`."""
     wrapped = getattr(fn, "__wrapped__", None)
     return wrapped is not None and isasyncgenfunction(wrapped)
 
@@ -311,11 +330,11 @@ def _is_async_cm_factory(fn: object) -> bool:
 async def aclose_runnable_tool(tool: object) -> None:
     """Run a runnable tool's optional cleanup.
 
-    Drives the legacy ``aclose`` / ``close`` attribute (awaited if it returns an
+    Drives the legacy `aclose` / `close` attribute (awaited if it returns an
     awaitable) and, when the tool was defined as a context manager via
-    :func:`beta_tool` / :func:`beta_async_tool`, its ``__exit__`` /
-    ``__aexit__``. Both run when both are present — the context-manager support
-    is purely additive to ``close``. Exceptions are logged, never raised, so one
+    `beta_tool` / `beta_async_tool`, its `__exit__` /
+    `__aexit__`. Both run when both are present — the context-manager support
+    is purely additive to `close`. Exceptions are logged, never raised, so one
     tool's bad cleanup can't abort another tool's.
     """
     closer = getattr(tool, "aclose", None) or getattr(tool, "close", None)
@@ -408,6 +427,11 @@ def beta_tool(
 
     @function_tool(name="custom_name")
     def my_func(x: int) -> str: ...
+
+    `SessionToolRunner` and `EnvironmentWorker` call the function on a
+    worker thread. A `@contextmanager` tool is entered at decoration time and
+    exited by the runner's cleanup, both off that thread, so avoid thread-bound
+    resources such as a default `sqlite3` connection in `__enter__`.
     """
     if _compat.PYDANTIC_V1:
         raise RuntimeError("Tool functions are only supported with Pydantic v2")
@@ -547,13 +571,12 @@ def beta_async_tool(
             # tool callable. Entering it requires awaiting, which the decorator
             # can't do, so enter lazily on first call and cache the result; the
             # parameters can't be inferred until then, so an explicit
-            # ``input_schema`` is required.
+            # `input_schema` is required.
             if input_schema is None:
                 raise TypeError(
                     "an @asynccontextmanager tool needs an explicit input_schema= "
                     "(its parameters can't be inferred until the context manager is entered)"
                 )
-            cm = cast(Any, fn)()
             state: dict[str, Any] = {"validated": None, "entered": False}
             enter_lock = anyio.Lock()
             tool_box: list[BetaAsyncFunctionTool[AsyncFunctionT]] = []
@@ -562,6 +585,7 @@ def beta_async_tool(
                 if not state["entered"]:
                     async with enter_lock:
                         if not state["entered"]:
+                            cm = cast(Any, fn)()
                             inner = await cm.__aenter__()
                             state["validated"] = pydantic.validate_call(inner)
                             state["entered"] = True
@@ -611,3 +635,14 @@ def beta_async_tool(
 
 BetaRunnableTool = Union[BetaFunctionTool[Any], BetaBuiltinFunctionTool]
 BetaAsyncRunnableTool = Union[BetaAsyncFunctionTool[Any], BetaAsyncBuiltinFunctionTool]
+
+
+def input_problems(exc: pydantic.ValidationError) -> str:
+    """Returns every failed field as `loc: message`, so that the model can correct all of them in one round trip. The
+    `input` of each error is left out."""
+    problems: list[str] = []
+    for error in exc.errors():
+        where = ".".join(str(part) for part in error["loc"])
+        first = error["msg"].splitlines()[0] if error["msg"] else "invalid input"
+        problems.append(f"{where}: {first}" if where else first)
+    return "; ".join(problems) or "invalid input"

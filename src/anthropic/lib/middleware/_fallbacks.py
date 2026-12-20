@@ -19,7 +19,7 @@ from typing import (
 from contextvars import Token, ContextVar
 from typing_extensions import Literal, override
 
-import httpx
+import httpx2
 
 from ..._utils import is_dict
 from ..._models import BaseModel
@@ -28,12 +28,13 @@ from ..._response import APIResponse, AsyncAPIResponse
 from ..._streaming import Stream, AsyncStream, ServerSentEvent
 from ..._exceptions import AnthropicError
 from ..._middleware import CallNext, Middleware, AsyncCallNext
-from ..._base_client import merge_headers
+from ..._base_client import build_headers, merge_headers
 from ...types.message import Message
 from .._stainless_helpers import helper_header
 from ...types.beta.beta_message import BetaMessage
 from ...types.anthropic_beta_param import AnthropicBetaParam
 from ...types.beta.beta_fallback_param import BetaFallbackParam
+from ...types.beta.beta_fallback_credit_token_param import BetaFallbackCreditTokenParam
 
 __all__ = [
     "BetaFallbackState",
@@ -45,8 +46,19 @@ log: logging.Logger = logging.getLogger("anthropic.lib.middleware")
 
 _MESSAGES_PATH = "/v1/messages"
 
-DEFAULT_BETAS: tuple[AnthropicBetaParam, ...] = ("fallback-credit-2026-06-01",)
+CAPACITY_ERROR_STATUSES = (429, 529)
+
+DEFAULT_BETAS: tuple[AnthropicBetaParam, ...] = ("fallback-credit-2026-07-01",)
 """Betas sent by default; override with the `betas` option."""
+
+
+def _credit_token_param(token: str) -> BetaFallbackCreditTokenParam:
+    """The retry's `fallback_credit_token`, in the object form.
+
+    `best_effort` keeps the retry serving even when redemption fails — a bare
+    string would 400 the hop on any token-layer failure.
+    """
+    return {"token": token, "mode": "best_effort"}
 
 
 class BetaFallbackState:
@@ -100,10 +112,19 @@ class BetaRefusalFallbackMiddleware(Middleware):
     first-party `client.messages` surface carry no `fallback_credit_token`, so
     those requests pass through untouched.
 
+    Each `fallbacks` entry is a patch against the ORIGINAL request params: a
+    field set to a value overrides it, a field explicitly `None` unsets it, an
+    absent field keeps the original value; `output_config` patches its
+    subfields the same way one level deep. Hops never compound — every hop
+    patches the original params, never the previous hop's patched request.
+    A `between_tools` thinking config is sent to a hop as `disabled` unless
+    the entry sets `thinking` itself.
+
     Non-streaming: when a response comes back with `stop_reason: "refusal"`, the
-    request is retried with each entry of `fallbacks` merged over the original
-    params — passing along the refusal's `fallback_credit_token` when it minted
-    one — until a model accepts or the chain is exhausted. A `fallback` seam
+    request is retried with each entry of `fallbacks` applied as a patch to the
+    original params — passing along the refusal's `fallback_credit_token` (in
+    the object form, with `mode: "best_effort"`) when it minted one — until a
+    model accepts or the chain is exhausted. A `fallback` seam
     block per model boundary is prepended to the served message's content —
     the same block shape the streaming splice emits. The served hop's `usage`
     is left verbatim (streaming rewrites it to per-hop `usage.iterations`).
@@ -132,6 +153,10 @@ class BetaRefusalFallbackMiddleware(Middleware):
     `recommended_model` stamped from the final failure (the failed model for
     capacity errors, `null` otherwise). A refusal surfaced to the client rather
     than retried is reported through the `anthropic.lib.middleware` logger.
+
+    A `speed: "fast"` request that falls back to an entry with no `speed`, and
+    is rejected there with a 429 or 529, is retried once on that entry without
+    `speed`. Set `speed: "fast"` on the entry to keep it fast-only.
 
     To keep later requests on the model that accepted, run them inside a shared
     `BetaFallbackState` context; requests sharing that state start directly at
@@ -164,7 +189,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
             betas: Betas added to the `anthropic-beta` header of every `/v1/messages`
                 request this middleware handles — the original request included, since
                 refusals only carry a `fallback_credit_token` when the beta is enabled.
-                Defaults to `("fallback-credit-2026-06-01",)`; pass `()` to send none.
+                Defaults to `("fallback-credit-2026-07-01",)`; pass `()` to send none.
         """
         self._fallbacks = tuple(fallbacks)
         self._betas = DEFAULT_BETAS if betas is None else tuple(betas)
@@ -188,10 +213,13 @@ class BetaRefusalFallbackMiddleware(Middleware):
         # markers — the server rejects them as unknown tags — so a history that
         # replays them is rewritten without them.
         body = _strip_seam_blocks(body)
-        initial_body = body if start_index == -1 else {**body, **self._fallbacks[start_index]}
+        initial_body = body if start_index == -1 else _apply_hop(body, self._fallbacks[start_index])
         initial_request = request.copy(body=initial_body)
 
-        response = call_next(initial_request)
+        if start_index == -1:
+            response = call_next(initial_request)
+        else:
+            response, _ = send_hop(initial_request, self._fallbacks[start_index], call_next)
         if not response.http_response.is_success:
             return response
 
@@ -203,7 +231,8 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 return response
             return self._splice_fallback_stream(
                 request=initial_request,
-                body=initial_body,
+                body=body,
+                initial_model=str(initial_body.get("model") or ""),
                 response=response,
                 call_next=call_next,
                 first_hop=first_hop,
@@ -223,9 +252,10 @@ class BetaRefusalFallbackMiddleware(Middleware):
             pin(index)
             token = _credit_token(message)
             category = _refusal_category(message)
-            res = call_next(request.copy(body=_merged_body(body, self._fallbacks[index], token)))
+            entry = self._fallbacks[index]
+            res, _ = send_hop(request.copy(body=_merged_body(body, entry, token)), entry, call_next)
             if res.http_response.is_success:
-                to_model = str(self._fallbacks[index]["model"])
+                to_model = str(entry["model"])
                 seams.append(_seam_block(from_model, to_model, category))
                 from_model = to_model
 
@@ -256,10 +286,13 @@ class BetaRefusalFallbackMiddleware(Middleware):
         # markers — the server rejects them as unknown tags — so a history that
         # replays them is rewritten without them.
         body = _strip_seam_blocks(body)
-        initial_body = body if start_index == -1 else {**body, **self._fallbacks[start_index]}
+        initial_body = body if start_index == -1 else _apply_hop(body, self._fallbacks[start_index])
         initial_request = request.copy(body=initial_body)
 
-        response = await call_next(initial_request)
+        if start_index == -1:
+            response = await call_next(initial_request)
+        else:
+            response, _ = await async_send_hop(initial_request, self._fallbacks[start_index], call_next)
         if not response.http_response.is_success:
             return response
 
@@ -271,7 +304,8 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 return response
             return self._splice_fallback_stream_async(
                 request=initial_request,
-                body=initial_body,
+                body=body,
+                initial_model=str(initial_body.get("model") or ""),
                 response=response,
                 call_next=call_next,
                 first_hop=first_hop,
@@ -291,9 +325,10 @@ class BetaRefusalFallbackMiddleware(Middleware):
             pin(index)
             token = _credit_token(message)
             category = _refusal_category(message)
-            res = await call_next(request.copy(body=_merged_body(body, self._fallbacks[index], token)))
+            entry = self._fallbacks[index]
+            res, _ = await async_send_hop(request.copy(body=_merged_body(body, entry, token)), entry, call_next)
             if res.http_response.is_success:
-                to_model = str(self._fallbacks[index]["model"])
+                to_model = str(entry["model"])
                 seams.append(_seam_block(from_model, to_model, category))
                 from_model = to_model
 
@@ -309,16 +344,16 @@ class BetaRefusalFallbackMiddleware(Middleware):
     def _applicable_body(self, request: APIRequest) -> dict[str, Any] | None:
         """The request's JSON body when this middleware applies to it, `None` otherwise."""
         body = _as_dict(request.json)
-        url = httpx.URL(request.url)
+        url = httpx2.URL(request.url)
         if (
             # an empty chain disables this middleware
             not self._fallbacks
             # this middleware only applies to the beta messages API
-            # (`client.beta.messages`, marked by the `beta=true` query param) —
+            # (`client.beta.messages`, marked by the `beta` qualifier) —
             # only the beta surface mints fallback credit tokens
             or request.method.lower() != "post"
             or url.path != _MESSAGES_PATH
-            or url.params.get("beta") != "true"
+            or (request.options.qualifiers or {}).get("beta") != "true"
             or body is None
         ):
             return None
@@ -326,7 +361,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
             raise AnthropicError(
                 "Sending the `fallbacks:` request param is not supported when using the "
                 "`BetaRefusalFallbackMiddleware`. You should either remove the middleware and send `fallbacks:` with the "
-                "`server-side-fallback-2026-06-01` beta header to let the API handle refusal fallbacks, or omit the "
+                "`server-side-fallback-2026-07-01` beta header to let the API handle refusal fallbacks, or omit the "
                 "`fallbacks:` param if you'd like `BetaRefusalFallbackMiddleware` to handle "
                 "fallbacks on the client side."
             )
@@ -370,6 +405,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
         *,
         request: APIRequest,
         body: dict[str, Any],
+        initial_model: str,
         response: APIResponse[Any],
         call_next: CallNext,
         first_hop: int,
@@ -378,12 +414,17 @@ class BetaRefusalFallbackMiddleware(Middleware):
         """Wrap the refusable stream in a response whose body passes events through
         until a retryable refusal, then splices the fallback chain's events on.
 
+        `body` is the original request params — every hop patches it, never the
+        previous hop's patched body; `initial_model` is the model the initial
+        request actually queried (the pinned entry's when a state pin applied).
+
         Closing the returned response (or the `Stream` parsed from it) tears down
         whichever stream is being read and abandons any in-flight fallback request.
         """
         frames = self._spliced_frames(
             request=request,
             body=body,
+            initial_model=initial_model,
             response=response,
             call_next=call_next,
             first_hop=first_hop,
@@ -404,6 +445,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
         *,
         request: APIRequest,
         body: dict[str, Any],
+        initial_model: str,
         response: AsyncAPIResponse[Any],
         call_next: AsyncCallNext,
         first_hop: int,
@@ -412,6 +454,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
         frames = self._spliced_frames_async(
             request=request,
             body=body,
+            initial_model=initial_model,
             response=response,
             call_next=call_next,
             first_hop=first_hop,
@@ -460,6 +503,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
         *,
         request: APIRequest,
         body: dict[str, Any],
+        initial_model: str,
         response: APIResponse[Any],
         call_next: CallNext,
         first_hop: int,
@@ -467,7 +511,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
     ) -> Generator[bytes, None, None]:
         fallbacks = self._fallbacks
         # the response whose body is currently being consumed; closed on teardown
-        current: httpx.Response | None = response.http_response
+        current: httpx2.Response | None = response.http_response
 
         try:
             # --- stream A: pass through until a chainable refusal ---
@@ -488,7 +532,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
             current = None
 
             # --- fallback chain: try each entry in order ---
-            chain = _ChainState.begin(body, outcome)
+            chain = _ChainState.begin(body, initial_model, outcome)
 
             for hop in range(first_hop, len(fallbacks)):
                 entry = fallbacks[hop]
@@ -508,7 +552,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 for attempt in range(2):
                     hop_request = request.copy(body=chain.hop_body(entry, continuation))
                     try:
-                        res_b = call_next(hop_request)
+                        res_b, entry = send_hop(hop_request, entry, call_next)
                     except Exception as err:
                         log.error(
                             "anthropic-sdk: BetaRefusalFallbackMiddleware: fallback request to %s failed: %s",
@@ -583,6 +627,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
         *,
         request: APIRequest,
         body: dict[str, Any],
+        initial_model: str,
         response: AsyncAPIResponse[Any],
         call_next: AsyncCallNext,
         first_hop: int,
@@ -590,7 +635,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
     ) -> AsyncGenerator[bytes, None]:
         fallbacks = self._fallbacks
         # the response whose body is currently being consumed; closed on teardown
-        current: httpx.Response | None = response.http_response
+        current: httpx2.Response | None = response.http_response
 
         try:
             # --- stream A: pass through until a chainable refusal ---
@@ -612,7 +657,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
             await stream_a.aclose()
             current = None
 
-            chain = _ChainState.begin(body, outcome)
+            chain = _ChainState.begin(body, initial_model, outcome)
 
             for hop in range(first_hop, len(fallbacks)):
                 entry = fallbacks[hop]
@@ -626,7 +671,7 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 for attempt in range(2):
                     hop_request = request.copy(body=chain.hop_body(entry, continuation))
                     try:
-                        res_b = await call_next(hop_request)
+                        res_b, entry = await async_send_hop(hop_request, entry, call_next)
                     except Exception as err:
                         log.error(
                             "anthropic-sdk: BetaRefusalFallbackMiddleware: fallback request to %s failed: %s",
@@ -693,9 +738,6 @@ class BetaRefusalFallbackMiddleware(Middleware):
                 await current.aclose()
 
 
-# --- hop consumption ---------------------------------------------------------
-
-
 class _Refusal(BaseModel):
     token: Optional[str]
     """The minted credit token; `None` for a token-less start-of-stream refusal."""
@@ -708,6 +750,11 @@ class _Refusal(BaseModel):
     event: Dict[str, Any]
     """The suppressed refusal `message_delta` event, verbatim — replayed if every
     remaining entry fails over HTTP."""
+
+    suppressed_start_message: Optional[Dict[str, Any]] = None
+    """The `message` object from a spliced fallback hop's suppressed `message_start`
+    event. Retained so its `input_transformations` field can be forwarded onto the
+    replayed refusal `message_delta` event."""
 
 
 class _SpliceInfo(BaseModel):
@@ -766,7 +813,8 @@ class _HopReader:
 
     A spliced hop has its block indices shifted by `index_base` and its
     terminal message_delta's usage rewritten to the `usage.iterations` chain
-    shape.
+    shape. When its `message_start` was not re-emitted, its
+    `input_transformations` are copied onto that message_delta.
 
     A refusal that can be chained — an entry remains, and either a
     `fallback_credit_token` was minted or nothing has streamed yet — ends the
@@ -878,6 +926,7 @@ class _HopReader:
                             has_prefill_claim=details is not None and details.get("fallback_has_prefill_claim") is True,
                             usage=usage,
                             event=event,
+                            suppressed_start_message=self._suppressed_start_message(),
                         ),
                         model=self._model,
                         start_event=self._start_event,
@@ -905,20 +954,16 @@ class _HopReader:
                     stop_details = _as_dict(delta.get("stop_details"))
                     if stop_details is not None:
                         stop_details.setdefault("recommended_model", None)
-                # Terminal hop. Replace iterations, don't append: this hop's own
-                # message_delta self-reports its iterations without a `model` (a
-                # fresh non-fallback request doesn't know it served a chain).
-                # Server-side `fallbacks` relabels the whole chain instead —
-                # refused hops as `message`, the serving hop as
-                # `fallback_message` — so the recorded chain replaces the
-                # self-report, with this hop's own entry relabeled as the
-                # `fallback_message` completer.
+                # Terminal hop. Its request doesn't know it served a chain, so its
+                # self-report has neither the refused hops nor the `fallback_message`
+                # label that server-side `fallbacks` gives.
                 usage = _as_dict(event.get("usage")) or {}
                 usage["iterations"] = [
                     *splice.iterations,
-                    _serving_iteration_entry(usage, splice.model),
+                    *_serving_iteration_entries(usage, self._start_usage, splice.model),
                 ]
                 event["usage"] = usage
+                _forward_input_transformations(event, self._suppressed_start_message())
                 return [*frames, _emit("message_delta", event)]
             return [*frames, _passthrough_sse(sse)]
 
@@ -929,6 +974,14 @@ class _HopReader:
         # message_stop, ping, error, unrecognised — and for stream A every
         # event — pass through in their original wire bytes.
         return [_passthrough_sse(sse)]
+
+    def _suppressed_start_message(self) -> dict[str, Any] | None:
+        """`message` from this fallback's `message_start` when it was not
+        re-emitted because the caller already received a `message_start`.
+        `None` for stream A, whose start is always emitted."""
+        if self._splice is None or not self._wire_open or self._start_event is None:
+            return None
+        return _as_dict(self._start_event.get("message"))
 
     def _open(self) -> list[bytes]:
         """Open the wire for this hop: its message_start (raw for stream A;
@@ -974,7 +1027,7 @@ class _HopReader:
         )
 
 
-def _drive_hop(response: httpx.Response, reader: _HopReader) -> Generator[bytes, None, _HopOutcome]:
+def _drive_hop(response: httpx2.Response, reader: _HopReader) -> Generator[bytes, None, _HopOutcome]:
     """Feed one hop's SSE events through `reader`, yielding the frames to forward."""
     for sse in Stream.raw_events(response):
         for frame in reader.feed(sse):
@@ -986,7 +1039,7 @@ def _drive_hop(response: httpx.Response, reader: _HopReader) -> Generator[bytes,
     return reader.finish()
 
 
-async def _drive_hop_async(response: httpx.Response, reader: _HopReader) -> AsyncIterator[bytes]:
+async def _drive_hop_async(response: httpx2.Response, reader: _HopReader) -> AsyncIterator[bytes]:
     """Feed one hop's SSE events through `reader`, yielding the frames to forward.
 
     The outcome is read from `reader.finish()` afterwards — async generators
@@ -1015,8 +1068,9 @@ class _ChainState:
     wire when the primary declined pre-stream."""
 
     primary_model: str
-    """The model string the caller sent, alias or canonical — echoed by the first
-    seam's `from.model` and the first iterations entry."""
+    """The model string the initial request queried (alias or canonical; the
+    pinned entry's when a state pin applied) — echoed by the first seam's
+    `from.model` and the first iterations entry."""
 
     token: str | None
     base: List[Any]
@@ -1025,20 +1079,24 @@ class _ChainState:
     last_refusal: _Refusal
     last_start_event: Dict[str, Any] | None
     iterations: List[Dict[str, Any]]
-    """One `message` entry per hop that was reached and declined, in order — the
-    primary first. Failed hops are skipped (no usage came back); the serving hop
-    is appended as `fallback_message` when its message_delta arrives."""
+    """The entries of each hop that was reached and declined, in order — the
+    primary first. Failed hops are skipped (no usage came back); the serving hop's
+    are appended when its message_delta arrives."""
 
     def __init__(self, body: dict[str, Any]) -> None:
         self._body = body
         self._pending_seams: list[bytes] = []
 
     @classmethod
-    def begin(cls, body: dict[str, Any], outcome: _HopOutcome) -> _ChainState:
-        """The chain state after stream A's chainable refusal."""
+    def begin(cls, body: dict[str, Any], initial_model: str, outcome: _HopOutcome) -> _ChainState:
+        """The chain state after stream A's chainable refusal.
+
+        `body` is the original request params (pre-pin) — the base every hop
+        patches; `initial_model` is the model the initial request queried.
+        """
         assert outcome.refused is not None
         chain = cls(body)
-        chain.primary_model = str(body.get("model") or "")
+        chain.primary_model = initial_model
         chain.next_index = outcome.next_index
         chain.wire_open = outcome.opened
         start_message = _as_dict((outcome.start_event or {}).get("message"))
@@ -1091,16 +1149,19 @@ class _ChainState:
         return [*self.base, *self.partial]
 
     def hop_body(self, entry: BetaFallbackParam, continuation: list[Any]) -> dict[str, Any]:
-        """The hop's request body: the refused request's, with the entry's
-        overrides merged over it and extended by the continuation.
+        """The hop's request body: the entry applied as a patch against the
+        ORIGINAL request params (never a previous hop's patched body), extended
+        by the continuation.
 
         The server-side `fallbacks` param is stripped — it is mutually exclusive
         with a credit-token retry. When the refusal granted no prefill claim the
         appended turn is omitted entirely and the same-body form is sent.
         """
-        body: dict[str, Any] = {key: value for key, value in {**self._body, **entry}.items() if key != "fallbacks"}
+        body: dict[str, Any] = {
+            key: value for key, value in _apply_hop(self._body, entry).items() if key != "fallbacks"
+        }
         if self.token is not None:
-            body["fallback_credit_token"] = self.token
+            body["fallback_credit_token"] = _credit_token_param(self.token)
         if continuation:
             messages = body.get("messages")
             body["messages"] = [
@@ -1125,8 +1186,9 @@ class _ChainState:
         """Degrade to the suppressed refusal when every remaining entry failed
         over HTTP: replay its message_delta verbatim — `recommended_model`
         stamped from the final failure (the failed model for capacity errors,
-        `null` otherwise) and `usage.iterations` carrying the recorded chain —
-        then message_stop.
+        `null` otherwise), `usage.iterations` carrying the recorded chain, and
+        `input_transformations` copied from a `message_start` that was not
+        re-emitted — then message_stop.
         """
         frames: list[bytes] = []
         if not self.wire_open and self.last_start_event is not None:
@@ -1142,46 +1204,66 @@ class _ChainState:
         if delta is not None:
             details = _as_dict(delta.get("stop_details"))
             if details is not None:
-                details["recommended_model"] = failure.model if failure.status in (429, 529) else None
+                details["recommended_model"] = failure.model if failure.status in CAPACITY_ERROR_STATUSES else None
         usage = _as_dict(event.get("usage")) or {}
         usage["iterations"] = _copy.deepcopy(self.iterations)
         event["usage"] = usage
+        _forward_input_transformations(event, self.last_refusal.suppressed_start_message)
         frames.append(_emit("message_delta", event))
         frames.append(_emit("message_stop", {"type": "message_stop"}))
         return frames
 
 
+def _forward_input_transformations(event: dict[str, Any], suppressed_start_message: dict[str, Any] | None) -> None:
+    """Copy `input_transformations` from a fallback's `message_start` that was
+    not re-emitted onto the emitted `message_delta`, matching what a server-side
+    mid-stream fallback sends. A list already on the delta is kept."""
+    if suppressed_start_message is None or "input_transformations" in event:
+        return
+    if "input_transformations" in suppressed_start_message:
+        event["input_transformations"] = _copy.deepcopy(suppressed_start_message["input_transformations"])
+
+
 def _declined_iteration_entries(refusal: _Refusal, model_label: str) -> list[dict[str, Any]]:
     """The `usage.iterations` entries a declined hop contributes to the chain.
 
-    The hop's refusal self-reports its iterations: adopt them, retyped to
-    `message` (every one of them declined — a server-stitched envelope labels
-    its last hop `fallback_message`). A single-entry self-report describes the
+    The hop's refusal self-reports its iterations: adopt them, with a
+    server-stitched envelope's `fallback_message` retyped to `message`, since
+    that hop declined too. A single-entry self-report describes the
     hop itself and gains its model — `model_label`, the caller-spelled primary
     or the chain entry's id — when the wire didn't name one; a multi-entry
     self-report (a server-tool loop) is kept verbatim. Without a self-report,
     one entry is built from the refusal's usage.
     """
-    reported = refusal.usage.get("iterations")
-    if isinstance(reported, list) and reported:
-        dict_entries = (_as_dict(entry) for entry in cast("List[Any]", reported))
-        entries: list[dict[str, Any]] = [{**entry, "type": "message"} for entry in dict_entries if entry is not None]
-        if entries:
-            if len(entries) == 1 and not isinstance(entries[0].get("model"), str):
-                entries[0]["model"] = model_label
+    entries = _reported_iteration_entries(refusal.usage)
+    for entry in entries:
+        if entry.get("type") == "fallback_message":
+            entry["type"] = "message"
+    if len(entries) == 1 and not isinstance(entries[0].get("model"), str):
+        entries[0]["model"] = model_label
+    return entries or [_to_iteration_usage("message", model_label, refusal.usage)]
+
+
+def _serving_iteration_entries(
+    delta_usage: dict[str, Any], start_usage: dict[str, Any] | None, model: str
+) -> list[dict[str, Any]]:
+    """The serving hop's self-reported iterations, with its last `message` relabeled
+    as the `fallback_message` completer, or with one built from its usage."""
+    entries = _reported_iteration_entries(delta_usage)
+    for entry in reversed(entries):
+        if entry.get("type") in ("message", "fallback_message"):
+            entry.update(type="fallback_message", model=entry.get("model") or model)
             return entries
-    return [_to_iteration_usage("message", model_label, refusal.usage)]
+    # A hop that only compacted has the compaction's usage in its message_start.
+    usage = delta_usage if entries else _backfill(delta_usage, start_usage)
+    return [*entries, _to_iteration_usage("fallback_message", model, usage)]
 
 
-def _serving_iteration_entry(delta_usage: dict[str, Any], model: str) -> dict[str, Any]:
-    """The serving hop's `fallback_message` completer entry: its own
-    self-reported iteration relabeled, or one built from its delta usage."""
-    reported = delta_usage.get("iterations")
-    if isinstance(reported, list) and reported:
-        last = _as_dict(cast("List[Any]", reported)[-1])
-        if last is not None:
-            return {**last, "type": "fallback_message", "model": last.get("model") or model}
-    return _to_iteration_usage("fallback_message", model, delta_usage)
+def _reported_iteration_entries(usage: dict[str, Any]) -> list[dict[str, Any]]:
+    reported = usage.get("iterations")
+    if not isinstance(reported, list):
+        return []
+    return [{**entry} for entry in map(_as_dict, cast("List[Any]", reported)) if entry is not None]
 
 
 class _BlockTracker:
@@ -1246,9 +1328,6 @@ class _BlockTracker:
         self._open.clear()
 
 
-# --- block accumulation & prefill conversion -------------------------------
-
-
 def _apply_delta(blocks: list[tuple[int, dict[str, Any]]], index: int, delta: dict[str, Any]) -> None:
     """Apply a content_block_delta to the accumulating block at `index`."""
     block = next((block for block_index, block in blocks if block_index == index), None)
@@ -1269,6 +1348,11 @@ def _apply_delta(blocks: list[tuple[int, dict[str, Any]]], index: int, delta: di
         block["thinking"] = str(block.get("thinking") or "") + str(delta.get("thinking") or "")
     elif delta_type == "signature_delta":
         block["signature"] = delta.get("signature")
+    elif delta_type == "compaction_delta":
+        # a single delta carries the block's final values
+        for key in ("content", "encrypted_content"):
+            if key in delta:
+                block[key] = delta[key]
 
 
 def _to_prefill_blocks(response_blocks: list[dict[str, Any]]) -> list[Any]:
@@ -1299,9 +1383,6 @@ def _to_prefill_blocks(response_blocks: list[dict[str, Any]]) -> list[Any]:
     while out and out[-1].get("type") in ("thinking", "redacted_thinking"):
         out.pop()
     return out
-
-
-# --- helpers --------------------------------------------------------------
 
 
 def _strip_seam_blocks(body: dict[str, Any]) -> dict[str, Any]:
@@ -1340,27 +1421,25 @@ def _with_middleware_headers(request: APIRequest, betas: tuple[AnthropicBetaPara
     (skipping values already present) and the middleware's helper-telemetry tag
     appended to `x-stainless-helper`. Single `request.copy()` for both.
     """
-    # httpx.Headers for the case-insensitive read; Omit-valued entries can't be
-    # the beta header's value and are carried over untouched below.
-    current = httpx.Headers({k: v for k, v in request.headers.items() if isinstance(v, str)}).get("anthropic-beta", "")
+    current = build_headers(request.headers)[0].get("anthropic-beta", "")
     existing = {value.strip() for value in current.split(",")}
     additions = dict.fromkeys(str(beta) for beta in betas if str(beta) not in existing)
-    headers = {k: v for k, v in request.headers.items() if k.lower() != "anthropic-beta"}
-    if current or additions:
-        headers["anthropic-beta"] = ", ".join(filter(None, [current, *additions]))
-    return request.copy(headers=merge_headers(headers, helper_header("fallback-refusal-middleware")))
+    beta_header = {"anthropic-beta": ",".join(filter(None, [current, *additions]))} if current or additions else {}
+    return request.copy(
+        headers=merge_headers(request.headers, beta_header, helper_header("fallback-refusal-middleware"))
+    )
 
 
 def _credit_token(message: Message | BetaMessage) -> str | None:
     """The refusal's minted credit token; only the beta surface carries one."""
-    if isinstance(message, BetaMessage) and message.stop_details is not None:
+    if isinstance(message, BetaMessage) and message.stop_details is not None and message.stop_details.type == "refusal":
         return message.stop_details.fallback_credit_token
     return None
 
 
 def _refusal_category(message: Message | BetaMessage) -> str | None:
     """The policy category that caused the refusal; only the beta surface carries one."""
-    if isinstance(message, BetaMessage) and message.stop_details is not None:
+    if isinstance(message, BetaMessage) and message.stop_details is not None and message.stop_details.type == "refusal":
         return message.stop_details.category
     return None
 
@@ -1375,7 +1454,7 @@ def _seam_block(from_model: str, to_model: str, category: str | None) -> dict[st
     }
 
 
-def _seamed_http_response(original: httpx.Response, seams: list[dict[str, Any]]) -> httpx.Response | None:
+def _seamed_http_response(original: httpx2.Response, seams: list[dict[str, Any]]) -> httpx2.Response | None:
     """A copy of the served hop's response with `seams` prepended to its
     `content`, or `None` when the body isn't the expected message shape.
 
@@ -1389,7 +1468,7 @@ def _seamed_http_response(original: httpx.Response, seams: list[dict[str, Any]])
     for header in ("content-encoding", "content-length"):
         if header in headers:
             del headers[header]
-    return httpx.Response(
+    return httpx2.Response(
         status_code=original.status_code,
         headers=headers,
         content=body,
@@ -1427,12 +1506,95 @@ def _prepend_seam_blocks_async(response: AsyncAPIResponse[Any], seams: list[dict
     )
 
 
+def send_hop(
+    request: APIRequest, entry: BetaFallbackParam, call_next: CallNext
+) -> tuple[APIResponse[Any], BetaFallbackParam]:
+    """Send a request built from `entry`, resending it once without `speed` when it
+    inherited `fast` and was rejected with a capacity error. Also returns the entry to
+    build any later resend of the same hop from: `entry`, with `speed` unset if dropped."""
+    response = call_next(request)
+    resend = without_rejected_fast_speed(request, entry, response.status_code)
+    if resend is None:
+        return response, entry
+
+    response.close()
+    return call_next(resend), {**entry, "speed": None}
+
+
+async def async_send_hop(
+    request: APIRequest, entry: BetaFallbackParam, call_next: AsyncCallNext
+) -> tuple[AsyncAPIResponse[Any], BetaFallbackParam]:
+    response = await call_next(request)
+    resend = without_rejected_fast_speed(request, entry, response.status_code)
+    if resend is None:
+        return response, entry
+
+    await response.close()
+    return await call_next(resend), {**entry, "speed": None}
+
+
+def without_rejected_fast_speed(request: APIRequest, entry: BetaFallbackParam, status_code: int) -> APIRequest | None:
+    """The hop's `request` to resend, or `None` when its result stands. `speed` is
+    dropped, not set to `standard`: a model without fast mode rejects the parameter."""
+    body = _as_dict(request.json)
+    if status_code not in CAPACITY_ERROR_STATUSES or "speed" in entry or body is None or body.get("speed") != "fast":
+        return None
+
+    log.warning(
+        "anthropic-sdk: BetaRefusalFallbackMiddleware: fast fallback request to %s was rejected "
+        "(HTTP %s); retrying without `speed`",
+        entry["model"],
+        status_code,
+    )
+    return request.copy(body=_patch(body, {"speed": None}))
+
+
+def _apply_hop(body: dict[str, Any], entry: BetaFallbackParam) -> dict[str, Any]:
+    """`entry` applied as a patch against `body`: a field set to a value
+    overrides it, a field explicitly `None` unsets it (absent from the retried
+    request — not sent as `null`), an absent field keeps the original value.
+
+    `output_config` patches one level deep: its subfields follow the same
+    set / `None`-unsets / absent-keeps rule against the original request's
+    `output_config`; the whole object is dropped when nothing is left.
+
+    A carried `between_tools` thinking config becomes `disabled` unless the
+    entry sets `thinking`: the fallback model may not accept `between_tools`.
+
+    Always a fresh dict; `body` is never mutated."""
+    patched = _patch(body, cast("Dict[str, Any]", entry))
+    thinking = _as_dict(body.get("thinking"))
+    if "thinking" not in entry and thinking is not None and thinking.get("type") == "between_tools":
+        patched["thinking"] = {"type": "disabled"}
+    output_config = _as_dict(entry.get("output_config"))
+    if output_config is not None:
+        merged = _patch(_as_dict(body.get("output_config")) or {}, output_config)
+        if merged:
+            patched["output_config"] = merged
+        else:
+            patched.pop("output_config", None)
+    return patched
+
+
+def _patch(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """`overrides` applied flat against `base`: a key set to a value overrides
+    it, a key explicitly `None` unsets it, an absent key keeps the base value.
+    Always a fresh dict."""
+    patched = dict(base)
+    for key, value in overrides.items():
+        if value is None:
+            patched.pop(key, None)
+        else:
+            patched[key] = value
+    return patched
+
+
 def _merged_body(body: dict[str, Any], fallback: BetaFallbackParam, credit_token: str | None) -> dict[str, Any]:
-    """The non-streaming retry body: the fallback entry merged whole over the
-    original params, plus the refusal's credit token when it minted one."""
-    merged: dict[str, Any] = {**body, **fallback}
+    """The non-streaming retry body: the fallback entry applied as a patch
+    against the original params, plus the refusal's credit token when it minted one."""
+    merged = _apply_hop(body, fallback)
     if credit_token:
-        merged["fallback_credit_token"] = credit_token
+        merged["fallback_credit_token"] = _credit_token_param(credit_token)
     return merged
 
 
@@ -1451,14 +1613,14 @@ def _as_dict(value: object) -> dict[str, Any] | None:
     return cast("Dict[str, Any]", value) if is_dict(value) else None
 
 
-def _read_json(response: httpx.Response) -> Any:
+def _read_json(response: httpx2.Response) -> Any:
     try:
         return json.loads(response.read())
     except Exception:
         return None
 
 
-async def _read_json_async(response: httpx.Response) -> Any:
+async def _read_json_async(response: httpx2.Response) -> Any:
     try:
         return json.loads(await response.aread())
     except Exception:
@@ -1519,8 +1681,8 @@ def _backfill(primary: dict[str, Any] | None, fallback: dict[str, Any] | None) -
 
 
 def _spliced_http_response(
-    original: httpx.Response, stream: httpx.SyncByteStream | httpx.AsyncByteStream
-) -> httpx.Response:
+    original: httpx2.Response, stream: httpx2.SyncByteStream | httpx2.AsyncByteStream
+) -> httpx2.Response:
     """A synthetic response standing in for `original`, with `stream` as its body.
 
     The spliced frames are emitted post-decode, so the original's
@@ -1530,7 +1692,7 @@ def _spliced_http_response(
     for header in ("content-encoding", "content-length"):
         if header in headers:
             del headers[header]
-    return httpx.Response(
+    return httpx2.Response(
         status_code=original.status_code,
         headers=headers,
         stream=stream,
@@ -1538,7 +1700,7 @@ def _spliced_http_response(
     )
 
 
-class _FrameByteStream(httpx.SyncByteStream):
+class _FrameByteStream(httpx2.SyncByteStream):
     def __init__(self, frames: Generator[bytes, None, None]) -> None:
         self._frames = frames
 
@@ -1551,7 +1713,7 @@ class _FrameByteStream(httpx.SyncByteStream):
         self._frames.close()
 
 
-class _AsyncFrameByteStream(httpx.AsyncByteStream):
+class _AsyncFrameByteStream(httpx2.AsyncByteStream):
     def __init__(self, frames: AsyncGenerator[bytes, None]) -> None:
         self._frames = frames
 

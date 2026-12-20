@@ -1,5 +1,3 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 from typing import Union, Optional
@@ -22,6 +20,10 @@ Effort: TypeAlias = Union[
     BetaManagedAgentsEffortXhighParam,
     BetaManagedAgentsEffortMaxParam,
 ]
+"""How hard Claude works on each inference call.
+
+Accepts a bare level string (`"high"`) or `{"type": "high"}`. On create, omitting it resolves the per-model default; on update, omitting it leaves the stored value unchanged.
+"""
 
 
 class BetaManagedAgentsModelConfigParams(TypedDict, total=False):
@@ -42,9 +44,17 @@ class BetaManagedAgentsModelConfigParams(TypedDict, total=False):
     stored value unchanged.
     """
 
+    inference_geo: Optional[str]
+    """Geographic region for model inference.
+
+    When unset, requests fall through to the workspace's default_inference_geo. On
+    update, `model` is whole-object replacement — omitting inference_geo clears it.
+    """
+
     speed: Optional[Literal["standard", "fast"]]
     """Inference speed mode.
 
     `fast` provides significantly faster output token generation at premium pricing.
-    Not all models support `fast`; invalid combinations are rejected at create time.
+    Defaults to `standard`. Not all models support `fast`; invalid combinations are
+    rejected at create time.
     """

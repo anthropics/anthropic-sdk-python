@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Streams a session with ``event_deltas`` enabled and folds the ``event_start``
-/ ``event_delta`` previews into ``agent.message`` snapshots with
-``accumulate_managed_agents_event`` — for callers who want to own the preview
+"""Streams a session with `event_deltas` enabled and folds the `event_start`
+/ `event_delta` previews into `agent.message` snapshots with
+`accumulate_managed_agents_event` — for callers who want to own the preview
 lifecycle themselves.
 """
 
@@ -16,6 +16,10 @@ from anthropic.types.beta.sessions import BetaManagedAgentsAgentMessageEvent
 client = Anthropic()
 
 
+def message_text(event: BetaManagedAgentsAgentMessageEvent) -> str:
+    return "".join(block.text if block.type == "text" else "" for block in event.content)
+
+
 def main() -> None:
     # Create an environment, agent and session.
     environment = client.beta.environments.create(
@@ -25,7 +29,7 @@ def main() -> None:
 
     agent = client.beta.agents.create(
         name="streaming-deltas-manual-example",
-        model="claude-sonnet-4-6",
+        model="claude-sonnet-5-5",
     )
     print("Created agent:", agent.id)
 
@@ -46,8 +50,8 @@ def main() -> None:
         ],
     )
 
-    # Open the event stream with ``event_deltas`` enabled so ``agent.message``
-    # text arrives incrementally as ``event_start`` / ``event_delta`` previews
+    # Open the event stream with `event_deltas` enabled so `agent.message`
+    # text arrives incrementally as `event_start` / `event_delta` previews
     # before the buffered final event.
     print("\nStreaming:")
     with client.beta.sessions.events.stream(
@@ -69,7 +73,7 @@ def main() -> None:
             prev = previews.get(event_id) if event_id is not None else None
             if ev.type == "event_delta" and prev is None:
                 # The preview was already closed (e.g. dropped below at
-                # ``span.model_request_end``) — ignore the stray delta.
+                # `span.model_request_end`) — ignore the stray delta.
                 continue
             preview = accumulate_managed_agents_event(prev, ev)
             if event_id is not None and preview is not None:
@@ -77,15 +81,14 @@ def main() -> None:
 
             if ev.type == "event_delta":
                 if preview is not None and preview.type == "agent.message":
-                    text = "".join(b.text for b in preview.content)
-                    sys.stdout.write(f"\r{text}")
+                    sys.stdout.write(f"\r{message_text(preview)}")
                     sys.stdout.flush()
 
             elif ev.type == "agent.message":
                 assert event_id is not None
                 previews.pop(event_id, None)
                 sys.stdout.write("\n")
-                print("[final]", "".join(b.text for b in ev.content))
+                print("[final]", message_text(ev))
 
             elif ev.type == "span.model_request_end":
                 # The model request ended — any open preview will not get a buffered

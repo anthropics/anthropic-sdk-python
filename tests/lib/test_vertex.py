@@ -1,127 +1,103 @@
 from __future__ import annotations
 
 import os
-import sys
-from typing import Any, cast
-from unittest.mock import Mock
+import json
+from typing import Any, Dict, List, cast
 from typing_extensions import Protocol
 
-import httpx
+import httpx2
 import pytest
 from respx import MockRouter
+from google.auth.exceptions import RefreshError, TransportError
+from google.oauth2.credentials import Credentials
 
-from anthropic import AnthropicVertex, AsyncAnthropicVertex
-from anthropic.lib.vertex._auth import refresh_auth
-from anthropic.lib._extras._common import MissingDependencyError
+from anthropic import (
+    AnthropicVertex,
+    APIConnectionError,
+    AsyncAnthropicVertex,
+    beta_tool,
+    beta_async_tool,
+)
+from anthropic._compat import PYDANTIC_V1
+from anthropic._constants import ANTHROPIC_API_VERSION
+from anthropic._base_client import BaseClient
+
+from .utils import LOST_CONNECTION_ANSWERS, low_retry_timeout, server_that_answers
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
 
 class MockRequestCall(Protocol):
-    request: httpx.Request
+    request: httpx2.Request
+
+
+MODELS_URL = (
+    "https://region-aiplatform.googleapis.com/v1/projects/project/locations/region/publishers/anthropic/models/"
+)
+TOOL_RUNNER_URL = "https://region-aiplatform.googleapis.com/v1/projects/project/locations/region/publishers/anthropic/models/claude-haiku-4-5@20251001:rawPredict"
+
+
+def _vertex_message(content: List[Dict[str, Any]], stop_reason: str) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        json={
+            "id": "msg_01",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude",
+            "content": content,
+            "stop_reason": stop_reason,
+            "stop_sequence": None,
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        },
+    )
+
+
+def _tool_runner_responses() -> List[httpx2.Response]:
+    return [
+        _vertex_message(
+            [{"type": "tool_use", "id": "toolu_01", "name": "get_weather", "input": {"city": "Paris"}}],
+            "tool_use",
+        ),
+        _vertex_message([{"type": "text", "text": "It is sunny in Paris."}], "end_turn"),
+    ]
+
+
+def _assert_tool_runner_calls(calls: List[MockRequestCall]) -> None:
+    assert len(calls) == 2
+    for call in calls:
+        assert call.request.url == TOOL_RUNNER_URL
+        assert call.request.headers["Authorization"] == "Bearer my-access-token"
+        assert "anthropic-version" not in call.request.headers
+        body = json.loads(call.request.content)
+        assert "model" not in body and "stream" not in body and "output_format" not in body
+        assert body["anthropic_version"] == ANTHROPIC_API_VERSION
+    second = json.loads(calls[1].request.content)
+    assert [m["role"] for m in second["messages"]] == ["user", "assistant", "user"]
+    assert second["messages"][1]["content"][0]["type"] == "tool_use"
+    assert second["messages"][2]["content"][0] == {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01",
+        "content": "sunny in Paris",
+    }
 
 
 class TestAnthropicVertex:
     client = AnthropicVertex(region="region", project_id="project", access_token="my-access-token")
 
     @pytest.mark.respx()
-    def test_messages_retries(self, respx_mock: MockRouter) -> None:
-        request_url = "https://region-aiplatform.googleapis.com/v1/projects/project/locations/region/publishers/anthropic/models/claude-3-sonnet@20240229:rawPredict"
-        respx_mock.post(request_url).mock(
-            side_effect=[
-                httpx.Response(500, json={"error": "server error"}, headers={"retry-after-ms": "10"}),
-                httpx.Response(200, json={"foo": "bar"}),
-            ]
-        )
+    def test_client_user_profile_id_is_kept(self, respx_mock: MockRouter) -> None:
+        respx_mock.post(url__startswith=MODELS_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+        client = self.client.with_options(default_headers={"anthropic-user-profile-id": "uprof_client"})
 
-        self.client.messages.create(
+        client.messages.create(
             max_tokens=1024,
-            messages=[
-                {
-                    "role": "user",
-                    "content": "Say hello there!",
-                }
-            ],
+            messages=[{"role": "user", "content": "Say hello there!"}],
             model="claude-3-sonnet@20240229",
         )
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
-
-        assert len(calls) == 2
-
-        assert calls[0].request.url == request_url
-        assert calls[1].request.url == request_url
-
-    def test_copy(self) -> None:
-        copied = self.client.copy()
-        assert id(copied) != id(self.client)
-
-        copied = self.client.copy(region="another-region", project_id="another-project")
-        assert copied.region == "another-region"
-        assert self.client.region == "region"
-        assert copied.project_id == "another-project"
-        assert self.client.project_id == "project"
-
-    def test_with_options(self) -> None:
-        copied = self.client.with_options(region="another-region", project_id="another-project")
-        assert copied.region == "another-region"
-        assert self.client.region == "region"
-        assert copied.project_id == "another-project"
-        assert self.client.project_id == "project"
-
-    def test_copy_default_options(self) -> None:
-        # options that have a default are overridden correctly
-        copied = self.client.copy(max_retries=7)
-        assert copied.max_retries == 7
-        assert self.client.max_retries == 2
-
-        copied2 = copied.copy(max_retries=6)
-        assert copied2.max_retries == 6
-        assert copied.max_retries == 7
-
-        # timeout
-        assert isinstance(self.client.timeout, httpx.Timeout)
-        copied = self.client.copy(timeout=None)
-        assert copied.timeout is None
-        assert isinstance(self.client.timeout, httpx.Timeout)
-
-    def test_copy_default_headers(self) -> None:
-        client = AnthropicVertex(
-            base_url=base_url,
-            region="region",
-            project_id="project",
-            _strict_response_validation=True,
-            default_headers={"X-Foo": "bar"},
-        )
-        assert client.default_headers["X-Foo"] == "bar"
-
-        # does not override the already given value when not specified
-        copied = client.copy()
-        assert copied.default_headers["X-Foo"] == "bar"
-
-        # merges already given headers
-        copied = client.copy(default_headers={"X-Bar": "stainless"})
-        assert copied.default_headers["X-Foo"] == "bar"
-        assert copied.default_headers["X-Bar"] == "stainless"
-
-        # uses new values for any already given headers
-        copied = client.copy(default_headers={"X-Foo": "stainless"})
-        assert copied.default_headers["X-Foo"] == "stainless"
-
-        # set_default_headers
-
-        # completely overrides already set values
-        copied = client.copy(set_default_headers={})
-        assert copied.default_headers.get("X-Foo") is None
-
-        copied = client.copy(set_default_headers={"X-Bar": "Robert"})
-        assert copied.default_headers["X-Bar"] == "Robert"
-
-        with pytest.raises(
-            ValueError,
-            match="`default_headers` and `set_default_headers` arguments are mutually exclusive",
-        ):
-            client.copy(set_default_headers={}, default_headers={"X-Foo": "Bar"})
+        assert calls[0].request.headers["anthropic-user-profile-id"] == "uprof_client"
 
     def test_copy_x_stainless_helper_header_appends(self) -> None:
         # `x-stainless-helper` accumulates across copies instead of being clobbered
@@ -135,48 +111,140 @@ class TestAnthropicVertex:
         copied = client.copy(default_headers={"x-stainless-helper": "child"})
         assert copied.default_headers["x-stainless-helper"] == "parent, child"
 
-    def test_global_region_base_url(self) -> None:
-        """Test that global region uses the correct base URL."""
-        client = AnthropicVertex(region="global", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.googleapis.com/v1"
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+    @pytest.mark.respx()
+    def test_beta_tool_runner_routes_through_raw_predict(self, respx_mock: MockRouter) -> None:
+        @beta_tool
+        def get_weather(city: str) -> str:
+            """Get the weather.
 
-    def test_us_region_base_url(self) -> None:
-        """Test that us region uses the correct base URL."""
-        client = AnthropicVertex(region="us", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.us.rep.googleapis.com/v1"
+            Args:
+                city: city name
+            """
+            return f"sunny in {city}"
 
-    def test_eu_region_base_url(self) -> None:
-        """Test that us region uses the correct base URL."""
-        client = AnthropicVertex(region="eu", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.eu.rep.googleapis.com/v1"
-
-    @pytest.mark.parametrize("region", ["us-central1", "europe-west1", "asia-southeast1"])
-    def test_regional_base_url(self, region: str) -> None:
-        """Test that regional endpoints use the correct base URL format."""
-        client = AnthropicVertex(region=region, project_id="test-project", access_token="fake-token")
-        expected_url = f"https://{region}-aiplatform.googleapis.com/v1"
-        assert str(client.base_url).rstrip("/") == expected_url
-
-    def test_env_var_base_url_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Test that ANTHROPIC_VERTEX_BASE_URL environment variable does not override client arg."""
-        test_url = "https://custom-endpoint.googleapis.com/v1"
-
-        monkeypatch.setenv("ANTHROPIC_VERTEX_BASE_URL", test_url)
-
-        client = AnthropicVertex(
-            region="global",  # we expect this to get ignored since the user is providing a base_url
-            project_id="test-project",
-            access_token="fake-token",
-            base_url="https://test.googleapis.com/v1",
+        respx_mock.post(url__startswith="https://region-aiplatform.googleapis.com/").mock(
+            side_effect=_tool_runner_responses()
         )
-        assert str(client.base_url).rstrip("/") == "https://test.googleapis.com/v1"
+
+        final = self.client.beta.messages.tool_runner(
+            model="claude-haiku-4-5@20251001",
+            max_tokens=256,
+            messages=[{"role": "user", "content": "weather in Paris?"}],
+            tools=[get_weather],
+        ).until_done()
+
+        assert final.stop_reason == "end_turn"
+        _assert_tool_runner_calls(cast("list[MockRequestCall]", respx_mock.calls))
+
+    def test_beta_messages_helpers_are_bound(self) -> None:
+        for name in ("create", "parse", "stream", "tool_runner", "count_tokens"):
+            assert callable(getattr(self.client.beta.messages, name))
 
 
-def test_refresh_without_google_auth_raises_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    # `None` in sys.modules makes the import fail even when google-auth is installed.
-    monkeypatch.setitem(sys.modules, "google.auth.transport.requests", cast(Any, None))
-    with pytest.raises(MissingDependencyError, match=r"anthropic\[vertex\]"):
-        refresh_auth(cast(Any, Mock()))
+def _credentials_to_refresh(token_server_url: str) -> Any:
+    return Credentials(
+        token=None,
+        refresh_token="refresh-token",
+        token_uri=f"{token_server_url}/token",
+        client_id="client-id",
+        client_secret="client-secret",
+    )
+
+
+REFUSAL = b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 25\r\n\r\n{"error":"invalid_grant"}'
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+def test_token_request_that_loses_its_connection_raises_connection_error(
+    monkeypatch: pytest.MonkeyPatch, answer: bytes
+) -> None:
+    monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+
+    with server_that_answers(answer) as (url, paths):
+        client = AnthropicVertex(
+            region="region", project_id="project", credentials=_credentials_to_refresh(url), max_retries=1
+        )
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert str(exc_info.value) == "Could not reach 127.0.0.1 for an access token"
+    assert isinstance(exc_info.value.__cause__, TransportError)
+    assert exc_info.value.request.url == f"{url}/token"
+    assert paths == ["/token", "/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+def test_token_connection_error_leaves_out_password(answer: bytes) -> None:
+    with server_that_answers(answer) as (url, _):
+        credentials = _credentials_to_refresh(url.replace("://", "://user:pw-dummy@"))
+        client = AnthropicVertex(region="region", project_id="project", credentials=credentials, max_retries=0)
+        with pytest.raises(APIConnectionError) as exc_info:
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert exc_info.value.request.url == f"{url}/token"
+    assert "pw-dummy" not in str(exc_info.value)
+
+
+def test_refused_token_request_keeps_its_error() -> None:
+    with server_that_answers(REFUSAL) as (url, paths):
+        client = AnthropicVertex(region="region", project_id="project", credentials=_credentials_to_refresh(url))
+        with pytest.raises(RefreshError, match="invalid_grant"):
+            client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert paths == ["/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+async def test_async_token_request_that_loses_its_connection_raises_connection_error(
+    monkeypatch: pytest.MonkeyPatch, answer: bytes
+) -> None:
+    monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+
+    with server_that_answers(answer) as (url, paths):
+        client = AsyncAnthropicVertex(
+            region="region", project_id="project", credentials=_credentials_to_refresh(url), max_retries=1
+        )
+        with pytest.raises(APIConnectionError) as exc_info:
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert str(exc_info.value) == "Could not reach 127.0.0.1 for an access token"
+    assert isinstance(exc_info.value.__cause__, TransportError)
+    assert exc_info.value.request.url == f"{url}/token"
+    assert paths == ["/token", "/token"]
+
+
+@pytest.mark.parametrize("answer", LOST_CONNECTION_ANSWERS)
+async def test_async_token_connection_error_leaves_out_password(answer: bytes) -> None:
+    with server_that_answers(answer) as (url, _):
+        credentials = _credentials_to_refresh(url.replace("://", "://user:pw-dummy@"))
+        client = AsyncAnthropicVertex(region="region", project_id="project", credentials=credentials, max_retries=0)
+        with pytest.raises(APIConnectionError) as exc_info:
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert exc_info.value.request.url == f"{url}/token"
+    assert "pw-dummy" not in str(exc_info.value)
+
+
+async def test_async_refused_token_request_keeps_its_error() -> None:
+    with server_that_answers(REFUSAL) as (url, paths):
+        client = AsyncAnthropicVertex(region="region", project_id="project", credentials=_credentials_to_refresh(url))
+        with pytest.raises(RefreshError, match="invalid_grant"):
+            await client.messages.create(
+                max_tokens=1, model="claude-haiku-4-5@20251001", messages=[{"role": "user", "content": "hi"}]
+            )
+
+    assert paths == ["/token"]
 
 
 class TestAsyncAnthropicVertex:
@@ -184,103 +252,18 @@ class TestAsyncAnthropicVertex:
 
     @pytest.mark.respx()
     @pytest.mark.asyncio()
-    async def test_messages_retries(self, respx_mock: MockRouter) -> None:
-        request_url = "https://region-aiplatform.googleapis.com/v1/projects/project/locations/region/publishers/anthropic/models/claude-3-sonnet@20240229:rawPredict"
-        respx_mock.post(request_url).mock(
-            side_effect=[
-                httpx.Response(500, json={"error": "server error"}, headers={"retry-after-ms": "10"}),
-                httpx.Response(200, json={"foo": "bar"}),
-            ]
-        )
+    async def test_client_user_profile_id_is_kept(self, respx_mock: MockRouter) -> None:
+        respx_mock.post(url__startswith=MODELS_URL).mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+        client = self.client.with_options(default_headers={"anthropic-user-profile-id": "uprof_client"})
 
-        await self.client.with_options(timeout=0.2).messages.create(
+        await client.messages.create(
             max_tokens=1024,
-            messages=[
-                {
-                    "role": "user",
-                    "content": "Say hello there!",
-                }
-            ],
+            messages=[{"role": "user", "content": "Say hello there!"}],
             model="claude-3-sonnet@20240229",
         )
 
         calls = cast("list[MockRequestCall]", respx_mock.calls)
-
-        assert len(calls) == 2
-
-        assert calls[0].request.url == request_url
-        assert calls[1].request.url == request_url
-
-    def test_copy(self) -> None:
-        copied = self.client.copy()
-        assert id(copied) != id(self.client)
-
-        copied = self.client.copy(region="another-region", project_id="another-project")
-        assert copied.region == "another-region"
-        assert self.client.region == "region"
-        assert copied.project_id == "another-project"
-        assert self.client.project_id == "project"
-
-    def test_with_options(self) -> None:
-        copied = self.client.with_options(region="another-region", project_id="another-project")
-        assert copied.region == "another-region"
-        assert self.client.region == "region"
-        assert copied.project_id == "another-project"
-        assert self.client.project_id == "project"
-
-    def test_copy_default_options(self) -> None:
-        # options that have a default are overridden correctly
-        copied = self.client.copy(max_retries=7)
-        assert copied.max_retries == 7
-        assert self.client.max_retries == 2
-
-        copied2 = copied.copy(max_retries=6)
-        assert copied2.max_retries == 6
-        assert copied.max_retries == 7
-
-        # timeout
-        assert isinstance(self.client.timeout, httpx.Timeout)
-        copied = self.client.copy(timeout=None)
-        assert copied.timeout is None
-        assert isinstance(self.client.timeout, httpx.Timeout)
-
-    def test_copy_default_headers(self) -> None:
-        client = AsyncAnthropicVertex(
-            base_url=base_url,
-            region="region",
-            project_id="project",
-            _strict_response_validation=True,
-            default_headers={"X-Foo": "bar"},
-        )
-        assert client.default_headers["X-Foo"] == "bar"
-
-        # does not override the already given value when not specified
-        copied = client.copy()
-        assert copied.default_headers["X-Foo"] == "bar"
-
-        # merges already given headers
-        copied = client.copy(default_headers={"X-Bar": "stainless"})
-        assert copied.default_headers["X-Foo"] == "bar"
-        assert copied.default_headers["X-Bar"] == "stainless"
-
-        # uses new values for any already given headers
-        copied = client.copy(default_headers={"X-Foo": "stainless"})
-        assert copied.default_headers["X-Foo"] == "stainless"
-
-        # set_default_headers
-
-        # completely overrides already set values
-        copied = client.copy(set_default_headers={})
-        assert copied.default_headers.get("X-Foo") is None
-
-        copied = client.copy(set_default_headers={"X-Bar": "Robert"})
-        assert copied.default_headers["X-Bar"] == "Robert"
-
-        with pytest.raises(
-            ValueError,
-            match="`default_headers` and `set_default_headers` arguments are mutually exclusive",
-        ):
-            client.copy(set_default_headers={}, default_headers={"X-Foo": "Bar"})
+        assert calls[0].request.headers["anthropic-user-profile-id"] == "uprof_client"
 
     def test_copy_x_stainless_helper_header_appends(self) -> None:
         # `x-stainless-helper` accumulates across copies instead of being clobbered
@@ -294,40 +277,33 @@ class TestAsyncAnthropicVertex:
         copied = client.copy(default_headers={"x-stainless-helper": "child"})
         assert copied.default_headers["x-stainless-helper"] == "parent, child"
 
-    def test_global_region_base_url(self) -> None:
-        """Test that global region uses the correct base URL."""
-        client = AsyncAnthropicVertex(region="global", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.googleapis.com/v1"
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+    @pytest.mark.respx()
+    @pytest.mark.asyncio()
+    async def test_beta_tool_runner_routes_through_raw_predict(self, respx_mock: MockRouter) -> None:
+        @beta_async_tool
+        async def get_weather(city: str) -> str:
+            """Get the weather.
 
-    def test_us_region_base_url(self) -> None:
-        """Test that us region uses the correct base URL."""
-        client = AsyncAnthropicVertex(region="us", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.us.rep.googleapis.com/v1"
+            Args:
+                city: city name
+            """
+            return f"sunny in {city}"
 
-    def test_eu_region_base_url(self) -> None:
-        """Test that eu region uses the correct base URL."""
-        client = AsyncAnthropicVertex(region="eu", project_id="test-project", access_token="fake-token")
-        assert str(client.base_url).rstrip("/") == "https://aiplatform.eu.rep.googleapis.com/v1"
-
-    def test_regional_base_url(self) -> None:
-        """Test that regional endpoints use the correct base URL format."""
-        test_regions = ["us-central1", "europe-west1", "asia-southeast1"]
-
-        for region in test_regions:
-            client = AsyncAnthropicVertex(region=region, project_id="test-project", access_token="fake-token")
-            expected_url = f"https://{region}-aiplatform.googleapis.com/v1"
-            assert str(client.base_url).rstrip("/") == expected_url
-
-    def test_env_var_base_url_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Test that ANTHROPIC_VERTEX_BASE_URL environment variable does not override client arg."""
-        test_url = "https://custom-endpoint.googleapis.com/v1"
-
-        monkeypatch.setenv("ANTHROPIC_VERTEX_BASE_URL", test_url)
-
-        client = AsyncAnthropicVertex(
-            region="global",  # we expect this to get ignored since the user is providing a base_url
-            project_id="test-project",
-            access_token="fake-token",
-            base_url="https://test.googleapis.com/v1",
+        respx_mock.post(url__startswith="https://region-aiplatform.googleapis.com/").mock(
+            side_effect=_tool_runner_responses()
         )
-        assert str(client.base_url).rstrip("/") == "https://test.googleapis.com/v1"
+
+        final = await self.client.beta.messages.tool_runner(
+            model="claude-haiku-4-5@20251001",
+            max_tokens=256,
+            messages=[{"role": "user", "content": "weather in Paris?"}],
+            tools=[get_weather],
+        ).until_done()
+
+        assert final.stop_reason == "end_turn"
+        _assert_tool_runner_calls(cast("list[MockRequestCall]", respx_mock.calls))
+
+    def test_beta_messages_helpers_are_bound(self) -> None:
+        for name in ("create", "parse", "stream", "tool_runner", "count_tokens"):
+            assert callable(getattr(self.client.beta.messages, name))

@@ -1,8 +1,6 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
+from .raw_message_delta_event import Delta, RawMessageDeltaEvent
 
-from .raw_message_delta_event import RawMessageDeltaEvent
-
-__all__ = ["MessageDeltaEvent"]
+__all__ = ["MessageDeltaEvent", "Delta"]
 
 MessageDeltaEvent = RawMessageDeltaEvent
-"""The RawMessageDeltaEvent type should be used instead"""
+"""Deprecated: The RawMessageDeltaEvent type should be used instead"""

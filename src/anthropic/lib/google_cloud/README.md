@@ -1,16 +1,13 @@
-# Claude Platform on Google Cloud
+# Claude Models on Google Cloud (Anthropic managed)
 
 `AnthropicGoogleCloud` is a client for the full Anthropic API — Messages, Models,
 Batches, Files, Admin, and every beta surface — served through Google Cloud. You
 authenticate with Google Cloud IAM credentials, billing flows through Google
 Cloud Marketplace, and model strings are the same first-party identifiers used
-with the `Anthropic` client. The deprecated Completions endpoint is not exposed.
+with the `Anthropic` client.
 
 This client never reads `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or
 `ANTHROPIC_BASE_URL`; it authenticates with Google credentials only.
-
-> **Note:** the class name and `ANTHROPIC_GOOGLE_CLOUD_*` environment variable
-> names are provisional and may change before a stable release.
 
 ## Installation
 
@@ -33,9 +30,10 @@ Precedence (first match wins, unless `skip_auth=True`):
    covers `gcloud auth application-default login`, `GOOGLE_APPLICATION_CREDENTIALS`,
    workload identity on GKE/Cloud Run, and the GCE/Cloud Functions metadata server.
 
-A `workspace_id` is required unless `skip_auth=True` with an explicit
-`base_url`. `skip_auth` is mutually exclusive
-with the credential arguments.
+When the URL is derived, a `workspace_id` is required for every route outside
+`/v1/organizations`, `/v1/user_profiles` and `/v1/compliance`; those
+organization-level routes are sent to the project's organization endpoint and
+need none. `skip_auth` is mutually exclusive with the credential arguments.
 
 ## Usage
 
@@ -53,7 +51,7 @@ client = AnthropicGoogleCloud(
 )
 
 message = client.messages.create(
-    model="claude-haiku-4-5",
+    model="claude-haiku-5-5",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
@@ -117,7 +115,7 @@ On `AsyncAnthropicGoogleCloud` the provider may also be `async`.
 
 ```python
 with client.messages.stream(
-    model="claude-haiku-4-5",
+    model="claude-haiku-5-5",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 ) as stream:
@@ -135,13 +133,13 @@ client = AsyncAnthropicGoogleCloud(
 )
 
 message = await client.messages.create(
-    model="claude-haiku-4-5",
+    model="claude-haiku-5-5",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
 
 async with client.messages.stream(
-    model="claude-haiku-4-5",
+    model="claude-haiku-5-5",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 ) as stream:
@@ -155,6 +153,6 @@ async with client.messages.stream(
 |---|---|---|
 | `project` | `ANTHROPIC_GOOGLE_CLOUD_PROJECT` | Only needed when the base URL is derived; if omitted, back-filled from Google credentials on the first request. |
 | `location` | — | Required only when deriving the base URL. |
-| `workspace_id` | `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` | Required unless `skip_auth=True` with an explicit `base_url`. |
-| `base_url` | `ANTHROPIC_GOOGLE_CLOUD_BASE_URL` | Overrides the derived gateway URL. |
-| `skip_auth` | — | For pre-authenticated proxies: skips token attachment and the workspace requirement. |
+| `workspace_id` | `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` | Required when the URL is derived, except for organization-level routes. |
+| `base_url` | `ANTHROPIC_GOOGLE_CLOUD_BASE_URL` | Overrides the derived gateway URL for every route. |
+| `skip_auth` | — | For pre-authenticated proxies: skips token attachment. |

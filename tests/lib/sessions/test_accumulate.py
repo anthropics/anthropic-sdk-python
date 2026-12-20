@@ -16,6 +16,11 @@ from anthropic.types.beta import (
 )
 from anthropic.lib.sessions import accumulate_managed_agents_event
 from anthropic.types.beta.sessions import BetaManagedAgentsTextBlock, BetaManagedAgentsAgentMessageEvent
+from anthropic.types.beta.bedrock.sessions import (
+    BetaManagedAgentsStreamBedrockSessionEvents,
+    BetaManagedAgentsBedrockAgentToolResultEvent,
+    BetaManagedAgentsStreamBedrockSessionThreadEvents,
+)
 
 
 def start(event_id: str) -> BetaManagedAgentsStartEvent:
@@ -168,3 +173,50 @@ def test_unknown_block_type_pair_is_a_noop_forward_compat() -> None:
     msg.content.append(cast(Any, future_block))
     next_ = fold(msg, delta("evt_1", "ignored", 0))
     assert next_.content[0].model_dump() == before
+
+
+def test_unknown_event_type_passes_the_snapshot_through_forward_compat() -> None:
+    msg = seed("evt_1")
+    msg = fold(msg, delta("evt_1", "x", 0))
+    # An event of a future type this SDK version does not know about:
+    future_event = BetaManagedAgentsAgentMessageEvent.model_construct(type="agent.future_event", id="evt_2")
+    assert accumulate_managed_agents_event(msg, cast(Any, future_event)) is msg
+    assert accumulate_managed_agents_event(None, cast(Any, future_event)) is None
+
+
+def test_an_amazon_bedrock_stream_folds_the_same_way_and_its_other_events_pass_the_snapshot_through() -> None:
+    events: list[BetaManagedAgentsStreamBedrockSessionEvents | BetaManagedAgentsStreamBedrockSessionThreadEvents] = [
+        start("evt_1"),
+        delta("evt_1", "Hel", 0),
+        BetaManagedAgentsBedrockAgentToolResultEvent(
+            type="agent.tool_result",
+            id="evt_2",
+            tool_use_id="evt_0",
+            content=[BetaManagedAgentsTextBlock(type="text", text="ok")],
+            is_error=False,
+            processed_at=None,
+        ),
+        delta("evt_1", "lo", 0),
+    ]
+
+    msg: BetaManagedAgentsAgentMessageEvent | None = None
+    for ev in events:
+        msg = accumulate_managed_agents_event(msg, ev)
+
+    assert msg is not None
+    assert msg.id == "evt_1"
+    assert msg.content == [BetaManagedAgentsTextBlock(type="text", text="Hello")]
+
+
+def test_unknown_fragment_type_on_an_existing_index_is_a_noop_forward_compat() -> None:
+    msg = seed("evt_1")
+    msg = fold(msg, delta("evt_1", "x", 0))
+    # A delta fragment of a future, non-text type:
+    future_fragment = BetaManagedAgentsTextBlock.model_construct(type="citation", url="u")
+    ev = BetaManagedAgentsDeltaEvent(
+        type="event_delta",
+        event_id="evt_1",
+        delta=build(BetaManagedAgentsDeltaContent, type="content_delta", index=0, content=cast(Any, future_fragment)),
+    )
+    next_ = fold(msg, ev)
+    assert next_.content == [BetaManagedAgentsTextBlock(type="text", text="x")]

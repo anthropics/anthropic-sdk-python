@@ -1,13 +1,17 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
-from typing import List
+from typing import List, Union
 from datetime import datetime
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated, TypeAlias
 
-from ...._models import BaseModel
+from ...._models import BaseModel, UnionDiscriminator
 from .beta_managed_agents_text_block import BetaManagedAgentsTextBlock
+from .beta_managed_agents_redacted_block import BetaManagedAgentsRedactedBlock
 
-__all__ = ["BetaManagedAgentsAgentMessageEvent"]
+__all__ = ["BetaManagedAgentsAgentMessageEvent", "Content"]
+
+Content: TypeAlias = Annotated[
+    Union[BetaManagedAgentsTextBlock, BetaManagedAgentsRedactedBlock], UnionDiscriminator("type")
+]
+"""Content block in an agent message."""
 
 
 class BetaManagedAgentsAgentMessageEvent(BaseModel):
@@ -16,10 +20,10 @@ class BetaManagedAgentsAgentMessageEvent(BaseModel):
     id: str
     """Unique identifier for this event."""
 
-    content: List[BetaManagedAgentsTextBlock]
+    content: List[Content]
     """Array of text blocks comprising the agent response."""
 
     processed_at: datetime
-    """A timestamp in RFC 3339 format"""
+    """Timestamp when this response was generated."""
 
     type: Literal["agent.message"]

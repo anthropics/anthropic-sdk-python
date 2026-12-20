@@ -4,7 +4,7 @@ import copy as _copy
 from typing import Any
 from typing_extensions import override
 
-import httpx
+import httpx2
 
 from ._types import Body, Query, Headers, NotGiven, not_given
 from ._utils import is_given
@@ -36,6 +36,8 @@ class APIRequest:
 
         `0` on the first attempt; the middleware chain is invoked once per HTTP attempt.
         """
+        self._client_headers = httpx2.Headers()
+        """The entries of `headers` that came from the client rather than from the call."""
 
     @property
     def method(self) -> str:
@@ -46,7 +48,20 @@ class APIRequest:
         return self.options.url
 
     @property
+    def path(self) -> str:
+        """The path of `url` without the query string.
+
+        The client's base URL and any rewriting of the path are applied later.
+        """
+        return httpx2.URL(self.url).path
+
+    @property
     def headers(self) -> Headers:
+        """The client's default headers merged with this call's headers, including credentials such as the API key.
+
+        The client's header names are lowercase, and the call's keep their casing.
+        Leaving a client header out of `copy(headers=...)` still sends it; set it to `omit` to remove it.
+        """
         headers = self.options.headers
         return headers if is_given(headers) else {}
 
@@ -59,7 +74,7 @@ class APIRequest:
         return self.options.json_data
 
     @property
-    def timeout(self) -> float | httpx.Timeout | None | NotGiven:
+    def timeout(self) -> float | httpx2.Timeout | None | NotGiven:
         return self.options.timeout
 
     @property
@@ -74,7 +89,7 @@ class APIRequest:
         headers: Headers | NotGiven = not_given,
         params: Query | NotGiven = not_given,
         body: Body | NotGiven = not_given,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> APIRequest:
         # Note: we intentionally avoid `model_copy(deep=True)` here as fields like
         # `files` and `content` can hold open file/IO objects which cannot be deep-copied.
@@ -93,7 +108,7 @@ class APIRequest:
         if is_given(url):
             options.url = url
         if is_given(headers):
-            options.headers = headers
+            options.headers = dict({name.lower(): (name, value) for name, value in headers.items()}.values())
         if is_given(params):
             options.params = params
         if not isinstance(body, NotGiven):

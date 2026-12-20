@@ -18,7 +18,7 @@ def main() -> None:
     # Create an agent with the built-in toolset and an always-allow permission policy
     agent = anthropic.beta.agents.create(
         name="files-example-agent",
-        model="claude-sonnet-5",
+        model="claude-sonnet-5-5",
         tools=[
             {
                 "type": "agent_toolset_20260401",
@@ -32,7 +32,7 @@ def main() -> None:
     print("Created agent:", agent.id)
 
     # Upload a file
-    file = anthropic.beta.files.upload(
+    file = anthropic.files.upload(
         file=Path(__file__).parent / "data.csv",
     )
     print("Uploaded file:", file.id)

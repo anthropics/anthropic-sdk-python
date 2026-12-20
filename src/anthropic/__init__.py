@@ -1,32 +1,26 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 import typing as _t
 
 from . import types
-from ._types import NOT_GIVEN, Omit, NoneType, NotGiven, Transport, ProxiesTypes, omit, not_given
-from ._utils import file_from_path
-from ._client import (
-    Client,
-    Stream,
-    Timeout,
-    Anthropic,
-    Transport,
-    AsyncClient,
-    AsyncStream,
-    AsyncAnthropic,
-    RequestOptions,
+from ._types import (
+    NOT_GIVEN,
+    Omit,
+    NoneType,
+    NotGiven,
+    OpenTelemetryTraces,
+    OpenTelemetryOptions,
+    OpenTelemetryClientOption,
+    ResolvedOpenTelemetryTraces,
+    ResolvedOpenTelemetryOptions,
+    omit,
+    not_given,
 )
+from ._utils import file_from_path
+from ._client import Client, Stream, Timeout, Anthropic, AsyncClient, AsyncStream, AsyncAnthropic, RequestOptions
 from ._models import BaseModel
 from ._request import APIRequest
 from ._version import __title__, __version__
 from ._response import APIResponse as APIResponse, AsyncAPIResponse as AsyncAPIResponse
-from ._constants import (
-    AI_PROMPT as AI_PROMPT,
-    HUMAN_PROMPT as HUMAN_PROMPT,
-    DEFAULT_TIMEOUT,
-    DEFAULT_MAX_RETRIES,
-    DEFAULT_CONNECTION_LIMITS,
-)
+from ._constants import DEFAULT_TIMEOUT, DEFAULT_MAX_RETRIES, DEFAULT_CONNECTION_LIMITS
 from ._exceptions import (
     APIError,
     ConflictError,
@@ -38,14 +32,26 @@ from ._exceptions import (
     APITimeoutError,
     BadRequestError,
     OverloadedError,
+    CredentialsError,
     APIConnectionError,
     AuthenticationError,
+    GatewayTimeoutError,
     InternalServerError,
+    RequestTimeoutError,
+    ContentTooLargeError,
+    PaymentRequiredError,
     RequestTooLargeError,
+    DeadlineExceededError,
     PermissionDeniedError,
+    IdentityTokenFileError,
+    HTTPNotImplementedError,
+    PreconditionFailedError,
+    ServiceUnavailableError,
+    ClientClosedRequestError,
     UnprocessableEntityError,
     APIWebhookValidationError,
     APIResponseValidationError,
+    RequestHeaderFieldsTooLargeError,
 )
 from ._middleware import (
     CallNext,
@@ -57,6 +63,35 @@ from ._middleware import (
 )
 from ._base_client import DefaultHttpxClient, DefaultAioHttpClient, DefaultAsyncHttpxClient
 from ._utils._logs import setup_logging as _setup_logging
+from .types.shared import (
+    SkillNameTakenError,
+    CMEKKeyDisabledError,
+    StorageNotReadyError,
+    RampLimitExceededError,
+    CMEKKeyUnreachableError,
+    OrganizationOnHoldError,
+    UnsupportedCharsetError,
+    InferenceGeoRequiredError,
+    CMEKKeyNetworkBlockedError,
+    LinkedBillingRequiredError,
+    CMEKContextUnavailableError,
+    ClaudeCodeVersionTooOldError,
+    SandboxEgressRestrictedError,
+    ContractSpendLimitReachedError,
+    EnforcedSpendLimitReachedError,
+    ParentOrganizationRequiredError,
+    RequestBodyEncodingInvalidError,
+    OrganizationTypeNotSupportedError,
+    OrganizationURLFetchDisabledError,
+    WorkspaceHumanReviewDisabledError,
+    ClaudeCodeKeyCreatorNotMemberError,
+    OrganizationMediaURLsDisabledError,
+    RequestBodyEncodingUnsupportedError,
+    RequestJSONValuesLimitExceededError,
+    RequestBodyTooLargeAfterDecodingError,
+    LinkedOrganizationSpendLimitReachedError,
+    LinkedOrganizationBillingUnavailableError,
+)
 from .lib.middleware import BetaFallbackState, BetaRefusalFallbackMiddleware
 from .lib._parse._transform import transform_schema
 
@@ -65,8 +100,6 @@ __all__ = [
     "__version__",
     "__title__",
     "NoneType",
-    "Transport",
-    "ProxiesTypes",
     "NotGiven",
     "NOT_GIVEN",
     "not_given",
@@ -78,20 +111,64 @@ __all__ = [
     "APITimeoutError",
     "APIConnectionError",
     "APIResponseValidationError",
+    "RetryableError",
     "APIWebhookValidationError",
     "BadRequestError",
     "AuthenticationError",
+    "PaymentRequiredError",
     "PermissionDeniedError",
     "NotFoundError",
+    "RequestTimeoutError",
     "ConflictError",
+    "PreconditionFailedError",
+    "ContentTooLargeError",
     "RequestTooLargeError",
     "UnprocessableEntityError",
     "RateLimitError",
+    "RequestHeaderFieldsTooLargeError",
+    "ClientClosedRequestError",
     "InternalServerError",
+    "HTTPNotImplementedError",
+    "ServiceUnavailableError",
+    "GatewayTimeoutError",
     "OverloadedError",
-    "RetryableError",
+    "ClaudeCodeKeyCreatorNotMemberError",
+    "ClaudeCodeVersionTooOldError",
+    "CMEKKeyDisabledError",
+    "CMEKKeyNetworkBlockedError",
+    "InferenceGeoRequiredError",
+    "OrganizationOnHoldError",
+    "OrganizationTypeNotSupportedError",
+    "OrganizationURLFetchDisabledError",
+    "ParentOrganizationRequiredError",
+    "RequestBodyEncodingInvalidError",
+    "RequestBodyEncodingUnsupportedError",
+    "RequestJSONValuesLimitExceededError",
+    "UnsupportedCharsetError",
+    "WorkspaceHumanReviewDisabledError",
+    "LinkedOrganizationBillingUnavailableError",
+    "LinkedOrganizationSpendLimitReachedError",
+    "LinkedBillingRequiredError",
+    "OrganizationMediaURLsDisabledError",
+    "SandboxEgressRestrictedError",
+    "SkillNameTakenError",
+    "RequestBodyTooLargeAfterDecodingError",
+    "ContractSpendLimitReachedError",
+    "EnforcedSpendLimitReachedError",
+    "RampLimitExceededError",
+    "CMEKContextUnavailableError",
+    "CMEKKeyUnreachableError",
+    "StorageNotReadyError",
+    "DeadlineExceededError",
+    "CredentialsError",
+    "IdentityTokenFileError",
     "Timeout",
     "RequestOptions",
+    "OpenTelemetryClientOption",
+    "OpenTelemetryOptions",
+    "OpenTelemetryTraces",
+    "ResolvedOpenTelemetryOptions",
+    "ResolvedOpenTelemetryTraces",
     "Client",
     "AsyncClient",
     "Stream",
@@ -115,8 +192,6 @@ __all__ = [
     "DefaultHttpxClient",
     "DefaultAsyncHttpxClient",
     "DefaultAioHttpClient",
-    "HUMAN_PROMPT",
-    "AI_PROMPT",
     "beta_tool",
     "beta_async_tool",
     "transform_schema",
@@ -125,14 +200,25 @@ __all__ = [
 if not _t.TYPE_CHECKING:
     from ._utils._resources_proxy import resources as resources
 
-from .lib.aws import AnthropicAWS as AnthropicAWS, AsyncAnthropicAWS as AsyncAnthropicAWS
+# Loads these, so that `anthropic.lib.bedrock` works after `import anthropic`.
+from .lib import (
+    aws as _aws,
+    vertex as _vertex,
+    bedrock as _bedrock,
+    foundry as _foundry,
+    google_cloud as _google_cloud,
+)
+
+del _aws, _vertex, _bedrock, _foundry, _google_cloud
+
 from .lib.tools import beta_tool, beta_async_tool
-from .lib.vertex import *
-from .lib.bedrock import *
-from .lib.foundry import AnthropicFoundry as AnthropicFoundry, AsyncAnthropicFoundry as AsyncAnthropicFoundry
 from .lib.streaming import *
 from .lib.credentials import *
-from .lib.google_cloud import (
+from ._cloud_clients.aws import AnthropicAWS as AnthropicAWS, AsyncAnthropicAWS as AsyncAnthropicAWS
+from ._cloud_clients.vertex import *
+from ._cloud_clients.bedrock import *
+from ._cloud_clients.foundry import AnthropicFoundry as AnthropicFoundry, AsyncAnthropicFoundry as AsyncAnthropicFoundry
+from ._cloud_clients.google_cloud import (
     AnthropicGoogleCloud as AnthropicGoogleCloud,
     AsyncAnthropicGoogleCloud as AsyncAnthropicGoogleCloud,
 )

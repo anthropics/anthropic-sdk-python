@@ -1,13 +1,6 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
-from ..._models import BaseModel
+from .beta_dream_error_object import BetaDreamErrorObject
 
 __all__ = ["BetaDreamError"]
 
-
-class BetaDreamError(BaseModel):
-    """Failure detail for a Dream whose `status` is `failed`."""
-
-    message: str
-
-    type: str
+BetaDreamError = BetaDreamErrorObject
+"""Deprecated: BetaDreamError has been renamed to BetaDreamErrorObject"""

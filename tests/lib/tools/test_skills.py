@@ -1,196 +1,237 @@
-"""Tests for skill-archive extraction (:mod:`anthropic.lib.tools._skills`).
+"""Tests for the download of a session's skills (`anthropic.lib.tools._skills`).
 
 Skill bundles are packaged wrapped in a single directory named after the skill
-(e.g. ``pdf/SKILL.md``). The extractor must strip that wrapper so files land at
-``<dest>/SKILL.md``, not the doubled ``<dest>/pdf/SKILL.md``. It must also still
-refuse zip-slip / tar-slip members.
+(e.g. `pdf/SKILL.md`). The extractor must strip that wrapper so files land at
+`<dest>/SKILL.md`, not the doubled `<dest>/pdf/SKILL.md`.
 """
 
 from __future__ import annotations
 
 import io
 import os
-import stat
-import tarfile
 import zipfile
+from types import SimpleNamespace
+from typing import Any, get_args
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Iterator
 
-ArchiveMaker = Callable[[Path, dict[str, bytes]], None]
-# Maps an entry name to ``(data, unix_mode)`` so a test can pin the mode the
-# archive records for that member.
-ArchiveModeMaker = Callable[[Path, "dict[str, tuple[bytes, int]]"], None]
-
+import anyio
+import httpx2
 import pytest
+from respx import Route, MockRouter
 
-from anthropic.lib.tools._skills import _strip_top, _archive_top_dir, _extract_skill_archive
+from anthropic import BaseModel, AsyncAnthropic
+from anthropic._compat import field_outer_type, get_model_fields
+from anthropic._secure_fs import Root, SecureFSError
+from anthropic.types.beta import BetaManagedAgentsSessionAgent
+from anthropic.lib.tools._skills import download_session_skills
 
-
-def _make_zip(path: Path, entries: dict[str, bytes]) -> None:
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in entries.items():
-            zf.writestr(name, data)
-
-
-def _make_targz(path: Path, entries: dict[str, bytes]) -> None:
-    with tarfile.open(path, "w:gz") as tf:
-        for name, data in entries.items():
-            info = tarfile.TarInfo(name)
-            info.size = len(data)
-            tf.addfile(info, io.BytesIO(data))
+base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
 
-def _make_zip_modes(path: Path, entries: dict[str, tuple[bytes, int]]) -> None:
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, (data, mode) in entries.items():
+def _zip(
+    entries: dict[str, str], *, declared_size: int | None = None, compress_type: int = zipfile.ZIP_DEFLATED
+) -> httpx2.Response:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in entries.items():
             info = zipfile.ZipInfo(name)
-            # The Unix mode lives in the high 16 bits of ``external_attr``.
-            info.external_attr = mode << 16
-            zf.writestr(info, data)
+            # The Unix mode lives in the high 16 bits.
+            info.external_attr = (0o7755 if name.endswith(".sh") else 0o644) << 16
+            archive.writestr(info, content, compress_type)
+            info.file_size = declared_size or info.file_size
+    return httpx2.Response(200, content=buffer.getvalue())
 
 
-def _make_targz_modes(path: Path, entries: dict[str, tuple[bytes, int]]) -> None:
-    with tarfile.open(path, "w:gz") as tf:
-        for name, (data, mode) in entries.items():
-            info = tarfile.TarInfo(name)
-            info.size = len(data)
-            info.mode = mode
-            tf.addfile(info, io.BytesIO(data))
-
-
-def test_archive_top_dir_detection() -> None:
-    assert _archive_top_dir(["pdf/SKILL.md", "pdf/scripts/x.py"]) == "pdf"
-    assert _archive_top_dir(["pdf/SKILL.md"]) == "pdf"
-    # No common single root -> no strip.
-    assert _archive_top_dir(["SKILL.md", "scripts/x.py"]) == ""
-    assert _archive_top_dir(["a/x", "b/y"]) == ""
-    # Only the bare top dir, nothing nested -> nothing to unwrap.
-    assert _archive_top_dir(["pdf/"]) == ""
-    assert _archive_top_dir([]) == ""
-
-
-def test_strip_top() -> None:
-    assert _strip_top("pdf/SKILL.md", "pdf") == "SKILL.md"
-    assert _strip_top("pdf/scripts/x.py", "pdf") == "scripts/x.py"
-    assert _strip_top("pdf", "pdf") == ""  # bare top-dir entry
-    assert _strip_top("SKILL.md", "") == "SKILL.md"  # no wrapper -> unchanged
-    assert _strip_top("other/x", "pdf") == "other/x"  # not under the wrapper
-
-
-@pytest.mark.parametrize("make", [_make_zip, _make_targz])
-def test_extract_strips_skill_wrapper_dir(make: ArchiveMaker, tmp_path: Path) -> None:
-    archive = tmp_path / "skill.archive"
-    make(
-        archive,
-        {
-            "pdf/SKILL.md": b"# PDF",
-            "pdf/scripts/run.py": b"print(1)",
-        },
+def _mock_skill(respx_mock: MockRouter, skill_id: str, *, name: str = "pdf") -> Route:
+    """Mocks the lookup of the skill's version, and returns the route of its download."""
+    respx_mock.get(f"/v1/skills/{skill_id}/versions/latest").mock(
+        return_value=httpx2.Response(
+            200,
+            json={
+                "id": "1",
+                "created_at": "2026-01-01T00:00:00Z",
+                "description": "A skill",
+                "name": name,
+                "skill_id": skill_id,
+                "type": "skill_version",
+            },
+        )
     )
-    dest = tmp_path / "skills" / "pdf"
-    _extract_skill_archive(archive, dest)
-
-    # Stripped: files land directly under dest, not dest/pdf/.
-    assert (dest / "SKILL.md").read_bytes() == b"# PDF"
-    assert (dest / "scripts" / "run.py").read_bytes() == b"print(1)"
-    assert not (dest / "pdf").exists(), "wrapper dir was not stripped (doubling)"
+    return respx_mock.get(f"/v1/skills/{skill_id}/versions/1/content")
 
 
-@pytest.mark.parametrize("make", [_make_zip, _make_targz])
-def test_extract_flat_archive_unchanged(make: ArchiveMaker, tmp_path: Path) -> None:
-    archive = tmp_path / "skill.archive"
-    make(archive, {"SKILL.md": b"# flat", "scripts/run.py": b"x"})
-    dest = tmp_path / "skills" / "flat"
-    _extract_skill_archive(archive, dest)
-    assert (dest / "SKILL.md").read_bytes() == b"# flat"
-    assert (dest / "scripts" / "run.py").read_bytes() == b"x"
+def _session_with_skills(*skill_ids: str) -> Any:
+    skills = [SimpleNamespace(skill_id=i, version="latest") for i in skill_ids]
+    return SimpleNamespace(agent=SimpleNamespace(skills=skills, multiagent=None))
 
 
-def test_extract_refuses_zip_slip(tmp_path: Path) -> None:
-    archive = tmp_path / "evil.zip"
-    _make_zip(archive, {"../escape.txt": b"pwned"})
-    dest = tmp_path / "skills" / "x"
-    with pytest.raises(ValueError):
-        _extract_skill_archive(archive, dest)
-    assert not (tmp_path / "skills" / "escape.txt").exists()
-    assert not (tmp_path / "escape.txt").exists()
+@pytest.mark.respx(base_url=base_url)
+@pytest.mark.parametrize("wrapper", ["pdf/", "./pdf/", ""])
+async def test_download_extracts_the_archive_without_its_wrapper_directory(
+    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter, wrapper: str
+) -> None:
+    files = {"SKILL.md": "# PDF", "scripts/": "", "scripts/run.sh": "#!/bin/sh\n"}
+    _mock_skill(respx_mock, "skill_01").mock(return_value=_zip({wrapper + name: text for name, text in files.items()}))
+
+    created = await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+
+    skill = (tmp_path / "skills" / "pdf").resolve()
+    assert created == [skill]
+    assert sorted(os.listdir(skill)) == ["SKILL.md", "scripts"]
+    assert (skill / "SKILL.md").read_text() == "# PDF"
+    assert (skill / "scripts" / "run.sh").read_text() == "#!/bin/sh\n"
+    assert (skill / "SKILL.md").stat().st_mode & 0o7777 == 0o600
+    assert (skill / "scripts" / "run.sh").stat().st_mode & 0o7777 == 0o700
 
 
-def _mode(p: Path) -> int:
-    return stat.S_IMODE(os.stat(p).st_mode)
+@pytest.mark.respx(base_url=base_url)
+async def test_skill_whose_name_is_no_file_name_is_not_installed(
+    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter
+) -> None:
+    _mock_skill(respx_mock, "skill_01", name="a/b").mock(return_value=_zip({"pdf/SKILL.md": "# PDF"}))
+
+    workdir = tmp_path / "workdir"
+    created = await download_session_skills(async_client, workdir=workdir, session=_session_with_skills("skill_01"))
+
+    assert created == []
+    assert list(tmp_path.rglob("SKILL.md")) == []
 
 
-def test_zip_preserves_executable_bit(tmp_path: Path) -> None:
-    archive = tmp_path / "skill.zip"
-    _make_zip_modes(
-        archive,
-        {
-            "scripts/run.sh": (b"#!/bin/sh\necho hi\n", 0o755),
-            "SKILL.md": (b"# doc", 0o644),
-        },
-    )
-    dest = tmp_path / "skills" / "x"
-    _extract_skill_archive(archive, dest)
+def _paths_to_skills(type_: Any, path: str = "") -> Iterator[str]:
+    if not (isinstance(type_, type) and issubclass(type_, BaseModel)):
+        for argument in get_args(type_):
+            yield from _paths_to_skills(argument, path)
+        return
 
-    exe = _mode(dest / "scripts" / "run.sh")
-    doc = _mode(dest / "SKILL.md")
-    assert exe & 0o111, "executable bit was dropped on zip extraction"
-    assert exe == 0o755
-    assert doc & 0o111 == 0
-    assert doc == 0o644
+    fields = get_model_fields(type_)
+    variants = get_args(field_outer_type(fields["type"])) if "type" in fields else ()
+    for name, field in fields.items():
+        inner = f"{path}<{'|'.join(variants)}>.{name}"
+        yield from [inner] if name == "skills" else _paths_to_skills(field_outer_type(field), inner)
 
 
-def test_zip_without_unix_attrs_is_not_executable(tmp_path: Path) -> None:
-    # ``writestr`` with a plain name records no Unix mode (external_attr == 0);
-    # the member must extract non-executable rather than inherit a random mode.
-    archive = tmp_path / "skill.zip"
-    _make_zip(archive, {"SKILL.md": b"# doc", "scripts/run.sh": b"echo hi"})
-    dest = tmp_path / "skills" / "x"
-    _extract_skill_archive(archive, dest)
-
-    assert _mode(dest / "SKILL.md") == 0o644
-    assert _mode(dest / "scripts" / "run.sh") == 0o644
+def test_skills_with_subagents_tracks_generated_api_types() -> None:
+    assert set(_paths_to_skills(BetaManagedAgentsSessionAgent)) == {
+        "<agent>.skills",
+        "<agent>.multiagent<coordinator>.agents<agent>.skills",
+        "<agent>.multiagent<multiagent_20261001>.subagents<enabled>.predefined_agents<agent>.skills",
+        "<agent>.multiagent<multiagent_20261001>.workflows<enabled>.predefined_agents<agent>.skills",
+    }, "update `skills_with_subagents` in `lib/tools/_skills.py`"
 
 
-def test_tar_preserves_executable_bit(tmp_path: Path) -> None:
-    archive = tmp_path / "skill.tar.gz"
-    _make_targz_modes(
-        archive,
-        {
-            "scripts/run.sh": (b"#!/bin/sh\necho hi\n", 0o755),
-            "SKILL.md": (b"# doc", 0o644),
-        },
-    )
-    dest = tmp_path / "skills" / "x"
-    _extract_skill_archive(archive, dest)
+@pytest.mark.respx(base_url=base_url)
+@pytest.mark.parametrize(
+    "failing_download",
+    [
+        pytest.param(
+            httpx2.Response(
+                400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "Bad request"}}
+            ),
+            id="bad-request",
+        ),
+        pytest.param(httpx2.Response(200, content=b"not an archive"), id="not-an-archive"),
+        pytest.param(_zip({"pdf/SKILL.md": "# bad", "pdf/../pdf/x": "x"}), id="rejected-member"),
+        pytest.param(_zip({"pdf/SKILL.md": "# bad", "pdf/a": "x", "pdf/a/b": "x"}), id="fails-partway"),
+        pytest.param(_zip({"pdf/SKILL.md": "# bad"}, declared_size=2**30 + 1), id="too-large"),
+        pytest.param(_zip({"pdf/SKILL.md": "# bad"}, compress_type=zipfile.ZIP_BZIP2), id="bzip2"),
+    ],
+)
+async def test_failed_skill_keeps_the_directory_it_would_have_replaced(
+    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter, failing_download: httpx2.Response
+) -> None:
+    good_download = _zip({"pdf/SKILL.md": "# PDF"})
+    _mock_skill(respx_mock, "skill_01").mock(return_value=good_download)
+    _mock_skill(respx_mock, "skill_02").mock(return_value=failing_download)
+    skills = tmp_path / "skills"
 
-    exe = _mode(dest / "scripts" / "run.sh")
-    doc = _mode(dest / "SKILL.md")
-    assert exe & 0o111, "executable bit was dropped on tar extraction"
-    assert exe == 0o755
-    assert doc & 0o111 == 0
-    assert doc == 0o644
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+    created = await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_02"))
+
+    assert created == []
+    assert os.listdir(skills) == ["pdf"]
+    assert os.listdir(skills / "pdf") == ["SKILL.md"]
+    assert (skills / "pdf" / "SKILL.md").read_text() == "# PDF"
 
 
-@pytest.mark.parametrize("make", [_make_zip_modes, _make_targz_modes])
-def test_extract_drops_setuid_setgid_sticky(make: ArchiveModeMaker, tmp_path: Path) -> None:
-    # setuid (0o4000) + setgid (0o2000) + sticky (0o1000) on an executable
-    # member must never survive extraction; the mode collapses to plain 0o755.
-    archive = tmp_path / "skill.archive"
-    make(
-        archive,
-        {
-            "scripts/run.sh": (b"#!/bin/sh\n", 0o7755),
-            "SKILL.md": (b"# doc", 0o4644),
-        },
-    )
-    dest = tmp_path / "skills" / "x"
-    _extract_skill_archive(archive, dest)
+@pytest.mark.respx(base_url=base_url)
+@pytest.mark.parametrize("rename_error, kept", [(None, "# second"), ("EXDEV", "# second"), ("EACCES", "# first")])
+async def test_download_replaces_a_directory_that_is_already_there(
+    tmp_path: Path,
+    async_client: AsyncAnthropic,
+    respx_mock: MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    rename_error: str | None,
+    kept: str,
+) -> None:
+    first = _zip({"pdf/SKILL.md": "# first", "pdf/only-first.txt": "x"})
+    _mock_skill(respx_mock, "skill_01").mock(return_value=first)
+    _mock_skill(respx_mock, "skill_02").mock(return_value=_zip({"pdf/SKILL.md": "# second"}))
+    skills = tmp_path / "skills"
+    rename = Root.rename
 
-    exe = _mode(dest / "scripts" / "run.sh")
-    doc = _mode(dest / "SKILL.md")
-    assert exe & 0o7000 == 0, "setuid/setgid/sticky leaked onto executable member"
-    assert exe == 0o755
-    # A non-executable member with setuid set must also drop the bit.
-    assert doc & 0o7000 == 0
-    assert doc == 0o644
+    def rename_or_fail(root: Root, source: str, destination: str) -> None:
+        if rename_error is not None and source == "pdf":
+            raise SecureFSError("io", source, errno=rename_error)
+        rename(root, source, destination)
+
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+    monkeypatch.setattr(Root, "rename", rename_or_fail)
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_02"))
+
+    assert os.listdir(skills) == ["pdf"]
+    assert (skills / "pdf" / "only-first.txt").exists() == (kept == "# first")
+    assert (skills / "pdf" / "SKILL.md").read_text() == kept
+
+
+@pytest.mark.respx(base_url=base_url, assert_all_called=False)
+@pytest.mark.parametrize(
+    "first, kept, skipped",
+    [
+        (_zip({"pdf/SKILL.md": "# first"}), "# first", True),
+        (httpx2.Response(200, content=b"not an archive"), "# second", False),
+    ],
+    ids=["extracted", "cannot-be-extracted"],
+)
+async def test_skill_is_skipped_only_if_an_earlier_skill_with_its_name_was_extracted(
+    tmp_path: Path,
+    async_client: AsyncAnthropic,
+    respx_mock: MockRouter,
+    caplog: pytest.LogCaptureFixture,
+    first: httpx2.Response,
+    kept: str,
+    skipped: bool,
+) -> None:
+    _mock_skill(respx_mock, "skill_01").mock(return_value=first)
+    second = _mock_skill(respx_mock, "skill_02")
+    second.mock(return_value=_zip({"pdf/SKILL.md": "# second"}))
+
+    await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01", "skill_02"))
+
+    assert second.called != skipped
+    assert (tmp_path / "skills" / "pdf" / "SKILL.md").read_text() == kept
+    assert ("an earlier skill has the name 'pdf'; skipping skill_id=skill_02" in caplog.text) == skipped
+
+
+@pytest.mark.respx(base_url=base_url, assert_all_called=False)
+async def test_cancelled_download_leaves_nothing_behind(
+    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter
+) -> None:
+    downloading = anyio.Event()
+
+    async def hang(_request: httpx2.Request) -> httpx2.Response:
+        downloading.set()
+        await anyio.sleep_forever()
+        return httpx2.Response(200)
+
+    async def download() -> None:
+        await download_session_skills(async_client, workdir=tmp_path, session=_session_with_skills("skill_01"))
+
+    _mock_skill(respx_mock, "skill_01").mock(side_effect=hang)
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(download)
+        await downloading.wait()
+        tg.cancel_scope.cancel()
+
+    assert os.listdir(tmp_path) == []

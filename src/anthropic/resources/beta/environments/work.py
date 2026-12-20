@@ -1,34 +1,32 @@
-# File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Dict, List, Optional, cast, overload
 from itertools import chain
+from typing_extensions import deprecated
 
-import httpx
+import httpx2
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from ...._client import AsyncAnthropic
+    from ....lib.tools._memories import MemoryDeleteMode
     from ....lib.environments._worker import EnvironmentWorker, EnvironmentWorkerTools
 
-from .... import _legacy_response
 from ...._types import Body, Omit, Query, Headers, NotGiven, omit, not_given
-from ...._utils import is_given, path_template, maybe_transform, strip_not_given, async_maybe_transform
+from ...._utils import is_given, path_template, strip_not_given
 from ...._compat import cached_property
 from ...._resource import SyncAPIResource, AsyncAPIResource
-from ...._response import to_streamed_response_wrapper, async_to_streamed_response_wrapper
+from ...._response import (
+    to_raw_response_wrapper,
+    to_streamed_response_wrapper,
+    async_to_raw_response_wrapper,
+    async_to_streamed_response_wrapper,
+)
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.beta.environments import (
-    work_list_params,
-    work_poll_params,
-    work_stop_params,
-    work_update_params,
-    work_heartbeat_params,
-)
+from ....lib.tools._deprecations import UNRESTRICTED_PATHS_DEPRECATION, reject_unrestricted_paths
 from ....types.anthropic_beta_param import AnthropicBetaParam
 from ....types.beta.environments.beta_self_hosted_work import BetaSelfHostedWork
 from ....types.beta.environments.beta_self_hosted_work_queue_stats import BetaSelfHostedWorkQueueStats
@@ -44,7 +42,7 @@ class Work(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkWithRawResponse(self)
 
@@ -53,7 +51,7 @@ class Work(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkWithStreamingResponse(self)
 
@@ -63,23 +61,33 @@ class Work(SyncAPIResource):
         *,
         environment_id: str,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Retrieve detailed information about a specific work item.
+
+        This endpoint accepts a Claude API key. It rejects the environment key and the
+        work item's `secret`. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -88,6 +96,11 @@ class Work(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -98,7 +111,8 @@ class Work(SyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -106,12 +120,17 @@ class Work(SyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}", environment_id=environment_id, work_id=work_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.retrieve",
+                span_route="/v1/environments/{environment_id}/work/{work_id}",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -123,26 +142,36 @@ class Work(SyncAPIResource):
         environment_id: str,
         metadata: Dict[str, Optional[str]],
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Update work item metadata with merge semantics.
+
+        This endpoint accepts a Claude API key. It rejects the environment key and the
+        work item's `secret`. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           metadata: Metadata patch. Set a key to a string to upsert it, or to null to delete it.
               Omit the field to preserve existing metadata.
 
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -151,6 +180,13 @@ class Work(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          BetaInvalidMetadataError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -161,7 +197,8 @@ class Work(SyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -169,13 +206,18 @@ class Work(SyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}", environment_id=environment_id, work_id=work_id
             ),
-            body=maybe_transform({"metadata": metadata}, work_update_params.WorkUpdateParams),
+            body={"metadata": metadata},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.update",
+                span_route="/v1/environments/{environment_id}/work/{work_id}",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -192,15 +234,17 @@ class Work(SyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> SyncPageCursor[BetaSelfHostedWork]:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         List work items in an environment.
+
+        This endpoint accepts the environment key as a bearer token. It rejects a Claude
+        API key. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           limit: Maximum number of work items to return
@@ -231,20 +275,21 @@ class Work(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/environments/{environment_id}/work?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work", environment_id=environment_id),
             page=SyncPageCursor[BetaSelfHostedWork],
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=maybe_transform(
-                    {
-                        "limit": limit,
-                        "page": page,
-                    },
-                    work_list_params.WorkListParams,
-                ),
+                query={
+                    "limit": limit,
+                    "page": page,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.list",
+                span_route="/v1/environments/{environment_id}/work",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             model=BetaSelfHostedWork,
         )
@@ -260,7 +305,7 @@ class Work(SyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -299,12 +344,17 @@ class Work(SyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/ack?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}/ack", environment_id=environment_id, work_id=work_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.ack",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/ack",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -322,7 +372,7 @@ class Work(SyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWorkHeartbeatResponse:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -338,7 +388,8 @@ class Work(SyncAPIResource):
           expected_last_heartbeat: Expected last_heartbeat for conditional update (optimistic concurrency). Use
               literal 'NO_HEARTBEAT' to claim an unclaimed lease (first heartbeat). For
               subsequent heartbeats, echo the server's previous last_heartbeat value exactly.
-              Returns 412 Precondition Failed if the actual value doesn't match.
+              Returns 412 Precondition Failed if the actual value doesn't match. The server
+              does not compare the value when the work item is 'stopping' or 'stopped'.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -349,6 +400,9 @@ class Work(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaHeartbeatPreconditionFailedError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -367,7 +421,7 @@ class Work(SyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/heartbeat?beta=true",
+                "/v1/environments/{environment_id}/work/{work_id}/heartbeat",
                 environment_id=environment_id,
                 work_id=work_id,
             ),
@@ -376,13 +430,14 @@ class Work(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=maybe_transform(
-                    {
-                        "desired_ttl_seconds": desired_ttl_seconds,
-                        "expected_last_heartbeat": expected_last_heartbeat,
-                    },
-                    work_heartbeat_params.WorkHeartbeatParams,
-                ),
+                query={
+                    "desired_ttl_seconds": desired_ttl_seconds,
+                    "expected_last_heartbeat": expected_last_heartbeat,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.heartbeat",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/heartbeat",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWorkHeartbeatResponse,
         )
@@ -400,7 +455,7 @@ class Work(SyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> Optional[BetaSelfHostedWork]:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -446,19 +501,20 @@ class Work(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
-            path_template("/v1/environments/{environment_id}/work/poll?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work/poll", environment_id=environment_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=maybe_transform(
-                    {
-                        "block_ms": block_ms,
-                        "reclaim_older_than_ms": reclaim_older_than_ms,
-                    },
-                    work_poll_params.WorkPollParams,
-                ),
+                query={
+                    "block_ms": block_ms,
+                    "reclaim_older_than_ms": reclaim_older_than_ms,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.poll",
+                span_route="/v1/environments/{environment_id}/work/poll",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -468,18 +524,26 @@ class Work(SyncAPIResource):
         environment_id: str,
         *,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWorkQueueStats:
         """
         Get statistics about the work queue for an environment.
 
         Args:
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -488,6 +552,11 @@ class Work(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -496,16 +565,24 @@ class Work(SyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
-            path_template("/v1/environments/{environment_id}/work/stats?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work/stats", environment_id=environment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.stats",
+                span_route="/v1/environments/{environment_id}/work/stats",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             cast_to=BetaSelfHostedWorkQueueStats,
         )
@@ -517,25 +594,28 @@ class Work(SyncAPIResource):
         environment_id: str,
         force: bool | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Stop a work item, initiating graceful or forced shutdown.
 
         Args:
           force: If true, immediately stop work without graceful shutdown
 
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -544,6 +624,11 @@ class Work(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -554,7 +639,8 @@ class Work(SyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -562,13 +648,18 @@ class Work(SyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/stop?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}/stop", environment_id=environment_id, work_id=work_id
             ),
-            body=maybe_transform({"force": force}, work_stop_params.WorkStopParams),
+            body={"force": force},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.stop",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/stop",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -581,7 +672,7 @@ class AsyncWork(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkWithRawResponse(self)
 
@@ -590,7 +681,7 @@ class AsyncWork(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkWithStreamingResponse(self)
 
@@ -600,23 +691,33 @@ class AsyncWork(AsyncAPIResource):
         *,
         environment_id: str,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Retrieve detailed information about a specific work item.
+
+        This endpoint accepts a Claude API key. It rejects the environment key and the
+        work item's `secret`. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -625,6 +726,11 @@ class AsyncWork(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -635,7 +741,8 @@ class AsyncWork(AsyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -643,12 +750,17 @@ class AsyncWork(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}", environment_id=environment_id, work_id=work_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.retrieve",
+                span_route="/v1/environments/{environment_id}/work/{work_id}",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -660,26 +772,36 @@ class AsyncWork(AsyncAPIResource):
         environment_id: str,
         metadata: Dict[str, Optional[str]],
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Update work item metadata with merge semantics.
+
+        This endpoint accepts a Claude API key. It rejects the environment key and the
+        work item's `secret`. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           metadata: Metadata patch. Set a key to a string to upsert it, or to null to delete it.
               Omit the field to preserve existing metadata.
 
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -688,6 +810,13 @@ class AsyncWork(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          BetaInvalidMetadataError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -698,7 +827,8 @@ class AsyncWork(AsyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -706,13 +836,18 @@ class AsyncWork(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}", environment_id=environment_id, work_id=work_id
             ),
-            body=await async_maybe_transform({"metadata": metadata}, work_update_params.WorkUpdateParams),
+            body={"metadata": metadata},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.update",
+                span_route="/v1/environments/{environment_id}/work/{work_id}",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -729,15 +864,17 @@ class AsyncWork(AsyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> AsyncPaginator[BetaSelfHostedWork, AsyncPageCursor[BetaSelfHostedWork]]:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         List work items in an environment.
+
+        This endpoint accepts the environment key as a bearer token. It rejects a Claude
+        API key. On
+        [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
+        or
+        [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
+        use that platform's credentials instead.
 
         Args:
           limit: Maximum number of work items to return
@@ -768,20 +905,21 @@ class AsyncWork(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/environments/{environment_id}/work?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work", environment_id=environment_id),
             page=AsyncPageCursor[BetaSelfHostedWork],
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=maybe_transform(
-                    {
-                        "limit": limit,
-                        "page": page,
-                    },
-                    work_list_params.WorkListParams,
-                ),
+                query={
+                    "limit": limit,
+                    "page": page,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.list",
+                span_route="/v1/environments/{environment_id}/work",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             model=BetaSelfHostedWork,
         )
@@ -797,7 +935,7 @@ class AsyncWork(AsyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -836,12 +974,17 @@ class AsyncWork(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/ack?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}/ack", environment_id=environment_id, work_id=work_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.ack",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/ack",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -859,7 +1002,7 @@ class AsyncWork(AsyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWorkHeartbeatResponse:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -875,7 +1018,8 @@ class AsyncWork(AsyncAPIResource):
           expected_last_heartbeat: Expected last_heartbeat for conditional update (optimistic concurrency). Use
               literal 'NO_HEARTBEAT' to claim an unclaimed lease (first heartbeat). For
               subsequent heartbeats, echo the server's previous last_heartbeat value exactly.
-              Returns 412 Precondition Failed if the actual value doesn't match.
+              Returns 412 Precondition Failed if the actual value doesn't match. The server
+              does not compare the value when the work item is 'stopping' or 'stopped'.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -886,6 +1030,9 @@ class AsyncWork(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          BetaHeartbeatPreconditionFailedError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -904,7 +1051,7 @@ class AsyncWork(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/heartbeat?beta=true",
+                "/v1/environments/{environment_id}/work/{work_id}/heartbeat",
                 environment_id=environment_id,
                 work_id=work_id,
             ),
@@ -913,13 +1060,14 @@ class AsyncWork(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=await async_maybe_transform(
-                    {
-                        "desired_ttl_seconds": desired_ttl_seconds,
-                        "expected_last_heartbeat": expected_last_heartbeat,
-                    },
-                    work_heartbeat_params.WorkHeartbeatParams,
-                ),
+                query={
+                    "desired_ttl_seconds": desired_ttl_seconds,
+                    "expected_last_heartbeat": expected_last_heartbeat,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.heartbeat",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/heartbeat",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWorkHeartbeatResponse,
         )
@@ -937,7 +1085,7 @@ class AsyncWork(AsyncAPIResource):
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> Optional[BetaSelfHostedWork]:
         """
         Note: these endpoints are called automatically by the pre-built environment
@@ -983,19 +1131,20 @@ class AsyncWork(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
-            path_template("/v1/environments/{environment_id}/work/poll?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work/poll", environment_id=environment_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
-                query=await async_maybe_transform(
-                    {
-                        "block_ms": block_ms,
-                        "reclaim_older_than_ms": reclaim_older_than_ms,
-                    },
-                    work_poll_params.WorkPollParams,
-                ),
+                query={
+                    "block_ms": block_ms,
+                    "reclaim_older_than_ms": reclaim_older_than_ms,
+                },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.poll",
+                span_route="/v1/environments/{environment_id}/work/poll",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -1005,18 +1154,26 @@ class AsyncWork(AsyncAPIResource):
         environment_id: str,
         *,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWorkQueueStats:
         """
         Get statistics about the work queue for an environment.
 
         Args:
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -1025,6 +1182,11 @@ class AsyncWork(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -1033,16 +1195,24 @@ class AsyncWork(AsyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
-            path_template("/v1/environments/{environment_id}/work/stats?beta=true", environment_id=environment_id),
+            path_template("/v1/environments/{environment_id}/work/stats", environment_id=environment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.stats",
+                span_route="/v1/environments/{environment_id}/work/stats",
+                span_attributes={"anthropic.environment.id": environment_id},
             ),
             cast_to=BetaSelfHostedWorkQueueStats,
         )
@@ -1054,25 +1224,28 @@ class AsyncWork(AsyncAPIResource):
         environment_id: str,
         force: bool | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
+        workspace_id: str | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
-        timeout: float | httpx.Timeout | None | NotGiven = not_given,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaSelfHostedWork:
         """
-        Note: these endpoints are called automatically by the pre-built environment
-        worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
-        sandbox environments. They are included here as a reference; you do not need to
-        invoke them directly.
-
         Stop a work item, initiating graceful or forced shutdown.
 
         Args:
           force: If true, immediately stop work without graceful shutdown
 
           betas: Optional header to specify the beta version(s) you want to use.
+
+          workspace_id: Optional header to select the Workspace for this request. The value is a
+              Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+
+              Only needed for credentials that can act on more than one Workspace. A
+              credential that belongs to a specific Workspace may omit it; if sent, it must
+              match that Workspace.
 
           extra_headers: Send extra headers
 
@@ -1081,6 +1254,11 @@ class AsyncWork(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not environment_id:
             raise ValueError(f"Expected a non-empty value for `environment_id` but received {environment_id!r}")
@@ -1091,7 +1269,8 @@ class AsyncWork(AsyncAPIResource):
                 {
                     "anthropic-beta": ",".join(chain((str(e) for e in betas), ["managed-agents-2026-04-01"]))
                     if is_given(betas)
-                    else not_given
+                    else not_given,
+                    "anthropic-workspace-id": workspace_id,
                 }
             ),
             **(extra_headers or {}),
@@ -1099,13 +1278,18 @@ class AsyncWork(AsyncAPIResource):
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
             path_template(
-                "/v1/environments/{environment_id}/work/{work_id}/stop?beta=true",
-                environment_id=environment_id,
-                work_id=work_id,
+                "/v1/environments/{environment_id}/work/{work_id}/stop", environment_id=environment_id, work_id=work_id
             ),
-            body=await async_maybe_transform({"force": force}, work_stop_params.WorkStopParams),
+            body={"force": force},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.environments.work.stop",
+                span_route="/v1/environments/{environment_id}/work/{work_id}/stop",
+                span_attributes={"anthropic.environment.id": environment_id, "anthropic.environment.work.id": work_id},
             ),
             cast_to=BetaSelfHostedWork,
         )
@@ -1125,39 +1309,44 @@ class AsyncWork(AsyncAPIResource):
         """Async-iterate work items claimed from a self-hosted environment.
 
         Each yielded item has been ack'd. The environment key authenticates the
-        poll, ack, and stop calls via a scoped sub-client (built once per
-        call). Async only — available on :class:`~anthropic.AsyncAnthropic`
-        (the sync client does not expose ``poller``).
+        poll and ack calls via a scoped sub-client (built once per call), and
+        the stop of an item whose `secret` has no sessions token. Async only — available on `anthropic.AsyncAnthropic`
+        (the sync client does not expose `poller`).
 
-        With the defaults this loops forever and calls ``stop`` after the
-        consuming ``async for`` body returns or raises (long-running runner
-        shape). Pass ``drain=True, auto_stop=False`` to drain whatever is queued
+        With the defaults this loops forever and force-stops the item after the
+        consuming `async for` body returns or raises (long-running runner
+        shape). Pass `drain=True, auto_stop=False` to drain whatever is queued
         and return without owning the stop call (webhook-dispatch shape — each
-        item is handed off to another process that calls ``stop`` when done).
+        item is handed off to another process that calls `stop` when done).
+
+        Each item has an OpenTelemetry span, `anthropic.environment.work`,
+        when the client has spans, open from when the poll returns the item
+        until the loop asks for the next item or stops. It is not the current
+        span in the loop body, so a span that the body starts is its sibling.
 
         Args:
           environment_id: The self-hosted environment to claim work from.
           environment_key: The environment key — used as the Bearer credential
-            on the scoped sub-client that issues poll / ack / stop requests.
+            on the scoped sub-client that issues the requests.
           worker_id: Optional identifier sent on each poll. Defaults to a
             unique, hostname-prefixed id.
           block_ms: How long the server should hold an empty poll open before
             returning (long-poll). Server caps this at 999. Defaults to
-            ``POLL_BLOCK_MS`` (999) when not given. Pass ``None`` to omit for a
-            non-blocking poll — the server rejects ``0``.
+            `POLL_BLOCK_MS` (999) when not given. Pass `None` to omit for a
+            non-blocking poll — the server rejects `0`.
           reclaim_older_than_ms: Reclaim un-ack'd work older than this many ms.
             Forwarded to the underlying poll request.
           drain: When True, return after the first empty poll instead of
             sleeping and re-polling.
-          auto_stop: When True (default), call ``stop`` after the consumer's
+          auto_stop: When True (default), call `stop(force=True)` after the consumer's
             loop body completes. Set False when handing items off to another
             process that owns the stop call.
           extra_headers: Optional headers passed through per request on the
             poll / ack / stop calls. They are threaded into each call's
-            ``extra_headers=`` and never assigned onto the client, so client
-            state is not mutated. Auth and ``x-stainless-helper`` are supplied
+            `extra_headers=` and never assigned onto the client, so client
+            state is not mutated. Auth and `x-stainless-helper` are supplied
             by the scoped sub-client built here (and the parent client's
-            ``default_headers`` propagate via its ``client.copy()``); a header
+            `default_headers` propagate via its `client.copy()`); a header
             given here overrides the scoped client's same-named default for
             that request, so use it for caller passthrough (e.g. trace ids),
             not to set auth.
@@ -1165,7 +1354,7 @@ class AsyncWork(AsyncAPIResource):
         # POLL_BLOCK_MS is resolved here, not used as a literal signature
         # default: importing _poller at module load would form an import cycle
         # (_poller imports this module) and pull the host-only environment lib
-        # into ``import anthropic``. The sentinel keeps a single source of truth
+        # into `import anthropic`. The sentinel keeps a single source of truth
         # for the default so it can't drift from the constant.
         from ....lib._scoped_client import _copy_client_with_bearer_auth
         from ....lib.environments._poller import POLL_BLOCK_MS, aiter_work
@@ -1189,6 +1378,7 @@ class AsyncWork(AsyncAPIResource):
             extra_headers=extra_headers,
         )
 
+    @overload
     def worker(
         self,
         *,
@@ -1196,69 +1386,124 @@ class AsyncWork(AsyncAPIResource):
         environment_key: str | None = None,
         tools: EnvironmentWorkerTools | None = None,
         workdir: str | os.PathLike[str] | None = None,
-        unrestricted_paths: bool = False,
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
+        memory_sync_interval: float | None | NotGiven = not_given,
+        memory_sync_deletions: MemoryDeleteMode = "enabled",
+        worker_id: str | None = None,
+        extra_headers: Headers | None = None,
+    ) -> EnvironmentWorker: ...
+
+    @overload
+    @deprecated(UNRESTRICTED_PATHS_DEPRECATION)
+    def worker(
+        self,
+        *,
+        environment_id: str | None = None,
+        environment_key: str | None = None,
+        tools: EnvironmentWorkerTools | None = None,
+        workdir: str | os.PathLike[str] | None = None,
+        unrestricted_paths: bool,
+        max_file_bytes: int | None | NotGiven = not_given,
+        max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
+        memory_sync_interval: float | None | NotGiven = not_given,
+        memory_sync_deletions: MemoryDeleteMode = "enabled",
+        worker_id: str | None = None,
+        extra_headers: Headers | None = None,
+    ) -> EnvironmentWorker: ...
+
+    def worker(
+        self,
+        *,
+        environment_id: str | None = None,
+        environment_key: str | None = None,
+        tools: EnvironmentWorkerTools | None = None,
+        workdir: str | os.PathLike[str] | None = None,
+        unrestricted_paths: bool | NotGiven = not_given,
+        max_file_bytes: int | None | NotGiven = not_given,
+        max_idle: float | None | NotGiven = not_given,
+        max_concurrent_calls: int | None | NotGiven = not_given,
+        memory_sync_interval: float | None | NotGiven = not_given,
+        memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
         extra_headers: Headers | None = None,
     ) -> EnvironmentWorker:
-        """Build an :class:`~anthropic.lib.environments.EnvironmentWorker` bound to this async client.
+        """Build an `anthropic.lib.environments.EnvironmentWorker` bound to this async client.
 
         The full worker: it polls the environment for work, and for each claimed
         session sets up the workdir + downloads the session agent's skills, runs
-        the given ``tools`` against the session's tool-call events while
+        the given `tools` against the session's tool-call events while
         heartbeating the work-item lease, force-stops the work on exit, and
-        loops. Composed from this resource's :meth:`poller` and the per-session
+        loops. Composed from this resource's `poller` and the per-session
         session tool runner.
 
-        ``EnvironmentWorker`` is async only — its ``run`` / ``handle_item``
-        coroutines need an event loop. With this :class:`~anthropic.AsyncAnthropic`
-        client the returned worker is ready to ``await worker.run()`` (long-running
-        poll loop) or ``await worker.handle_item()`` (single already-claimed work
+        `EnvironmentWorker` is async only — its `run` / `handle_item`
+        coroutines need an event loop. With this `anthropic.AsyncAnthropic`
+        client the returned worker is ready to `await worker.run()` (long-running
+        poll loop) or `await worker.handle_item()` (single already-claimed work
         item). It can also be constructed directly:
-        ``EnvironmentWorker(client, ...)``.
+        `EnvironmentWorker(client, ...)`.
 
         Args:
           environment_id: The self-hosted environment to poll for work. Required
-            by ``EnvironmentWorker.run``; not used by
-            ``EnvironmentWorker.handle_item``.
+            by `EnvironmentWorker.run`; not used by
+            `EnvironmentWorker.handle_item`.
           environment_key: The environment key — the worker's single credential,
-            used as Bearer auth on the control-plane and session-level calls.
+            used as Bearer auth on the polling and session-level calls.
           tools: Tools to expose to each claimed session. Either a fixed list or
             a factory invoked once per session with that session's
-            ``AgentToolContext``. Defaults to ``beta_agent_toolset_20260401(env)``.
-          workdir: Base directory for the per-session ``AgentToolContext``.
-            Defaults to ``os.getcwd()`` captured when the worker is constructed
-            (TS parity: ``process.cwd()`` at construction).
-          unrestricted_paths: Forwarded to the per-session ``AgentToolContext``.
-          max_file_bytes: Forwarded to the per-session ``AgentToolContext`` — the
-            size cap (bytes) for the ``read``/``edit`` tools. ``not_given``
-            (default) uses the built-in 256 KiB cap; a positive int sets a custom
-            cap; ``None`` disables the cap.
+            `AgentToolContext`. Defaults to `beta_agent_toolset_20260401(env)`.
+            Async tools share the event loop with the lease heartbeat, so keep
+            them non-blocking.
+          workdir: Base directory for the per-session `AgentToolContext`.
+            Defaults to `os.getcwd()` captured when the worker is constructed
+            (TS parity: `process.cwd()` at construction).
+          unrestricted_paths: Deprecated and no longer accepted; passing either
+            value raises `TypeError` (see `AgentToolContext`).
+          max_file_bytes: Forwarded to the per-session `AgentToolContext` — the
+            size cap (bytes) for the `read`/`edit` tools. `not_given`
+            (default) uses the built-in caps; a positive int sets a custom
+            cap; `None` disables the cap.
           max_idle: Seconds to keep running after the session goes idle with
-            ``stop_reason`` ``end_turn``. Defaults to ``DEFAULT_MAX_IDLE`` (60s)
-            when not given. ``None`` disables it.
+            any `stop_reason` but `requires_action`. Defaults to
+            `DEFAULT_MAX_IDLE` (60s) when not given. `None` disables it.
+          max_concurrent_calls: How many calls of a session may run at once. Calls run
+            one at a time when not given. The calls of one session thread run one at a
+            time, unless the session has async tools. Then only its calls of the same
+            agent toolset tool do, and `write` and `edit` count as one tool.
+            `None` sets no limit. A value below 1 raises `ValueError`.
+          memory_sync_interval: How often (seconds) to sync the session's
+            attached memory stores; `None` disables memory. Defaults to
+            `DEFAULT_MEMORY_SYNC_INTERVAL` (15s) when not given.
+          memory_sync_deletions: `"enabled"` (default), `"log_only"`, or
+            `"disabled"`.
           worker_id: Optional identifier sent on each poll. Defaults to a unique,
             hostname-prefixed id.
-          extra_headers: Optional headers passed through per request on every
-            call the worker makes (poll / ack / stop / heartbeat and the
-            session tool runner's event stream / list / send). They are
-            threaded into each call's ``extra_headers=`` and never assigned
-            onto the client, so client state is not mutated. Auth and
-            ``x-stainless-helper`` are supplied by the worker's scoped
-            sub-clients (and the parent client's ``default_headers`` propagate
-            via their ``client.copy()``); a header given here overrides a
+          extra_headers: Optional headers sent on every call the worker makes
+            (poll / ack / stop / heartbeat, the read of the session, skill and
+            memory requests, and the session tool runner's requests). They are
+            never assigned onto the client, so its state is not mutated. Auth and
+            `x-stainless-helper` are supplied by the worker's scoped
+            sub-clients (and the parent client's `default_headers` propagate
+            via their `client.copy()`); a header given here overrides a
             scoped client's same-named default for that request, so use it for
             caller passthrough (e.g. trace ids), not to set auth.
         """
         # DEFAULT_MAX_IDLE resolved here rather than as a literal signature
         # default so the value can't drift from the constant; the lazy import
-        # also keeps the host-only environment lib out of ``import anthropic``.
-        from ....lib.environments._worker import EnvironmentWorker
-        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE
+        # also keeps the host-only environment lib out of `import anthropic`.
+        from ....lib.environments._worker import DEFAULT_MEMORY_SYNC_INTERVAL, EnvironmentWorker
+        from ....lib.tools._beta_session_runner import DEFAULT_MAX_IDLE, DEFAULT_MAX_CONCURRENT_CALLS
 
+        reject_unrestricted_paths(unrestricted_paths)
         if not is_given(max_idle):
             max_idle = DEFAULT_MAX_IDLE
+        if not is_given(max_concurrent_calls):
+            max_concurrent_calls = DEFAULT_MAX_CONCURRENT_CALLS
+        if not is_given(memory_sync_interval):
+            memory_sync_interval = DEFAULT_MEMORY_SYNC_INTERVAL
 
         return EnvironmentWorker(
             cast("AsyncAnthropic", self._client),
@@ -1266,9 +1511,11 @@ class AsyncWork(AsyncAPIResource):
             environment_key=environment_key,
             tools=tools,
             workdir=workdir,
-            unrestricted_paths=unrestricted_paths,
             max_file_bytes=max_file_bytes,
             max_idle=max_idle,
+            max_concurrent_calls=max_concurrent_calls,
+            memory_sync_interval=memory_sync_interval,
+            memory_sync_deletions=memory_sync_deletions,
             worker_id=worker_id,
             extra_headers=extra_headers,
         )
@@ -1278,28 +1525,28 @@ class WorkWithRawResponse:
     def __init__(self, work: Work) -> None:
         self._work = work
 
-        self.retrieve = _legacy_response.to_raw_response_wrapper(
+        self.retrieve = to_raw_response_wrapper(
             work.retrieve,
         )
-        self.update = _legacy_response.to_raw_response_wrapper(
+        self.update = to_raw_response_wrapper(
             work.update,
         )
-        self.list = _legacy_response.to_raw_response_wrapper(
+        self.list = to_raw_response_wrapper(
             work.list,
         )
-        self.ack = _legacy_response.to_raw_response_wrapper(
+        self.ack = to_raw_response_wrapper(
             work.ack,
         )
-        self.heartbeat = _legacy_response.to_raw_response_wrapper(
+        self.heartbeat = to_raw_response_wrapper(
             work.heartbeat,
         )
-        self.poll = _legacy_response.to_raw_response_wrapper(
+        self.poll = to_raw_response_wrapper(
             work.poll,
         )
-        self.stats = _legacy_response.to_raw_response_wrapper(
+        self.stats = to_raw_response_wrapper(
             work.stats,
         )
-        self.stop = _legacy_response.to_raw_response_wrapper(
+        self.stop = to_raw_response_wrapper(
             work.stop,
         )
 
@@ -1308,28 +1555,28 @@ class AsyncWorkWithRawResponse:
     def __init__(self, work: AsyncWork) -> None:
         self._work = work
 
-        self.retrieve = _legacy_response.async_to_raw_response_wrapper(
+        self.retrieve = async_to_raw_response_wrapper(
             work.retrieve,
         )
-        self.update = _legacy_response.async_to_raw_response_wrapper(
+        self.update = async_to_raw_response_wrapper(
             work.update,
         )
-        self.list = _legacy_response.async_to_raw_response_wrapper(
+        self.list = async_to_raw_response_wrapper(
             work.list,
         )
-        self.ack = _legacy_response.async_to_raw_response_wrapper(
+        self.ack = async_to_raw_response_wrapper(
             work.ack,
         )
-        self.heartbeat = _legacy_response.async_to_raw_response_wrapper(
+        self.heartbeat = async_to_raw_response_wrapper(
             work.heartbeat,
         )
-        self.poll = _legacy_response.async_to_raw_response_wrapper(
+        self.poll = async_to_raw_response_wrapper(
             work.poll,
         )
-        self.stats = _legacy_response.async_to_raw_response_wrapper(
+        self.stats = async_to_raw_response_wrapper(
             work.stats,
         )
-        self.stop = _legacy_response.async_to_raw_response_wrapper(
+        self.stop = async_to_raw_response_wrapper(
             work.stop,
         )
 

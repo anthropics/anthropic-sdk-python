@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+from copy import copy
 from typing_extensions import Generic, TypeVar, Iterator, AsyncIterator
 
-import httpx
+import httpx2
 
+from .._compat import cached_property
 from .._models import construct_type_unchecked
 
 _T = TypeVar("_T")
@@ -17,7 +19,7 @@ class JSONLDecoder(Generic[_T]):
     into a given type.
     """
 
-    http_response: httpx.Response
+    http_response: httpx2.Response
     """The HTTP response this decoder was constructed from"""
 
     def __init__(
@@ -25,13 +27,18 @@ class JSONLDecoder(Generic[_T]):
         *,
         raw_iterator: Iterator[bytes],
         line_type: type[_T],
-        http_response: httpx.Response,
+        http_response: httpx2.Response,
     ) -> None:
         super().__init__()
         self.http_response = http_response
         self._raw_iterator = raw_iterator
         self._line_type = line_type
-        self._iterator = self.__decode__()
+
+    @cached_property
+    def _iterator(self) -> Iterator[_T]:
+        # On a copy, as a generator that referred to this decoder would form a cycle with it, which would leave it to
+        # the garbage collector to free a dropped decoder. Made on first use to copy what a subclass sets in `__init__`.
+        return copy(self).__decode__()
 
     def close(self) -> None:
         """Close the response body stream.
@@ -41,30 +48,18 @@ class JSONLDecoder(Generic[_T]):
         self.http_response.close()
 
     def __decode__(self) -> Iterator[_T]:
-        # JSON Lines uses `\n` as the line separator; `\r\n` is also valid.
-        # Do not finalize on a lone `\r` — batch results are read with a small
-        # `iter_bytes` chunk size, so CRLF often arrives split across chunks.
         buf = b""
         for chunk in self._raw_iterator:
-            buf += chunk
-            while True:
-                newline = buf.find(b"\n")
-                if newline < 0:
-                    break
-
-                line = buf[:newline]
-                buf = buf[newline + 1 :]
-                if line.endswith(b"\r"):
-                    line = line[:-1]
-
-                yield construct_type_unchecked(
-                    value=json.loads(line),
-                    type_=self._line_type,
-                )
+            for line in chunk.splitlines(keepends=True):
+                buf += line
+                if buf.endswith(b"\n"):
+                    yield construct_type_unchecked(
+                        value=json.loads(buf),
+                        type_=self._line_type,
+                    )
+                    buf = b""
 
         # flush
-        if buf.endswith(b"\r"):
-            buf = buf[:-1]
         if buf:
             yield construct_type_unchecked(
                 value=json.loads(buf),
@@ -86,20 +81,25 @@ class AsyncJSONLDecoder(Generic[_T]):
     into a given type.
     """
 
-    http_response: httpx.Response
+    http_response: httpx2.Response
 
     def __init__(
         self,
         *,
         raw_iterator: AsyncIterator[bytes],
         line_type: type[_T],
-        http_response: httpx.Response,
+        http_response: httpx2.Response,
     ) -> None:
         super().__init__()
         self.http_response = http_response
         self._raw_iterator = raw_iterator
         self._line_type = line_type
-        self._iterator = self.__decode__()
+
+    @cached_property
+    def _iterator(self) -> AsyncIterator[_T]:
+        # On a copy, as a generator that referred to this decoder would form a cycle with it, which would leave it to
+        # the garbage collector to free a dropped decoder. Made on first use to copy what a subclass sets in `__init__`.
+        return copy(self).__decode__()
 
     async def close(self) -> None:
         """Close the response body stream.
@@ -109,30 +109,18 @@ class AsyncJSONLDecoder(Generic[_T]):
         await self.http_response.aclose()
 
     async def __decode__(self) -> AsyncIterator[_T]:
-        # JSON Lines uses `\n` as the line separator; `\r\n` is also valid.
-        # Do not finalize on a lone `\r` — batch results are read with a small
-        # `iter_bytes` chunk size, so CRLF often arrives split across chunks.
         buf = b""
         async for chunk in self._raw_iterator:
-            buf += chunk
-            while True:
-                newline = buf.find(b"\n")
-                if newline < 0:
-                    break
-
-                line = buf[:newline]
-                buf = buf[newline + 1 :]
-                if line.endswith(b"\r"):
-                    line = line[:-1]
-
-                yield construct_type_unchecked(
-                    value=json.loads(line),
-                    type_=self._line_type,
-                )
+            for line in chunk.splitlines(keepends=True):
+                buf += line
+                if buf.endswith(b"\n"):
+                    yield construct_type_unchecked(
+                        value=json.loads(buf),
+                        type_=self._line_type,
+                    )
+                    buf = b""
 
         # flush
-        if buf.endswith(b"\r"):
-            buf = buf[:-1]
         if buf:
             yield construct_type_unchecked(
                 value=json.loads(buf),
