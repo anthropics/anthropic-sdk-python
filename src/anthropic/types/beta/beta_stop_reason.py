@@ -11,4 +11,5 @@ BetaStopReason: TypeAlias = Literal[
     "compaction",
     "refusal",
     "model_context_window_exceeded",
+    "schema_enforcement_failed",
 ]
