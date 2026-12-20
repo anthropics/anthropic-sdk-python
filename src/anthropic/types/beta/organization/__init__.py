@@ -5,11 +5,16 @@ from .beta_api_key import BetaAPIKey as BetaAPIKey
 from .beta_connector import BetaConnector as BetaConnector
 from .beta_rbac_role import BetaRBACRole as BetaRBACRole
 from .beta_workspace import BetaWorkspace as BetaWorkspace
+from .beta_no_storage import BetaNoStorage as BetaNoStorage
 from .beta_rbac_group import BetaRBACGroup as BetaRBACGroup
 from .beta_spend_limit import BetaSpendLimit as BetaSpendLimit
 from .user_list_params import UserListParams as UserListParams
+from .beta_api_key_type import BetaAPIKeyType as BetaAPIKeyType
 from .beta_external_key import BetaExternalKey as BetaExternalKey
 from .beta_ip_allowlist import BetaIPAllowlist as BetaIPAllowlist
+from .beta_plugin_actor import BetaPluginActor as BetaPluginActor
+from .beta_plugin_owner import BetaPluginOwner as BetaPluginOwner
+from .beta_plugin_reach import BetaPluginReach as BetaPluginReach
 from .beta_spend_summary import BetaSpendSummary as BetaSpendSummary
 from .invite_list_params import InviteListParams as InviteListParams
 from .plugin_list_params import PluginListParams as PluginListParams
@@ -24,6 +29,7 @@ from .webhook_list_params import WebhookListParams as WebhookListParams
 from .beta_analytics_actor import BetaAnalyticsActor as BetaAnalyticsActor
 from .beta_analytics_order import BetaAnalyticsOrder as BetaAnalyticsOrder
 from .beta_analytics_speed import BetaAnalyticsSpeed as BetaAnalyticsSpeed
+from .beta_deleted_api_key import BetaDeletedAPIKey as BetaDeletedAPIKey
 from .beta_service_account import BetaServiceAccount as BetaServiceAccount
 from .invite_create_params import InviteCreateParams as InviteCreateParams
 from .plugin_create_params import PluginCreateParams as PluginCreateParams
@@ -32,6 +38,7 @@ from .user_remove_response import UserRemoveResponse as UserRemoveResponse
 from .api_key_update_params import APIKeyUpdateParams as APIKeyUpdateParams
 from .beta_external_storage import BetaExternalStorage as BetaExternalStorage
 from .beta_internal_storage import BetaInternalStorage as BetaInternalStorage
+from .beta_no_storage_param import BetaNoStorageParam as BetaNoStorageParam
 from .beta_plugin_api_actor import BetaPluginAPIActor as BetaPluginAPIActor
 from .beta_plugin_component import BetaPluginComponent as BetaPluginComponent
 from .beta_rbac_role_source import BetaRBACRoleSource as BetaRBACRoleSource
@@ -43,9 +50,9 @@ from .webhook_update_params import WebhookUpdateParams as WebhookUpdateParams
 from .workspace_list_params import WorkspaceListParams as WorkspaceListParams
 from .beta_connector_request import BetaConnectorRequest as BetaConnectorRequest
 from .beta_organization_user import BetaOrganizationUser as BetaOrganizationUser
+from .beta_plugin_owner_type import BetaPluginOwnerType as BetaPluginOwnerType
 from .beta_plugin_owner_user import BetaPluginOwnerUser as BetaPluginOwnerUser
 from .beta_plugin_user_actor import BetaPluginUserActor as BetaPluginUserActor
-from .beta_scan_failed_error import BetaScanFailedError as BetaScanFailedError
 from .invite_delete_response import InviteDeleteResponse as InviteDeleteResponse
 from .plugin_retrieve_params import PluginRetrieveParams as PluginRetrieveParams
 from .rate_limit_list_params import RateLimitListParams as RateLimitListParams
@@ -55,7 +62,6 @@ from .beta_api_key_created_by import BetaAPIKeyCreatedBy as BetaAPIKeyCreatedBy
 from .beta_api_key_user_actor import BetaAPIKeyUserActor as BetaAPIKeyUserActor
 from .beta_deleted_rbac_group import BetaDeletedRBACGroup as BetaDeletedRBACGroup
 from .beta_plugin_marketplace import BetaPluginMarketplace as BetaPluginMarketplace
-from .beta_scan_pending_error import BetaScanPendingError as BetaScanPendingError
 from .beta_spend_limit_period import BetaSpendLimitPeriod as BetaSpendLimitPeriod
 from .spend_limit_list_params import SpendLimitListParams as SpendLimitListParams
 from .workspace_create_params import WorkspaceCreateParams as WorkspaceCreateParams
@@ -69,6 +75,7 @@ from .beta_connector_api_actor import BetaConnectorAPIActor as BetaConnectorAPIA
 from .beta_directory_connector import BetaDirectoryConnector as BetaDirectoryConnector
 from .beta_organization_invite import BetaOrganizationInvite as BetaOrganizationInvite
 from .beta_plugin_content_scan import BetaPluginContentScan as BetaPluginContentScan
+from .beta_plugin_share_target import BetaPluginShareTarget as BetaPluginShareTarget
 from .external_key_list_params import ExternalKeyListParams as ExternalKeyListParams
 from .rbac_group_create_params import RBACGroupCreateParams as RBACGroupCreateParams
 from .rbac_group_update_params import RBACGroupUpdateParams as RBACGroupUpdateParams
@@ -94,7 +101,7 @@ from .beta_anthropic_human_review import BetaAnthropicHumanReview as BetaAnthrop
 from .beta_connector_system_actor import BetaConnectorSystemActor as BetaConnectorSystemActor
 from .beta_inference_data_privacy import BetaInferenceDataPrivacy as BetaInferenceDataPrivacy
 from .beta_internal_storage_param import BetaInternalStorageParam as BetaInternalStorageParam
-from .beta_skill_name_taken_error import BetaSkillNameTakenError as BetaSkillNameTakenError
+from .beta_spend_limit_auto_raise import BetaSpendLimitAutoRaise as BetaSpendLimitAutoRaise
 from .beta_spend_limit_user_actor import BetaSpendLimitUserActor as BetaSpendLimitUserActor
 from .beta_spend_limit_user_scope import BetaSpendLimitUserScope as BetaSpendLimitUserScope
 from .service_account_list_params import ServiceAccountListParams as ServiceAccountListParams
@@ -111,7 +118,6 @@ from .beta_external_storage_member import BetaExternalStorageMember as BetaExter
 from .beta_gcp_external_key_config import BetaGCPExternalKeyConfig as BetaGCPExternalKeyConfig
 from .beta_ip_allowlist_busy_error import BetaIPAllowlistBusyError as BetaIPAllowlistBusyError
 from .beta_organization_rate_limit import BetaOrganizationRateLimit as BetaOrganizationRateLimit
-from .beta_plugin_name_taken_error import BetaPluginNameTakenError as BetaPluginNameTakenError
 from .beta_rbac_role_source_custom import BetaRBACRoleSourceCustom as BetaRBACRoleSourceCustom
 from .external_key_delete_response import ExternalKeyDeleteResponse as ExternalKeyDeleteResponse
 from .external_storage_list_params import ExternalStorageListParams as ExternalStorageListParams
@@ -145,9 +151,10 @@ from .beta_compliance_settings_state import BetaComplianceSettingsState as BetaC
 from .beta_invalid_storage_arn_error import BetaInvalidStorageARNError as BetaInvalidStorageARNError
 from .beta_ip_allowlist_admin_access import BetaIPAllowlistAdminAccess as BetaIPAllowlistAdminAccess
 from .beta_no_billing_workspace_role import BetaNoBillingWorkspaceRole as BetaNoBillingWorkspaceRole
+from .beta_plugin_marketplace_source import BetaPluginMarketplaceSource as BetaPluginMarketplaceSource
 from .beta_plugin_owner_organization import BetaPluginOwnerOrganization as BetaPluginOwnerOrganization
 from .beta_rbac_role_source_built_in import BetaRBACRoleSourceBuiltIn as BetaRBACRoleSourceBuiltIn
-from .beta_scan_failed_error_details import BetaScanFailedErrorDetails as BetaScanFailedErrorDetails
+from .beta_repository_writable_error import BetaRepositoryWritableError as BetaRepositoryWritableError
 from .beta_too_many_connectors_error import BetaTooManyConnectorsError as BetaTooManyConnectorsError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
 from .external_storage_create_params import ExternalStorageCreateParams as ExternalStorageCreateParams
@@ -159,13 +166,12 @@ from .beta_analytics_usage_users_item import BetaAnalyticsUsageUsersItem as Beta
 from .beta_api_key_organization_scope import BetaAPIKeyOrganizationScope as BetaAPIKeyOrganizationScope
 from .beta_cannot_sign_out_self_error import BetaCannotSignOutSelfError as BetaCannotSignOutSelfError
 from .beta_claude_tag_setting_sources import BetaClaudeTagSettingSources as BetaClaudeTagSettingSources
+from .beta_plugin_installation_target import BetaPluginInstallationTarget as BetaPluginInstallationTarget
 from .beta_plugin_not_available_error import BetaPluginNotAvailableError as BetaPluginNotAvailableError
 from .beta_plugin_target_organization import BetaPluginTargetOrganization as BetaPluginTargetOrganization
 from .beta_provider_not_allowed_error import BetaProviderNotAllowedError as BetaProviderNotAllowedError
 from .beta_rbac_group_not_found_error import BetaRBACGroupNotFoundError as BetaRBACGroupNotFoundError
-from .beta_registration_pending_error import BetaRegistrationPendingError as BetaRegistrationPendingError
 from .beta_repository_read_only_error import BetaRepositoryReadOnlyError as BetaRepositoryReadOnlyError
-from .beta_scan_pending_error_details import BetaScanPendingErrorDetails as BetaScanPendingErrorDetails
 from .beta_analytics_artifact_activity import BetaAnalyticsArtifactActivity as BetaAnalyticsArtifactActivity
 from .beta_analytics_artifact_group_by import BetaAnalyticsArtifactGroupBy as BetaAnalyticsArtifactGroupBy
 from .beta_analytics_core_code_metrics import BetaAnalyticsCoreCodeMetrics as BetaAnalyticsCoreCodeMetrics
@@ -222,8 +228,8 @@ from .beta_analytics_skill_cowork_metrics import BetaAnalyticsSkillCoworkMetrics
 from .beta_analytics_skill_office_metrics import BetaAnalyticsSkillOfficeMetrics as BetaAnalyticsSkillOfficeMetrics
 from .beta_connector_request_denied_error import BetaConnectorRequestDeniedError as BetaConnectorRequestDeniedError
 from .beta_connector_requires_setup_error import BetaConnectorRequiresSetupError as BetaConnectorRequiresSetupError
+from .beta_plugin_installation_preference import BetaPluginInstallationPreference as BetaPluginInstallationPreference
 from .beta_repository_not_available_error import BetaRepositoryNotAvailableError as BetaRepositoryNotAvailableError
-from .beta_skill_name_taken_error_details import BetaSkillNameTakenErrorDetails as BetaSkillNameTakenErrorDetails
 from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope as BetaSpendLimitOrganizationScope
 from .beta_storage_capacity_reached_error import BetaStorageCapacityReachedError as BetaStorageCapacityReachedError
 from .connector_request_block_list_params import ConnectorRequestBlockListParams as ConnectorRequestBlockListParams
@@ -240,7 +246,6 @@ from .beta_claude_tag_reply_mode_automatic import BetaClaudeTagReplyModeAutomati
 from .beta_compliance_settings_state_param import BetaComplianceSettingsStateParam as BetaComplianceSettingsStateParam
 from .beta_deleted_connector_request_block import BetaDeletedConnectorRequestBlock as BetaDeletedConnectorRequestBlock
 from .beta_ip_allowlist_busy_error_details import BetaIPAllowlistBusyErrorDetails as BetaIPAllowlistBusyErrorDetails
-from .beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails as BetaPluginNameTakenErrorDetails
 from .beta_repository_limit_exceeded_error import BetaRepositoryLimitExceededError as BetaRepositoryLimitExceededError
 from .beta_analytics_connector_chat_metrics import (
     BetaAnalyticsConnectorChatMetrics as BetaAnalyticsConnectorChatMetrics,
@@ -314,6 +319,10 @@ from .beta_new_organization_webhook_endpoint import (
 from .beta_plugin_target_organization_member import (
     BetaPluginTargetOrganizationMember as BetaPluginTargetOrganizationMember,
 )
+from .beta_repository_writable_error_details import (
+    BetaRepositoryWritableErrorDetails as BetaRepositoryWritableErrorDetails,
+)
+from .beta_spend_limit_auto_raise_reverts_to import BetaSpendLimitAutoRaiseRevertsTo as BetaSpendLimitAutoRaiseRevertsTo
 from .beta_spend_limit_workspace_scope_param import (
     BetaSpendLimitWorkspaceScopeParam as BetaSpendLimitWorkspaceScopeParam,
 )
@@ -394,9 +403,6 @@ from .beta_provider_not_allowed_error_details import (
 )
 from .beta_rbac_group_not_found_error_details import (
     BetaRBACGroupNotFoundErrorDetails as BetaRBACGroupNotFoundErrorDetails,
-)
-from .beta_registration_pending_error_details import (
-    BetaRegistrationPendingErrorDetails as BetaRegistrationPendingErrorDetails,
 )
 from .beta_repository_read_only_error_details import (
     BetaRepositoryReadOnlyErrorDetails as BetaRepositoryReadOnlyErrorDetails,
@@ -635,6 +641,9 @@ from .beta_connector_request_approved_error_details import (
 from .beta_organization_rate_limit_web_search_group import (
     BetaOrganizationRateLimitWebSearchGroup as BetaOrganizationRateLimitWebSearchGroup,
 )
+from .beta_spend_limit_auto_raise_reverts_to_amount import (
+    BetaSpendLimitAutoRaiseRevertsToAmount as BetaSpendLimitAutoRaiseRevertsToAmount,
+)
 from .beta_storage_already_registered_error_details import (
     BetaStorageAlreadyRegisteredErrorDetails as BetaStorageAlreadyRegisteredErrorDetails,
 )
@@ -733,6 +742,9 @@ from .beta_ip_allowlist_version_mismatch_error_details import (
 )
 from .beta_slack_channel_set_up_settings_refused_error import (
     BetaSlackChannelSetUpSettingsRefusedError as BetaSlackChannelSetUpSettingsRefusedError,
+)
+from .beta_spend_limit_auto_raise_reverts_to_inherited import (
+    BetaSpendLimitAutoRaiseRevertsToInherited as BetaSpendLimitAutoRaiseRevertsToInherited,
 )
 from .beta_telemetry_destination_state_disabled_params import (
     BetaTelemetryDestinationStateDisabledParams as BetaTelemetryDestinationStateDisabledParams,

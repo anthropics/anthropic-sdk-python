@@ -42,7 +42,7 @@ from ._sanitize import FIELD_MAX, error_text_content
 from ...._compat import field_outer_type, get_model_fields
 from ...._models import BaseModel, GenericModel, validate_type
 from ....types.beta import BetaTextBlockParam, BetaCacheControlEphemeralParam
-from .._beta_functions import ToolError
+from .._beta_functions import ToolError, input_problems
 from ..._stainless_helpers import StainlessHelperHeaderValue, tag_helper
 
 __all__ = [
@@ -63,7 +63,6 @@ __all__ = [
     "overridden",
     "build_wire_configs",
     "parse_input",
-    "input_problem",
     "confirm_outcome",
     "error_content",
     "checked_error",
@@ -517,16 +516,7 @@ def parse_input(member: Member[_NameT, _InputT], raw: Mapping[str, object], *, f
     try:
         return validate_type(type_=member.input, value=raw)
     except pydantic.ValidationError as exc:
-        # every failed field, so the model can correct them in one round trip
-        problems = "; ".join(input_problem(error["loc"], error["msg"]) for error in exc.errors()) or "invalid input"
-        raise InvalidMemberInputError(member.name, problems, family=family) from None
-
-
-def input_problem(loc: Sequence[int | str], msg: str) -> str:
-    """One pydantic error as `loc: message` (the value is not echoed)."""
-    where = ".".join(str(part) for part in loc)
-    first = msg.splitlines()[0] if msg else "invalid input"
-    return f"{where}: {first}" if where else first
+        raise InvalidMemberInputError(member.name, input_problems(exc), family=family) from None
 
 
 def confirm_outcome(name: str, returned: object, raised: Exception | None) -> None:

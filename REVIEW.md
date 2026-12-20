@@ -51,8 +51,8 @@ the file belongs in the generator.
 
 - A new public method on `Messages` or `AsyncMessages` in
   `src/anthropic/resources/beta/messages/messages.py` that
-  `src/anthropic/lib/bedrock/_beta_messages.py` or
-  `src/anthropic/lib/vertex/_beta_messages.py` does not assign. An endpoint the
+  `src/anthropic/_cloud_clients/bedrock/_beta_messages.py` or
+  `src/anthropic/_cloud_clients/vertex/_beta_messages.py` does not assign. An endpoint the
   platform does not serve may be left off
 - A hand-written method that repeats a generated method's parameters, as
   `stream` and `parse` repeat `create`, with no `assert_signatures_in_sync` or

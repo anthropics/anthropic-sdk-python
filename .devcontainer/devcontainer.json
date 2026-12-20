@@ -2,12 +2,11 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/debian
 {
   "name": "Debian",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": ".."
-  },
+  "build": { "dockerfile": "Dockerfile" },
 
-  "postStartCommand": "uv sync --all-extras",
+  "onCreateCommand": "tr -d '\\r' < .devcontainer/tls.sh | bash || true",
+  // uv's Python gets the Dockerfile's edit, too, even if uv sync fails. uv may still be unpacking another one in .temp.
+  "postStartCommand": "uv sync --all-extras; synced=$?; grep -rl --exclude-dir=.temp :DHE+AES: ~/.local/share/uv | xargs -r sed -i 's/:DHE+AES:/:!kDHE:::/'; exit $synced",
 
   "customizations": {
     "vscode": {

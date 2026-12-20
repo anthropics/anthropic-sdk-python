@@ -309,10 +309,64 @@ def test_null_schema():
     assert result == snapshot({"type": "null"})
 
 
-def test_unsupported_type_asserts():
-    schema = {"type": "unsupported"}
-    with pytest.raises(AssertionError):
-        transform_schema(schema)
+@pytest.mark.parametrize(
+    ("schema", "expected"),
+    [
+        ({"type": ["string", "null"]}, {"type": ["string", "null"]}),
+        ({"type": ["string", "null"], "format": "email"}, {"type": ["string", "null"], "format": "email"}),
+        ({"type": ["string", "null"], "format": "hex"}, {"type": ["string", "null"], "description": "{format: hex}"}),
+        ({"type": ["integer", "null"], "minimum": 0}, {"type": ["integer", "null"], "description": "{minimum: 0}"}),
+        (
+            {"type": ["string", "integer", "null"], "format": "date-time", "minimum": 0},
+            {"type": ["string", "integer", "null"], "format": "date-time", "description": "{minimum: 0}"},
+        ),
+        (
+            {
+                "type": ["object", "null"],
+                "properties": {"name": {"type": ["string", "null"], "minLength": 1}},
+                "required": ["name"],
+                "additionalProperties": True,
+            },
+            {
+                "type": ["object", "null"],
+                "properties": {"name": {"type": ["string", "null"], "description": "{minLength: 1}"}},
+                "additionalProperties": False,
+                "required": ["name"],
+            },
+        ),
+        (
+            {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}, "minItems": 3},
+            {
+                "type": ["array", "null"],
+                "items": {"type": "string", "description": "{minLength: 1}"},
+                "description": "{minItems: 3}",
+            },
+        ),
+        (
+            {"type": ["string", "array", "null"], "format": "email", "items": {"type": "string"}, "minItems": 1},
+            {"type": ["string", "array", "null"], "format": "email", "items": {"type": "string"}, "minItems": 1},
+        ),
+        (
+            {"type": ["string", "null"], "format": "email", "anyOf": [{"type": "string"}, {"type": "null"}]},
+            {"anyOf": [{"type": "string"}, {"type": "null"}], "format": "email"},
+        ),
+    ],
+)
+def test_keeps_a_list_of_types_and_handles_each_listed_type(schema: dict[str, Any], expected: dict[str, Any]) -> None:
+    assert transform_schema(schema) == expected
+
+
+def test_list_of_types_not_shared_with_original_schema() -> None:
+    schema = {"type": ["string", "null"]}
+
+    transform_schema(schema)["type"].append("integer")
+
+    assert schema == {"type": ["string", "null"]}
+
+
+@pytest.mark.parametrize("type_", ["unsupported", ["string", "unsupported"], []])
+def test_leaves_unknown_types_for_the_api_to_reject(type_: object) -> None:
+    assert transform_schema({"type": type_}) == {"type": type_}
 
 
 def test_original_schema_not_mutated():

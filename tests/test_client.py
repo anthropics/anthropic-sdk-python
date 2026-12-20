@@ -14,6 +14,7 @@ import socket
 import asyncio
 import inspect
 import threading
+import traceback
 import dataclasses
 import tracemalloc
 from typing import Any, Type, Union, TypeVar, Callable, Iterable, Iterator, Optional, Coroutine, cast
@@ -26,7 +27,7 @@ import pytest
 from respx import MockRouter
 from pydantic import ValidationError
 
-from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient, APIResponseValidationError
+from anthropic import Anthropic, AsyncAnthropic, DefaultAioHttpClient
 from anthropic._types import Omit, Headers, Timeout, NotGiven, not_given
 from anthropic._utils import asyncify
 from anthropic._models import BaseModel, FinalRequestOptions
@@ -1846,6 +1847,16 @@ class TestAnthropic:
         assert paths == ["/foo"]
 
     @pytest.mark.respx(base_url=base_url)
+    def test_middleware_header_set_to_none_is_not_ignored(self, respx_mock: MockRouter, client: Anthropic) -> None:
+        def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+            return call_next(request.copy(headers={"x-new": cast(Any, None)}))
+
+        with pytest.raises((AttributeError, TypeError)):
+            client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert not respx_mock.calls
+
+    @pytest.mark.respx(base_url=base_url)
     def test_middleware_with_a_streaming_response(self, respx_mock: MockRouter, client: Anthropic) -> None:
         def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
             assert request.stream
@@ -2091,6 +2102,47 @@ class TestAnthropic:
 
         assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
         assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("value", "sent"),
+        [
+            ("made-up-secret\n", "made-up-secret"),
+            ("made-up-secret\r", "made-up-secret"),
+            ("made-up-secret\r\n", "made-up-secret"),
+            ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
+            ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_credential_header_is_trimmed(
+        self, respx_mock: MockRouter, client: Anthropic, value: str, sent: str
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+
+        response = client.with_options(default_headers={"X-Api-Key": value}).get("/foo", cast_to=httpx2.Response)
+
+        assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    def test_credential_header_of_only_a_line_break_is_rejected(self, client: Anthropic, value: str) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
+
+    @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
+    def test_invalid_credential_header_is_left_out_of_the_traceback(self, client: Anthropic, character: str) -> None:
+        headers = {"X-Api-Key": f"made-up-secret{character}more"}
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            with pytest.raises(APIConnectionError) as exc_info:
+                client.with_options(
+                    base_url=f"http://127.0.0.1:{server.getsockname()[1]}", default_headers=headers, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert "made-up-secret" not in "".join(traceback.format_exception(exc_info.value))
+        assert "`x-api-key` header" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         ("error_class", "after"),
@@ -3889,6 +3941,18 @@ class TestAsyncAnthropic:
         assert paths == ["/foo"]
 
     @pytest.mark.respx(base_url=base_url)
+    async def test_middleware_header_set_to_none_is_not_ignored(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic
+    ) -> None:
+        async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+            return await call_next(request.copy(headers={"x-new": cast(Any, None)}))
+
+        with pytest.raises((AttributeError, TypeError)):
+            await async_client.with_options(middleware=[middleware]).get("/foo", cast_to=object)
+
+        assert not respx_mock.calls
+
+    @pytest.mark.respx(base_url=base_url)
     async def test_middleware_with_a_streaming_response(
         self, respx_mock: MockRouter, async_client: AsyncAnthropic
     ) -> None:
@@ -4180,6 +4244,53 @@ class TestAsyncAnthropic:
 
         assert str(exc_info.value) == f"Connection to 127.0.0.1:{port} failed: LocalProtocolError"
         assert "made-up-secret" not in repr(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("value", "sent"),
+        [
+            ("made-up-secret\n", "made-up-secret"),
+            ("made-up-secret\r", "made-up-secret"),
+            ("made-up-secret\r\n", "made-up-secret"),
+            ("Bearer \r\n    made-up-secret\r\n  ", "Bearer made-up-secret"),
+            ("Bearer  made-up  secret", "Bearer  made-up  secret"),
+            (" \t", " \t"),
+        ],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    async def test_credential_header_is_trimmed(
+        self, respx_mock: MockRouter, async_client: AsyncAnthropic, value: str, sent: str
+    ) -> None:
+        respx_mock.get("/foo").mock(return_value=httpx2.Response(200))
+
+        response = await async_client.with_options(default_headers={"X-Api-Key": value}).get(
+            "/foo", cast_to=httpx2.Response
+        )
+
+        assert response.request.headers["X-Api-Key"] == sent
+
+    @pytest.mark.parametrize("value", ["\n", " \r\n "])
+    async def test_credential_header_of_only_a_line_break_is_rejected(
+        self, async_client: AsyncAnthropic, value: str
+    ) -> None:
+        with pytest.raises(APIConnectionError, match="`x-api-key` header"):
+            await async_client.with_options(default_headers={"X-Api-Key": value}, max_retries=0).get(
+                "/foo", cast_to=httpx2.Response
+            )
+
+    @pytest.mark.parametrize("character", ["\n", "\r", "\0", "\f", "\v"])
+    async def test_invalid_credential_header_is_left_out_of_the_traceback(
+        self, async_client: AsyncAnthropic, character: str
+    ) -> None:
+        headers = {"X-Api-Key": f"made-up-secret{character}more"}
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            with pytest.raises(APIConnectionError) as exc_info:
+                await async_client.with_options(
+                    base_url=f"http://127.0.0.1:{server.getsockname()[1]}", default_headers=headers, max_retries=0
+                ).get("/foo", cast_to=httpx2.Response)
+
+        assert "made-up-secret" not in "".join(traceback.format_exception(exc_info.value))
+        assert "`x-api-key` header" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         ("error_class", "after"),

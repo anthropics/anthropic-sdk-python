@@ -40,10 +40,6 @@ from .service_accounts import (
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
 )
-from .....types.beta.organization import (
-    BetaInferenceDataPrivacyCreateParam,
-    BetaInferenceDataPrivacyUpdateParam,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_workspace import BetaWorkspace
 from .....types.beta.organization.beta_data_residency_create_config_param import BetaDataResidencyCreateConfigParam
@@ -130,11 +126,13 @@ class Workspaces(SyncAPIResource):
               key on your cloud KMS; the `external_key_id` stays the same.
 
           inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
-              whether Anthropic's human review applies. Requires the `efs-2026-10-01`
-              `anthropic-beta` value. When omitted, `safeguards_storage` and
-              `transcripts_storage` are `internal` and `human_review` is `enabled`. Cannot be
-              null. An Admin API key can't set this field, because it doesn't belong to a user
-              or a service account. Use an API key that belongs to one, or an OAuth token.
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. An Admin API key can't set this field, because it doesn't
+              belong to a user or a service account. Use an API key that belongs to one, or an
+              OAuth token.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -648,11 +646,13 @@ class AsyncWorkspaces(AsyncAPIResource):
               key on your cloud KMS; the `external_key_id` stays the same.
 
           inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
-              whether Anthropic's human review applies. Requires the `efs-2026-10-01`
-              `anthropic-beta` value. When omitted, `safeguards_storage` and
-              `transcripts_storage` are `internal` and `human_review` is `enabled`. Cannot be
-              null. An Admin API key can't set this field, because it doesn't belong to a user
-              or a service account. Use an API key that belongs to one, or an OAuth token.
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. An Admin API key can't set this field, because it doesn't
+              belong to a user or a service account. Use an API key that belongs to one, or an
+              OAuth token.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.

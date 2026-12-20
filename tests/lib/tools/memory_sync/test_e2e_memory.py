@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import os
-import sys
 import json
-import errno
 import shutil
 import subprocess
 from typing import Any
@@ -16,10 +13,10 @@ from pytest import param
 
 from anthropic import AsyncAnthropic
 from anthropic._compat import PYDANTIC_V1
+from anthropic._secure_fs import Root, SecureFSError
 from anthropic.lib.environments import EnvironmentWorker
 from anthropic.lib.tools._memories import MARKER_PATH
-from anthropic.lib.tools._file_store import FileStore
-from anthropic.lib.tools.agent_toolset import BashResult, BashSession, AgentToolContext
+from anthropic.lib.tools.agent_toolset import BashResult, AgentToolContext
 
 from ._fake_anthropic import created, deleted, updated
 from .._fake_sessions_api import CHILD, Call, Step, requiring_action
@@ -107,11 +104,20 @@ def note_about(*lines: str) -> str:
 def in_notes(notes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Runs commands in `notes` while the virtual clock stands still."""
 
-    async def execute(_shell: BashSession, cmd: str, **_: object) -> BashResult:
-        done = subprocess.run(["bash", "-c", cmd], cwd=notes, capture_output=True, text=True)
-        return BashResult(done.stdout, done.returncode)
+    class Shell:
+        closed = False
 
-    monkeypatch.setattr(BashSession, "exec", execute)
+        async def exec(self, cmd: str, **_: object) -> BashResult:
+            done = subprocess.run(["bash", "-c", cmd], cwd=notes, capture_output=True, text=True)
+            return BashResult(done.stdout, done.returncode)
+
+        async def close(self) -> None:
+            pass
+
+    async def start(_ctx: AgentToolContext) -> Shell:
+        return Shell()
+
+    monkeypatch.setattr(AgentToolContext, "_start_shell", start)
 
 
 @pytest.mark.parametrize("access, read_only", [("read_write", False), ("read_only", True)])
@@ -121,7 +127,7 @@ def test_file_tools_are_given_the_memory_folders(notes: Path, access: str, read_
     run([attached(notes, access)], until=5, tools=capturing(contexts))
 
     (env,) = contexts
-    assert env.allowed_roots == [notes.resolve()]
+    assert env.allowed_roots == [notes]
     assert (notes.resolve() in env.read_only_roots) == read_only
 
 
@@ -129,12 +135,31 @@ def test_store_without_a_mount_path_is_downloaded_to_the_workdir(tmp_path: Path)
     contexts: list[AgentToolContext] = []
 
     def unmounted(api: FakeApi) -> list[Step]:
-        api.session.resources = [{"type": "memory_store", "memory_store_id": "memstore_notes"}]
+        store = {"memory_store_id": "memstore_notes", "access": "read_only"}
+        api.session.resources = [{"type": "memory_store", **store}]
         return []
 
     run([(0, unmounted)], until=5, tools=capturing(contexts), workdir=tmp_path)
 
-    assert contexts[0].allowed_roots == [(tmp_path / "memory" / "memstore_notes").resolve()]
+    assert contexts[0].read_only_roots == [(tmp_path / "memory" / "memstore_notes").resolve()]
+    assert contexts[0].allowed_roots == []
+
+
+@NEEDS_PYDANTIC_V2
+def test_file_tools_do_not_follow_a_link_that_replaces_a_memory_folder_in_the_workdir(tmp_path: Path) -> None:
+    notes = tmp_path / "work" / "notes"
+    (tmp_path / "secret").write_text("secret")
+
+    def replace(_api: FakeApi) -> list[Step]:
+        shutil.rmtree(notes)
+        notes.symlink_to(tmp_path)
+        return []
+
+    calls = requiring_action(reading(tmp_path / "secret"), at=2)
+
+    trace = run([attached(notes), (1, replace), *calls], until=5, tools=None, workdir=tmp_path / "work")
+
+    assert texts_sent(trace) == [[f'read: path leads outside the root: "{tmp_path / "secret"}"']]
 
 
 def test_session_is_read_once_for_skills_and_memory(notes: Path) -> None:
@@ -160,7 +185,7 @@ def test_memory_is_synced_after_a_call_once_the_interval_has_passed(
 
 
 @NEEDS_PYDANTIC_V2
-@pytest.mark.parametrize("name", ["note.md", "new.md"])
+@pytest.mark.parametrize("name", ["note.md", "new.md", "a\\b.md"])
 def test_write_is_saved_before_its_result_and_without_a_listing(notes: Path, name: str) -> None:
     trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"), at=2)], until=5, tools=None)
 
@@ -245,7 +270,6 @@ def test_file_that_is_not_saved_is_named_again_after_a_call_that_is_interrupted_
     "access, steps, command, line",
     [
         param("read_write", [], r"printf '\xff' >new.md", "new.md: the file is not valid utf-8", id="binary"),
-        param("read_write", [], r"echo >'a\b'", r"a\b: a path with a backslash cannot sync", id="backslash"),
         param("read_only", [], "echo >new.md", "new.md: the memory store is read-only", id="read_only"),
         param(
             "read_write",
@@ -297,11 +321,13 @@ def test_bash_upload_does_not_overwrite_another_session(notes: Path, name: str) 
 @NEEDS_PYDANTIC_V2
 @pytest.mark.usefixtures("in_notes")
 def test_bash_result_names_ten_files_at_a_time_by_their_mount_path(tmp_path: Path, notes: Path) -> None:
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
     (tmp_path / "link").symlink_to(tmp_path)
     mount = tmp_path / "link" / notes.name
     calls = requiring_action(running("for n in {10..21}; do printf 123456789 >$n; done"), running("true", "b"), at=2)
 
-    trace = run([attached(mount), (0, accepting_8_bytes), *calls], until=5, tools=None, workdir=notes.parent)
+    trace = run([attached(mount), (0, accepting_8_bytes), *calls], until=5, tools=None, workdir=workdir)
 
     named = [f"{mount}/{n}: refused" for n in range(10, 22)]
     notes_sent = [
@@ -394,7 +420,7 @@ def test_bash_change_is_saved_when_it_is_made_again_after_a_conflict(notes: Path
 
 
 @NEEDS_PYDANTIC_V2
-def test_write_keeps_the_file_executable(notes: Path) -> None:
+def test_write_keeps_the_mode_of_the_file(notes: Path) -> None:
     modes: list[int] = []
 
     def executable(_api: FakeApi) -> list[Step]:
@@ -402,14 +428,14 @@ def test_write_keeps_the_file_executable(notes: Path) -> None:
         return []
 
     def look(_api: FakeApi) -> list[Step]:
-        modes.append((notes / "note.md").stat().st_mode & 0o100)
+        modes.append((notes / "note.md").stat().st_mode & 0o777)
         return []
 
     calls = requiring_action(writing(notes / "note.md", "v2"), at=2)
 
     run([attached(notes), (1, executable), *calls, (4, look)], until=5, tools=None)
 
-    assert modes == [0o100]
+    assert modes == [0o755]
 
 
 def test_only_the_requests_of_a_sync_get_a_short_timeout(notes: Path) -> None:
@@ -427,6 +453,16 @@ def test_write_outside_the_memory_folders_sends_no_memory_request(notes: Path, t
     trace = run([attached(notes), *requiring_action(call)], until=5, tools=None, workdir=tmp_path)
 
     assert (tmp_path / "other.md").read_text() == "v1"
+    assert trace.times("memory_write") == []
+
+
+@NEEDS_PYDANTIC_V2
+def test_write_below_a_memory_file_is_not_saved(notes: Path) -> None:
+    path = notes / "note.md" / "new.md"
+
+    trace = run([attached(notes), *requiring_action(writing(path, "v1"))], until=5, tools=None)
+
+    assert texts_sent(trace) == [[f'write: {path}: {NOT_SAVED}: not a directory: "note.md/new.md"']]
     assert trace.times("memory_write") == []
 
 
@@ -449,7 +485,7 @@ def test_write_that_the_store_refuses_fails_and_changes_nothing(
 
     assert errors_sent(trace)[0]
     assert texts_sent(trace)[0] == [f"{tool}: {notes / name}: {NOT_SAVED}: refused"]
-    assert texts_sent(trace)[1][0].endswith(read)
+    assert read in texts_sent(trace)[1][0]
     assert len(trace.api.memory.received) == 1
 
 
@@ -465,6 +501,20 @@ def test_write_fails_when_its_upload_fails(notes: Path, fault: Fault, error: str
 
     assert texts_sent(trace) == [[f"write: {notes / 'note.md'}: {error}"], ["v1"]]
     assert trace.api.memory.files == {"note.md": "v1"}
+
+
+@NEEDS_PYDANTIC_V2
+def test_memory_folder_is_reached_by_a_mount_path_through_a_link(tmp_path: Path, notes: Path) -> None:
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    (tmp_path / "link").symlink_to(tmp_path)
+    note = tmp_path / "link" / notes.name / "note.md"
+    calls = requiring_action(reading(note), writing(note, "v2"), at=2)
+
+    trace = run([attached(note.parent), *calls], until=5, tools=None, workdir=workdir)
+
+    assert texts_sent(trace)[0] == ["v1"]
+    assert trace.api.memory.files == {"note.md": "v2"}
 
 
 @NEEDS_PYDANTIC_V2
@@ -607,11 +657,11 @@ def test_write_to_a_memory_that_another_session_deleted_creates_it_again(notes: 
 def test_write_that_fails_on_disk_says_that_the_store_saved_it(
     notes: Path, monkeypatch: pytest.MonkeyPatch, retried_by_the_client: bool, later: str | None
 ) -> None:
-    async def put(*_: object, **__: object) -> None:
-        raise OSError(errno.ENOSPC, "full")
+    def full(*_: object, **__: object) -> None:
+        raise SecureFSError("io", "note.md", errno="ENOSPC")
 
     def full_disk(_api: FakeApi) -> list[Step]:
-        monkeypatch.setattr(FileStore, "put", put)
+        monkeypatch.setattr(Root, "write", full)
         return []
 
     calls = requiring_action(writing(notes / "note.md", "v2"), at=2)
@@ -645,7 +695,7 @@ def test_edit_fails_when_a_sync_replaces_the_file_while_it_waits(notes: Path) ->
 
 @NEEDS_PYDANTIC_V2
 @pytest.mark.usefixtures("lenient_disk")
-@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper(), f"{MARKER_PATH}\u200c", "a\\b.md"])
+@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper()])
 def test_write_to_a_path_that_cannot_sync_fails(notes: Path, name: str) -> None:
     trace = run([attached(notes), *requiring_action(writing(notes / name, "v2"))], until=5, tools=None)
 
@@ -659,7 +709,6 @@ def test_write_to_a_path_that_cannot_sync_fails(notes: Path, name: str) -> None:
     "name, files",
     [
         ("NOTE.md", {"note.md": "v2", "dir/a.md": "v1"}),
-        ("note.md\u200c", {"note.md": "v2", "dir/a.md": "v1"}),
         ("DIR/A.md", {"note.md": "v1", "dir/a.md": "v2"}),
         ("DIR/b.md", {"note.md": "v1", "dir/a.md": "v1", "dir/b.md": "v2"}),
     ],
@@ -676,62 +725,21 @@ def test_write_uses_the_name_that_the_folder_lists(notes: Path, name: str, files
 @NEEDS_PYDANTIC_V2
 @pytest.mark.usefixtures("lenient_disk")
 @pytest.mark.parametrize("access", ["read_write", "read_only"])
-@pytest.mark.parametrize(
-    "folder, removed", [("NOTES", False), ("notes\u200c", False), ("NOTES", True), ("notes\u200c", True)]
-)
+@pytest.mark.parametrize("removed", [False, True])
 def test_write_to_another_spelling_of_a_memory_folder_fails(
-    notes: Path, tmp_path: Path, access: str, folder: str, removed: bool
+    notes: Path, tmp_path: Path, access: str, removed: bool
 ) -> None:
     def remove(_api: FakeApi) -> list[Step]:
         shutil.rmtree(notes)
         return []
 
     removal: list[Step] = [(1, remove)] * removed
-    calls = requiring_action(writing(tmp_path / folder / "note.md", "v2"), at=2)
+    calls = requiring_action(writing(tmp_path / "NOTES" / "note.md", "v2"), at=2)
 
     trace = run([attached(notes, access), *removal, *calls], until=5, tools=None, workdir=tmp_path)
 
     assert errors_sent(trace) == [True]
     assert trace.times("memory_write") == []
-
-
-@NEEDS_PYDANTIC_V2
-@pytest.mark.skipif(sys.platform == "darwin", reason="the disk may not tell the two folders apart")
-@pytest.mark.parametrize("exists", [True, False])
-def test_write_to_a_folder_that_differs_from_a_memory_folder_only_in_case_succeeds(
-    notes: Path, tmp_path: Path, exists: bool
-) -> None:
-    if exists:
-        (tmp_path / "NOTES").mkdir()
-    calls = requiring_action(writing(tmp_path / "NOTES" / "note.md", "v2"), at=2)
-
-    trace = run([attached(notes), *calls], until=5, tools=None, workdir=tmp_path)
-
-    assert errors_sent(trace) == [False]
-    assert trace.times("memory_write") == []
-
-
-@NEEDS_PYDANTIC_V2
-def test_write_fails_when_a_memory_folder_cannot_be_looked_up(
-    notes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lstat, folder = os.lstat, str(notes.resolve())
-
-    def denied(path: Any, **options: Any) -> os.stat_result:
-        if str(path) == folder:
-            raise PermissionError(errno.EACCES, "denied")
-        return lstat(path, **options)
-
-    def deny(_api: FakeApi) -> list[Step]:
-        monkeypatch.setattr(os, "lstat", denied)
-        return []
-
-    calls = requiring_action(writing(tmp_path / "scratch.txt", "v2"), at=2)
-
-    trace = run([attached(notes), (1, deny), *calls], until=5, tools=None, workdir=tmp_path)
-
-    assert errors_sent(trace) == [True]
-    assert not (tmp_path / "scratch.txt").exists()
 
 
 @NEEDS_PYDANTIC_V2

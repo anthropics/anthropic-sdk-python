@@ -25,13 +25,8 @@ from ....._response import (
     async_to_streamed_response_wrapper,
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
-from .....types.beta import BetaManagedAgentsAWSRoleExecutionIdentityParams
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.bedrock import (
-    BetaManagedAgentsBedrockMultiagentCoordinatorParams,
-    bedrock_agent_create_params,
-    bedrock_agent_update_params,
-)
+from .....types.beta.bedrock import bedrock_agent_create_params, bedrock_agent_update_params
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.bedrock.beta_managed_agents_bedrock_agent import BetaManagedAgentsBedrockAgent
 from .....types.beta.bedrock.beta_managed_agents_sandbox_skill_params import BetaManagedAgentsSandboxSkillParams
@@ -105,12 +100,10 @@ class BedrockAgents(SyncAPIResource):
               create-session request names no role (see the text of `execution_identity` on
               create session), as an object: `{"type": "aws_role", "role_arn": "<role ARN>"}`.
               This field is required: if a create-agent request names no role, or an empty
-              one, Amazon Bedrock refuses it with a 400 error. The role cannot be set, changed
-              or removed after the agent is created: a different role needs a new agent. This
-              field does not limit the roles of the agent's sessions: a create-session request
-              can name another role. It is not the execution role of the session's sandbox.
-              Only a caller that signs in as an IAM role can send a role, so only such a
-              caller can create an agent.
+              one, Amazon Bedrock refuses it with a 400 error. This field does not limit the
+              roles of the agent's sessions: a create-session request can name another role.
+              It is not the execution role of the session's sandbox. Only a caller that signs
+              in as an IAM role can send a role, so only such a caller can create an agent.
 
           model: Model identifier. Amazon Bedrock takes an inference profile ID, such as
               `us.anthropic.claude-sonnet-5-5`. The prefix of the ID, such as `us.`, `eu.` or
@@ -138,7 +131,7 @@ class BedrockAgents(SyncAPIResource):
 
           system: System prompt for the agent.
 
-          tools: Tool configurations available to the agent. Maximum 128. Null is treated as an
+          tools: Tool configurations available to the agent. Maximum 256. Null is treated as an
               empty array. `web_fetch` and `web_search` are not supported on Amazon Bedrock: a
               `configs` entry that names either fails with a 400 error.
 
@@ -321,7 +314,7 @@ class BedrockAgents(SyncAPIResource):
           system: System prompt. Omit to preserve; send null to clear.
 
           tools: Tool configurations available to the agent. Full replacement. Omit to preserve;
-              send empty array or null to clear. Maximum 128. `web_fetch` and `web_search` are
+              send empty array or null to clear. Maximum 256. `web_fetch` and `web_search` are
               not supported on Amazon Bedrock: a `configs` entry that names either fails with
               a 400 error.
 
@@ -575,12 +568,10 @@ class AsyncBedrockAgents(AsyncAPIResource):
               create-session request names no role (see the text of `execution_identity` on
               create session), as an object: `{"type": "aws_role", "role_arn": "<role ARN>"}`.
               This field is required: if a create-agent request names no role, or an empty
-              one, Amazon Bedrock refuses it with a 400 error. The role cannot be set, changed
-              or removed after the agent is created: a different role needs a new agent. This
-              field does not limit the roles of the agent's sessions: a create-session request
-              can name another role. It is not the execution role of the session's sandbox.
-              Only a caller that signs in as an IAM role can send a role, so only such a
-              caller can create an agent.
+              one, Amazon Bedrock refuses it with a 400 error. This field does not limit the
+              roles of the agent's sessions: a create-session request can name another role.
+              It is not the execution role of the session's sandbox. Only a caller that signs
+              in as an IAM role can send a role, so only such a caller can create an agent.
 
           model: Model identifier. Amazon Bedrock takes an inference profile ID, such as
               `us.anthropic.claude-sonnet-5-5`. The prefix of the ID, such as `us.`, `eu.` or
@@ -608,7 +599,7 @@ class AsyncBedrockAgents(AsyncAPIResource):
 
           system: System prompt for the agent.
 
-          tools: Tool configurations available to the agent. Maximum 128. Null is treated as an
+          tools: Tool configurations available to the agent. Maximum 256. Null is treated as an
               empty array. `web_fetch` and `web_search` are not supported on Amazon Bedrock: a
               `configs` entry that names either fails with a 400 error.
 
@@ -791,7 +782,7 @@ class AsyncBedrockAgents(AsyncAPIResource):
           system: System prompt. Omit to preserve; send null to clear.
 
           tools: Tool configurations available to the agent. Full replacement. Omit to preserve;
-              send empty array or null to clear. Maximum 128. `web_fetch` and `web_search` are
+              send empty array or null to clear. Maximum 256. `web_fetch` and `web_search` are
               not supported on Amazon Bedrock: a `configs` entry that names either fails with
               a 400 error.
 

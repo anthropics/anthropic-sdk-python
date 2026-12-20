@@ -24,9 +24,6 @@ from ...._response import (
     async_to_streamed_response_wrapper,
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
-from ....types.beta import (
-    BetaUserProfileExternalUserDetailsParams,
-)
 from ...._base_client import AsyncPaginator, make_request_options
 from .eligibility_lists import (
     EligibilityLists,

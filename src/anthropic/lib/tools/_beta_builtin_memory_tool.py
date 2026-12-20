@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import os
-import stat
-import uuid
-import shutil
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, List, cast
 from pathlib import Path
+from contextlib import suppress, contextmanager
+from collections.abc import Iterator
 from typing_extensions import override, assert_never
 
 from anyio import Path as AsyncPath
@@ -22,7 +20,7 @@ from anthropic.types.beta import (
 )
 
 from ..._models import construct_type_unchecked
-from ._file_store import FileStoreError, open_regular_file
+from ..._secure_fs import Root, Stat, Entry, Verdict, TrustedPath, SecureFSError, resolve_trusted
 from ...types.beta import (
     BetaMemoryTool20250818Param,
     BetaMemoryTool20250818Command,
@@ -43,15 +41,6 @@ from ._beta_functions import (
 
 MAX_LINES = 999999
 LINE_NUMBER_WIDTH = len(str(MAX_LINES))
-
-# Owner read/write only. Avoids 0o666 which, in environments with a permissive
-# umask (e.g. Docker where umask is often 0o000), would make memory files
-# world-readable or even world-writable.
-_FILE_CREATE_MODE = 0o600
-# The default mkdir mode is 0o777, but we want to be more restrictive for memory
-# directories to avoid them being world-accessible in environments with permissive umasks
-# (eg Docker)
-_DIR_CREATE_MODE = 0o700
 
 
 class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
@@ -78,8 +67,9 @@ class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
 
     client = Anthropic()
     memory_tool = MyMemoryTool()
-    message = client.beta.messages.run_tools(
+    message = client.beta.messages.tool_runner(
         model="claude-sonnet-5-5",
+        max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],
     ).until_done()
@@ -168,7 +158,7 @@ class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
 
 
 class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
-    """Abstract base class for memory tool implementations.
+    """Abstract base class for async memory tool implementations.
 
     This class provides the interface for implementing a custom memory backend for Claude.
 
@@ -177,22 +167,23 @@ class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
     Example usage:
 
     ```py
-    class MyMemoryTool(BetaAbstractMemoryTool):
-        def view(self, command: BetaMemoryTool20250818ViewCommand) -> BetaFunctionToolResultType:
+    class MyMemoryTool(BetaAsyncAbstractMemoryTool):
+        async def view(self, command: BetaMemoryTool20250818ViewCommand) -> BetaFunctionToolResultType:
             ...
             return "view result"
 
-        def create(self, command: BetaMemoryTool20250818CreateCommand) -> BetaFunctionToolResultType:
+        async def create(self, command: BetaMemoryTool20250818CreateCommand) -> BetaFunctionToolResultType:
             ...
             return "created successfully"
 
         # ... implement other abstract methods
 
 
-    client = Anthropic()
+    client = AsyncAnthropic()
     memory_tool = MyMemoryTool()
-    message = client.beta.messages.run_tools(
+    message = await client.beta.messages.tool_runner(
         model="claude-sonnet-5-5",
+        max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],
     ).until_done()
@@ -280,89 +271,18 @@ class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
         raise NotImplementedError("clear_all_memory not implemented")
 
 
-def _atomic_write_file(target_path: Path, content: str) -> None:
-    dir_path = target_path.parent
-    temp_path = dir_path / f".tmp-{os.getpid()}-{uuid.uuid4()}"
-    data = content.encode("utf-8")
-
+@contextmanager
+def as_tool_error() -> Iterator[None]:
     try:
-        fd = os.open(temp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, _FILE_CREATE_MODE)
-        try:
-            offset = 0
-            while offset < len(data):
-                written = os.write(fd, data[offset:])
-                if written == 0:
-                    raise OSError("os.write returned 0")
-                offset += written
-
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-        os.replace(temp_path, target_path)
-    except Exception:
-        temp_path.unlink(missing_ok=True)
-        raise
+        yield
+    except SecureFSError as e:
+        raise ToolError(f"memory: {e}") from e
 
 
-def _secure_mkdir(path: Path, mode: int = _DIR_CREATE_MODE) -> None:
-    """Create `path` and any missing parents with `mode`, regardless of umask.
-
-    `Path.mkdir(parents=True, mode=...)` and `os.makedirs(mode=...)` apply the
-    requested mode only to the final (leaf) directory; intermediate parents are
-    created with the process umask default, which can be world-writable under a
-    permissive umask. We create each missing component explicitly so the entire
-    newly-created chain has restrictive permissions — closing a symlink-swap hole
-    where an attacker with write access to a world-writable parent could replace
-    the sandbox root and defeat path validation.
-    """
-    missing: list[Path] = []
-    current = path
-    while not current.exists():
-        missing.append(current)
-        parent = current.parent
-        if parent == current:  # reached filesystem root
-            break
-        current = parent
-    for directory in reversed(missing):
-        try:
-            directory.mkdir(mode=mode)
-        except FileExistsError:
-            # Created concurrently between our exists() check and mkdir(); skip.
-            continue
-        # mkdir() is subject to umask; chmod is not. Enforce the exact mode so a
-        # restrictive umask can't strip owner bits. (We only chmod dirs we just
-        # created and therefore own — never pre-existing dirs.)
-        os.chmod(directory, mode)
-
-
-def _validate_no_symlink_escape(target_path: Path, memory_root: Path) -> None:
-    resolved_root = memory_root.resolve()
-
-    current = target_path
-    while True:
-        try:
-            resolved = current.resolve()
-            if resolved != resolved_root and not str(resolved).startswith(str(resolved_root) + os.sep):
-                raise ToolError("Path would escape /memories directory via symlink")
-            return
-        except (FileNotFoundError, OSError):
-            parent = current.parent
-            if parent == current or current == memory_root:
-                return
-            current = parent
-
-
-def _read_file_content(full_path: Path, memory_path: str) -> str:
-    try:
-        with open_regular_file(memory_path, full_path) as file:
-            return file.read().decode("utf-8")
-    except FileStoreError as err:
-        raise ToolError(str(err)) from err
-    except FileNotFoundError as err:
-        raise ToolError(
-            f"The file {memory_path} no longer exists (may have been deleted or renamed concurrently)."
-        ) from err
+def path_in_memories(memory_path: str) -> str:
+    if not memory_path.startswith("/memories"):
+        raise ToolError(f"Path must start with /memories, got: {memory_path}")
+    return memory_path[len("/memories") :].lstrip("/")
 
 
 def _split_lines_keeping_cr(content: str) -> List[str]:
@@ -395,74 +315,49 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
         super().__init__()
         self.base_path = Path(base_path)
         self.memory_root = self.base_path / "memories"
-        _secure_mkdir(self.memory_root)
+        self._root()
 
-    def _validate_path(self, path: str) -> Path:
-        """Validate and resolve memory paths"""
-        if not path.startswith("/memories"):
-            raise ToolError(f"Path must start with /memories, got: {path}")
+    @as_tool_error()
+    def _root(self) -> Root:
+        return Root.ensure(TrustedPath.trust(self.memory_root), replaced_files="owner-only")
 
-        relative_path = path[len("/memories") :].lstrip("/")
-        full_path = self.memory_root / relative_path if relative_path else self.memory_root
+    def _read(self, memory_path: str) -> str:
+        content = self._root().read(path_in_memories(memory_path), max_bytes=None)
+        if content is None:
+            raise ToolError(f"The path {memory_path} does not exist. Please provide a valid path.")
+        return content.decode("utf-8")
 
-        resolved_path = full_path.resolve()
-        resolved_root = self.memory_root.resolve()
-        if resolved_path != resolved_root and not str(resolved_path).startswith(str(resolved_root) + os.sep):
-            raise ToolError(f"Path {path} would escape /memories directory")
-
-        _validate_no_symlink_escape(resolved_path, self.memory_root)
-
-        return resolved_path
+    def _write(self, memory_path: str, content: str) -> None:
+        self._root().write(path_in_memories(memory_path), content, if_exists="replace")
 
     @override
+    @as_tool_error()
     def view(self, command: BetaMemoryTool20250818ViewCommand) -> str:
-        full_path = self._validate_path(command.path)
+        root = self._root()
+        target = path_in_memories(command.path)
+        stat = root.stat(target)
 
-        try:
-            leaf = os.lstat(full_path)
-        except (FileNotFoundError, NotADirectoryError) as err:
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.") from err
+        if stat is not None and stat.kind == "dir":
+            lines = [f"{_format_file_size(stat.size)}\t{command.path}"]
 
-        if stat.S_ISDIR(leaf.st_mode):
-            items: List[tuple[str, str]] = []
+            def list_entry(entry: Entry) -> Verdict:
+                if entry.path.rpartition("/")[2].startswith("."):
+                    return "skip"
+                found: Entry | Stat | None = entry
+                if entry.kind == "link":
+                    with suppress(SecureFSError):
+                        found = root.stat(entry.path)
+                if found is not None and found.kind in ("file", "dir"):
+                    end = "/" if found.kind == "dir" else ""
+                    lines.append(f"{_format_file_size(found.size)}\t/memories/{entry.path}{end}")
+                return None
 
-            def collect_items(dir_path: Path, relative_path: str, depth: int) -> None:
-                if depth > 2:
-                    return
-
-                try:
-                    dir_contents = sorted(dir_path.iterdir(), key=lambda x: x.name)
-                except Exception:
-                    return
-
-                for item in dir_contents:
-                    if item.name.startswith("."):
-                        continue
-                    item_relative_path = f"{relative_path}/{item.name}" if relative_path else item.name
-                    try:
-                        _validate_no_symlink_escape(item, self.memory_root)
-                        stat = item.stat()
-                    except Exception:
-                        continue
-
-                    if item.is_dir():
-                        items.append((_format_file_size(stat.st_size), f"{item_relative_path}/"))
-                        if depth < 2:
-                            collect_items(item, item_relative_path, depth + 1)
-                    elif item.is_file():
-                        items.append((_format_file_size(stat.st_size), item_relative_path))
-
-            collect_items(full_path, "", 1)
+            root.walk(target, list_entry, if_unlistable="skip", max_entries=None, max_depth=2)
 
             header = f"Here're the files and directories up to 2 levels deep in {command.path}, excluding hidden items:"
-            dir_size = _format_file_size(leaf.st_size)
-            lines = [f"{dir_size}\t{command.path}"]
-            lines.extend([f"{size}\t{command.path}/{path}" for size, path in items])
-
             return f"{header}\n" + "\n".join(lines)
-
-        elif stat.S_ISREG(leaf.st_mode):
-            content = _read_file_content(full_path, command.path)
+        else:
+            content = self._read(command.path)
             lines = content.split("\n")
 
             if len(lines) > MAX_LINES:
@@ -482,38 +377,18 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
             ]
 
             return f"Here's the content of {command.path} with line numbers:\n" + "\n".join(numbered_lines)
-        else:
-            raise ToolError(f"Unsupported file type for {command.path}")
 
     @override
+    @as_tool_error()
     def create(self, command: BetaMemoryTool20250818CreateCommand) -> str:
-        full_path = self._validate_path(command.path)
-
-        _secure_mkdir(full_path.parent)
-
-        try:
-            fd = os.open(full_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, _FILE_CREATE_MODE)
-            try:
-                os.write(fd, command.file_text.encode("utf-8"))
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        except FileExistsError as err:
-            raise ToolError(f"File {command.path} already exists") from err
+        self._root().write(path_in_memories(command.path), command.file_text, if_exists="refuse")
 
         return f"File created successfully at: {command.path}"
 
     @override
+    @as_tool_error()
     def str_replace(self, command: BetaMemoryTool20250818StrReplaceCommand) -> str:
-        full_path = self._validate_path(command.path)
-
-        if not full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
-
-        if not full_path.is_file():
-            raise ToolError(f"The path {command.path} is not a file.")
-
-        content = _read_file_content(full_path, command.path)
+        content = self._read(command.path)
 
         count = content.count(command.old_str)
         if count == 0:
@@ -536,7 +411,7 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
         pos = content.find(command.old_str)
         changed_line_index = content[:pos].count("\n")
         new_content = content.replace(command.old_str, command.new_str)
-        _atomic_write_file(full_path, new_content)
+        self._write(command.path, new_content)
 
         new_lines = new_content.split("\n")
         context_start = max(0, changed_line_index - 2)
@@ -552,16 +427,9 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
         )
 
     @override
+    @as_tool_error()
     def insert(self, command: BetaMemoryTool20250818InsertCommand) -> str:
-        full_path = self._validate_path(command.path)
-
-        if not full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
-
-        if not full_path.is_file():
-            raise ToolError(f"The path {command.path} is not a file.")
-
-        content = _read_file_content(full_path, command.path)
+        content = self._read(command.path)
         lines = _split_lines_keeping_cr(content)
 
         if command.insert_line < 0 or command.insert_line > len(lines):
@@ -574,100 +442,44 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
         new_content = "\n".join(lines)
         if not new_content.endswith("\n"):
             new_content += "\n"
-        _atomic_write_file(full_path, content=new_content)
+        self._write(command.path, new_content)
         return f"The file {command.path} has been edited."
 
     @override
+    @as_tool_error()
     def delete(self, command: BetaMemoryTool20250818DeleteCommand) -> str:
-        full_path = self._validate_path(command.path)
-
-        if full_path == self.memory_root.resolve():
-            raise ToolError("Cannot delete the /memories directory itself")
-
+        root = self._root()
+        target = path_in_memories(command.path)
         try:
-            if full_path.is_file():
-                full_path.unlink()
-            elif full_path.is_dir():
-                shutil.rmtree(full_path)
-            else:
-                raise ToolError(f"The path {command.path} does not exist")
-        except FileNotFoundError as err:
-            raise ToolError(f"The path {command.path} does not exist") from err
+            root.remove(target)
+        except SecureFSError as e:
+            if e.code == "not-found":
+                raise ToolError(f"The path {command.path} does not exist") from e
+            if e.code != "not-a-file":
+                raise
+            root.remove_tree(target)
 
         return f"Successfully deleted {command.path}"
 
     @override
+    @as_tool_error()
     def rename(self, command: BetaMemoryTool20250818RenameCommand) -> str:
-        old_full_path = self._validate_path(command.old_path)
-        new_full_path = self._validate_path(command.new_path)
-
-        if old_full_path == self.memory_root.resolve():
-            raise ToolError("Cannot rename the /memories directory itself")
-
-        if new_full_path.exists():
-            raise ToolError(f"The destination {command.new_path} already exists")
-
-        _secure_mkdir(new_full_path.parent)
-
-        try:
-            old_full_path.rename(new_full_path)
-        except FileNotFoundError as err:
-            raise ToolError(f"The path {command.old_path} does not exist") from err
+        self._root().rename(path_in_memories(command.old_path), path_in_memories(command.new_path))
 
         return f"Successfully renamed {command.old_path} to {command.new_path}"
 
     @override
+    @as_tool_error()
     def clear_all_memory(self) -> str:
         """Override the base implementation to provide file system clearing."""
-        if self.memory_root.exists():
-            shutil.rmtree(self.memory_root)
-        _secure_mkdir(self.memory_root)
+        directory = Path(TrustedPath.trust(self.memory_root).value)
+        real, real_parent = (Path(resolve_trusted(str(path))[0]) for path in (directory, directory.parent))
+        if real != real_parent / directory.name:
+            raise ToolError("The memory directory is a link, so it is not cleared.")
+        parent = Root.ensure(TrustedPath.trust(directory.parent), replaced_files="owner-only")
+        parent.remove_tree(directory.name)
+        parent.ensure_root(directory.name)
         return "All memory cleared"
-
-
-async def _async_atomic_write_file(target_path: AsyncPath, content: str) -> None:
-    temp_path = target_path.parent / f".tmp-{os.getpid()}-{uuid.uuid4()}"
-    sync_target_path = Path(str(target_path))
-    sync_temp_path = Path(str(temp_path))
-    data = content.encode("utf-8")
-
-    try:
-
-        def write_replace_and_sync() -> None:
-            fd = os.open(sync_temp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, _FILE_CREATE_MODE)
-            try:
-                offset = 0
-                while offset < len(data):
-                    written = os.write(fd, data[offset:])
-                    if written == 0:
-                        raise OSError("os.write returned 0")
-                    offset += written
-
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-
-            os.replace(sync_temp_path, sync_target_path)
-
-        await run_sync(write_replace_and_sync)
-
-    except Exception:
-        await temp_path.unlink(missing_ok=True)
-        raise
-
-
-async def _async_validate_no_symlink_escape(target_path: AsyncPath, memory_root: AsyncPath) -> None:
-    sync_target = Path(str(target_path))
-    sync_root = Path(str(memory_root))
-    await run_sync(_validate_no_symlink_escape, sync_target, sync_root)
-
-
-async def _async_secure_mkdir(path: AsyncPath, mode: int = _DIR_CREATE_MODE) -> None:
-    await run_sync(_secure_mkdir, Path(str(path)), mode)
-
-
-async def _async_read_file_content(full_path: AsyncPath, memory_path: str) -> str:
-    return await run_sync(_read_file_content, Path(str(full_path)), memory_path)
 
 
 class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
@@ -677,251 +489,36 @@ class BetaAsyncLocalFilesystemMemoryTool(BetaAsyncAbstractMemoryTool):
         super().__init__()
         self.base_path = AsyncPath(base_path)
         self.memory_root = self.base_path / "memories"
-        # Note: Directory creation is deferred to async methods since __init__ can't be async
 
-    async def _ensure_memory_root(self) -> None:
-        """Ensure the memory root directory exists"""
-        await _async_secure_mkdir(self.memory_root)
-
-    async def _validate_path(self, path: str) -> AsyncPath:
-        """Validate and resolve memory paths"""
-        if not path.startswith("/memories"):
-            raise ToolError(f"Path must start with /memories, got: {path}")
-
-        relative_path = path[len("/memories") :].lstrip("/")
-        full_path = self.memory_root / relative_path if relative_path else self.memory_root
-
-        sync_memory_root = Path(str(self.memory_root))
-        sync_full_path = Path(str(full_path))
-
-        resolved_path = sync_full_path.resolve()
-        resolved_root = sync_memory_root.resolve()
-        if resolved_path != resolved_root and not str(resolved_path).startswith(str(resolved_root) + os.sep):
-            raise ToolError(f"Path {path} would escape /memories directory")
-
-        await _async_validate_no_symlink_escape(full_path, self.memory_root)
-
-        return AsyncPath(resolved_path)
+    async def _sync_tool(self) -> BetaLocalFilesystemMemoryTool:
+        # It creates the directory, so it is not made in `__init__`.
+        return await run_sync(BetaLocalFilesystemMemoryTool, str(self.base_path))
 
     @override
     async def view(self, command: BetaMemoryTool20250818ViewCommand) -> str:
-        await self._ensure_memory_root()
-        full_path = await self._validate_path(command.path)
-
-        try:
-            leaf = await run_sync(os.lstat, full_path)
-        except (FileNotFoundError, NotADirectoryError) as err:
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.") from err
-
-        if stat.S_ISDIR(leaf.st_mode):
-            items: List[tuple[str, str]] = []
-
-            async def collect_items(dir_path: AsyncPath, relative_path: str, depth: int) -> None:
-                if depth > 2:
-                    return
-
-                try:
-                    dir_items = [item async for item in dir_path.iterdir()]
-                    dir_contents = sorted(dir_items, key=lambda x: x.name)
-                except Exception:
-                    return
-
-                for item in dir_contents:
-                    if item.name.startswith("."):
-                        continue
-                    item_relative_path = f"{relative_path}/{item.name}" if relative_path else item.name
-                    try:
-                        await _async_validate_no_symlink_escape(item, self.memory_root)
-                        sync_item = Path(str(item))
-                        stat = await run_sync(sync_item.stat)
-                    except Exception:
-                        continue
-
-                    if await item.is_dir():
-                        items.append((_format_file_size(stat.st_size), f"{item_relative_path}/"))
-                        if depth < 2:
-                            await collect_items(item, item_relative_path, depth + 1)
-                    elif await item.is_file():
-                        items.append((_format_file_size(stat.st_size), item_relative_path))
-
-            await collect_items(full_path, "", 1)
-
-            header = f"Here're the files and directories up to 2 levels deep in {command.path}, excluding hidden items:"
-            dir_size = _format_file_size(leaf.st_size)
-            lines = [f"{dir_size}\t{command.path}"]
-            lines.extend([f"{size}\t{command.path}/{path}" for size, path in items])
-
-            return f"{header}\n" + "\n".join(lines)
-
-        elif stat.S_ISREG(leaf.st_mode):
-            content = await _async_read_file_content(full_path, command.path)
-            lines = content.split("\n")
-
-            if len(lines) > MAX_LINES:
-                raise ToolError(f"File {command.path} exceeds maximum line limit of 999,999 lines.")
-
-            display_lines = lines
-            start_num = 1
-
-            if command.view_range and len(command.view_range) == 2:
-                start_line = max(1, command.view_range[0]) - 1
-                end_line = len(lines) if command.view_range[1] == -1 else command.view_range[1]
-                display_lines = lines[start_line:end_line]
-                start_num = start_line + 1
-
-            numbered_lines = [
-                f"{str(i + start_num).rjust(LINE_NUMBER_WIDTH)}\t{line}" for i, line in enumerate(display_lines)
-            ]
-
-            return f"Here's the content of {command.path} with line numbers:\n" + "\n".join(numbered_lines)
-        else:
-            raise ToolError(f"Unsupported file type for {command.path}")
+        return await run_sync((await self._sync_tool()).view, command)
 
     @override
     async def create(self, command: BetaMemoryTool20250818CreateCommand) -> str:
-        await self._ensure_memory_root()
-        full_path = await self._validate_path(command.path)
-
-        await _async_secure_mkdir(full_path.parent)
-
-        try:
-            sync_full_path = Path(str(full_path))
-
-            def create_exclusive() -> None:
-                fd = os.open(sync_full_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, _FILE_CREATE_MODE)
-                try:
-                    os.write(fd, command.file_text.encode("utf-8"))
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-
-            await run_sync(create_exclusive)
-        except FileExistsError as err:
-            raise ToolError(f"File {command.path} already exists") from err
-
-        return f"File created successfully at: {command.path}"
+        return await run_sync((await self._sync_tool()).create, command)
 
     @override
     async def str_replace(self, command: BetaMemoryTool20250818StrReplaceCommand) -> str:
-        await self._ensure_memory_root()
-        full_path = await self._validate_path(command.path)
-
-        if not await full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
-
-        if not await full_path.is_file():
-            raise ToolError(f"The path {command.path} is not a file.")
-
-        content = await _async_read_file_content(full_path, command.path)
-
-        count = content.count(command.old_str)
-        if count == 0:
-            raise ToolError(
-                f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
-            )
-        elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
-            raise ToolError(
-                f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
-            )
-
-        pos = content.find(command.old_str)
-        changed_line_index = content[:pos].count("\n")
-        new_content = content.replace(command.old_str, command.new_str)
-        await _async_atomic_write_file(full_path, new_content)
-
-        new_lines = new_content.split("\n")
-        context_start = max(0, changed_line_index - 2)
-        context_end = min(len(new_lines), changed_line_index + 3)
-        snippet = [
-            f"{str(line_num).rjust(LINE_NUMBER_WIDTH)}\t{new_lines[line_num - 1]}"
-            for line_num in range(context_start + 1, context_end + 1)
-        ]
-
-        return (
-            f"The memory file has been edited. Here is the snippet showing the change (with line numbers):\n"
-            + "\n".join(snippet)
-        )
+        return await run_sync((await self._sync_tool()).str_replace, command)
 
     @override
     async def insert(self, command: BetaMemoryTool20250818InsertCommand) -> str:
-        await self._ensure_memory_root()
-        full_path = await self._validate_path(command.path)
-
-        if not await full_path.exists():
-            raise ToolError(f"The path {command.path} does not exist. Please provide a valid path.")
-
-        if not await full_path.is_file():
-            raise ToolError(f"The path {command.path} is not a file.")
-
-        content = await _async_read_file_content(full_path, command.path)
-        lines = _split_lines_keeping_cr(content)
-
-        if command.insert_line < 0 or command.insert_line > len(lines):
-            raise ToolError(
-                f"Invalid `insert_line` parameter: {command.insert_line}. "
-                f"It should be within the range [0, {len(lines)}]."
-            )
-
-        lines.insert(command.insert_line, command.insert_text.rstrip("\n"))
-        new_content = "\n".join(lines)
-        if not new_content.endswith("\n"):
-            new_content += "\n"
-        await _async_atomic_write_file(full_path, content=new_content)
-        return f"The file {command.path} has been edited."
+        return await run_sync((await self._sync_tool()).insert, command)
 
     @override
     async def delete(self, command: BetaMemoryTool20250818DeleteCommand) -> str:
-        await self._ensure_memory_root()
-        full_path = await self._validate_path(command.path)
-
-        if full_path == await self.memory_root.resolve():
-            raise ToolError("Cannot delete the /memories directory itself")
-
-        try:
-            if await full_path.is_file():
-                await full_path.unlink()
-            elif await full_path.is_dir():
-                await run_sync(shutil.rmtree, str(full_path))
-            else:
-                raise ToolError(f"The path {command.path} does not exist")
-        except FileNotFoundError as err:
-            raise ToolError(f"The path {command.path} does not exist") from err
-
-        return f"Successfully deleted {command.path}"
+        return await run_sync((await self._sync_tool()).delete, command)
 
     @override
     async def rename(self, command: BetaMemoryTool20250818RenameCommand) -> str:
-        await self._ensure_memory_root()
-        old_full_path = await self._validate_path(command.old_path)
-        new_full_path = await self._validate_path(command.new_path)
-
-        if old_full_path == await self.memory_root.resolve():
-            raise ToolError("Cannot rename the /memories directory itself")
-
-        if await new_full_path.exists():
-            raise ToolError(f"The destination {command.new_path} already exists")
-
-        await _async_secure_mkdir(new_full_path.parent)
-
-        try:
-            await old_full_path.rename(new_full_path)
-        except FileNotFoundError as err:
-            raise ToolError(f"The path {command.old_path} does not exist") from err
-
-        return f"Successfully renamed {command.old_path} to {command.new_path}"
+        return await run_sync((await self._sync_tool()).rename, command)
 
     @override
     async def clear_all_memory(self) -> str:
         """Override the base implementation to provide file system clearing."""
-        if await self.memory_root.exists():
-            await run_sync(shutil.rmtree, str(self.memory_root))
-        await _async_secure_mkdir(self.memory_root)
-        return "All memory cleared"
+        return await run_sync((await self._sync_tool()).clear_all_memory)

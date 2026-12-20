@@ -1,6 +1,6 @@
 [project]
 name = "anthropic"
-version = "2.20.0"
+version = "2.23.0"
 description = "The official Python library for the anthropic API"
 dynamic = ["readme"]
 license = "Apache-2.0"
@@ -13,6 +13,8 @@ dependencies = [
   "opentelemetry-api>=1.1.0, <2",
   "pydantic>=1.10.0, <3",
   "typing-extensions>=4.14, <5",
+  # httpx2 checks certificates with truststore, and 0.10.5 has security fixes for macOS and Windows
+  "truststore>=0.10.5, <1; sys_platform == 'darwin' or sys_platform == 'win32'",
   "anyio>=4.1.0, <5",
   "sniffio>=1, <2",
     "jiter>=0.4.0, <1",
@@ -197,6 +199,8 @@ select = [
   "TC004",
   # import rules
   "TID251",
+  # the built-in open. ruff's text advises Path.open(), which is banned as well: use _secure_fs
+  "PTH123",
 ]
 ignore = [
   # mutable defaults
@@ -210,6 +214,91 @@ unfixable = [
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "functools.lru_cache".msg = "This function does not retain type information for the wrapped function's arguments; The `lru_cache` function from `_utils` should be used instead"
+# The common calls that take a path, and not those that take an open file or only the text of a path.
+"os.access".msg = "Use `_secure_fs` instead"
+"os.chmod".msg = "Use `_secure_fs` instead"
+"os.chown".msg = "Use `_secure_fs` instead"
+"os.fdopen".msg = "Use `_secure_fs` instead"
+"os.fwalk".msg = "Use `_secure_fs` instead"
+"os.lchown".msg = "Use `_secure_fs` instead"
+"os.link".msg = "Use `_secure_fs` instead"
+"os.listdir".msg = "Use `_secure_fs` instead"
+"os.lstat".msg = "Use `_secure_fs` instead"
+"os.makedirs".msg = "Use `_secure_fs` instead"
+"os.mkdir".msg = "Use `_secure_fs` instead"
+"os.mkfifo".msg = "Use `_secure_fs` instead"
+"os.mknod".msg = "Use `_secure_fs` instead"
+"os.open".msg = "Use `_secure_fs` instead"
+"os.readlink".msg = "Use `_secure_fs` instead"
+"os.remove".msg = "Use `_secure_fs` instead"
+"os.removedirs".msg = "Use `_secure_fs` instead"
+"os.rename".msg = "Use `_secure_fs` instead"
+"os.renames".msg = "Use `_secure_fs` instead"
+"os.replace".msg = "Use `_secure_fs` instead"
+"os.rmdir".msg = "Use `_secure_fs` instead"
+"os.scandir".msg = "Use `_secure_fs` instead"
+"os.stat".msg = "Use `_secure_fs` instead"
+"os.symlink".msg = "Use `_secure_fs` instead"
+"os.truncate".msg = "Use `_secure_fs` instead"
+"os.unlink".msg = "Use `_secure_fs` instead"
+"os.utime".msg = "Use `_secure_fs` instead"
+"os.walk".msg = "Use `_secure_fs` instead"
+"os.path.exists".msg = "Use `_secure_fs` instead"
+"os.path.lexists".msg = "Use `_secure_fs` instead"
+"os.path.isfile".msg = "Use `_secure_fs` instead"
+"os.path.isdir".msg = "Use `_secure_fs` instead"
+"os.path.islink".msg = "Use `_secure_fs` instead"
+"os.path.ismount".msg = "Use `_secure_fs` instead"
+"os.path.getsize".msg = "Use `_secure_fs` instead"
+"os.path.getmtime".msg = "Use `_secure_fs` instead"
+"os.path.getatime".msg = "Use `_secure_fs` instead"
+"os.path.getctime".msg = "Use `_secure_fs` instead"
+"os.path.realpath".msg = "Use `_secure_fs` instead"
+"os.path.samefile".msg = "Use `_secure_fs` instead"
+"io.open".msg = "Use `_secure_fs` instead"
+"codecs.open".msg = "Use `_secure_fs` instead"
+"gzip.open".msg = "Use `_secure_fs` instead"
+"bz2.open".msg = "Use `_secure_fs` instead"
+"lzma.open".msg = "Use `_secure_fs` instead"
+"tarfile.open".msg = "Use `_secure_fs` instead"
+# tests/test_lint.py bans what `Path` and `ZipFile` do with files.
+"anyio.open_file".msg = "Use `_secure_fs` instead"
+"shutil".msg = "Use `_secure_fs` instead"
+"tempfile".msg = "Use `_secure_fs` instead"
+"glob".msg = "Use `_secure_fs` instead"
+# The calls that start, replace or signal a process.
+"subprocess".msg = "Use `_secure_process` instead"
+"multiprocessing".msg = "Use `_secure_process` instead"
+"os.system".msg = "Use `_secure_process` instead"
+"os.popen".msg = "Use `_secure_process` instead"
+"os.execl".msg = "Use `_secure_process` instead"
+"os.execle".msg = "Use `_secure_process` instead"
+"os.execlp".msg = "Use `_secure_process` instead"
+"os.execlpe".msg = "Use `_secure_process` instead"
+"os.execv".msg = "Use `_secure_process` instead"
+"os.execve".msg = "Use `_secure_process` instead"
+"os.execvp".msg = "Use `_secure_process` instead"
+"os.execvpe".msg = "Use `_secure_process` instead"
+"os.spawnl".msg = "Use `_secure_process` instead"
+"os.spawnle".msg = "Use `_secure_process` instead"
+"os.spawnlp".msg = "Use `_secure_process` instead"
+"os.spawnlpe".msg = "Use `_secure_process` instead"
+"os.spawnv".msg = "Use `_secure_process` instead"
+"os.spawnve".msg = "Use `_secure_process` instead"
+"os.spawnvp".msg = "Use `_secure_process` instead"
+"os.spawnvpe".msg = "Use `_secure_process` instead"
+"os.posix_spawn".msg = "Use `_secure_process` instead"
+"os.posix_spawnp".msg = "Use `_secure_process` instead"
+"os.fork".msg = "Use `_secure_process` instead"
+"os.kill".msg = "Use `_secure_process` instead"
+"os.killpg".msg = "Use `_secure_process` instead"
+"asyncio.create_subprocess_exec".msg = "Use `_secure_process` instead"
+"asyncio.create_subprocess_shell".msg = "Use `_secure_process` instead"
+"asyncio.subprocess".msg = "Use `_secure_process` instead"
+"anyio.open_process".msg = "Use `_secure_process` instead"
+"anyio.run_process".msg = "Use `_secure_process` instead"
+"anyio.to_process".msg = "Use `_secure_process` instead"
+"concurrent.futures.ProcessPoolExecutor".msg = "Use `_secure_process` instead"
 
 [tool.ruff.lint.isort]
 length-sort = true
@@ -219,6 +308,11 @@ extra-standard-library = ["typing_extensions"]
 known-first-party = ["anthropic", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
+# The files that may make these calls themselves. ruff lets a file off every ban at once.
+"!src/**.py" = ["TID251", "PTH123"]
+"src/anthropic/_secure_fs.py" = ["TID251", "PTH123"]
+# It reads `/proc`, and looks programs up on the `PATH`.
+"src/anthropic/_secure_process.py" = ["TID251", "PTH123"]
 "bin/**.py" = ["T201", "T203"]
 "scripts/**.py" = ["T201", "T203"]
 "tests/**.py" = ["T201", "T203"]

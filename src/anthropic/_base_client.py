@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import json
 import time
@@ -73,6 +74,7 @@ from ._types import (
     not_given,
 )
 from ._utils import (
+    SENSITIVE_HEADERS,
     SensitiveHeadersFilter,
     is_dict,
     is_list,
@@ -88,8 +90,8 @@ from ._compat import PYDANTIC_V1, model_copy, model_dump
 from ._models import GenericModel, FinalRequestOptions, validate_type, construct_type
 from ._request import APIRequest
 from ._tracing import (
-    ApiCall,
-    ApiCallResult,
+    APICall,
+    APICallResult,
     get_tracer,
     start_api_call_span,
     inject_trace_headers,
@@ -519,7 +521,7 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         """
         return {**self._open_telemetry, "traces": {**self._open_telemetry["traces"]}}
 
-    def _finish_api_call_span(self, span: trace.Span, result: ApiCallResult) -> None:
+    def _finish_api_call_span(self, span: trace.Span, result: APICallResult) -> None:
         """Records the call's `result` on its span, and ends the span, or has the body of the response end it."""
         finish_api_call_span(self, span, result)
 
@@ -559,6 +561,19 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
         response: httpx2.Response,
     ) -> _exceptions.APIStatusError:
         return make_status_error(err_msg, body=body, response=response)
+
+    def _clean_credential_headers(self, request: httpx2.Request) -> None:
+        # no local variable holds a value, as error trackers record the variables of a traceback's frames
+        for name in SENSITIVE_HEADERS.intersection(request.headers):
+            if request.headers[name] != trim_credential(request.headers[name]):
+                request.headers[name] = trim_credential(request.headers[name])
+
+            # h11 rejects these too, but its error quotes the value
+            if re.search(r"[\0\n\r\f\v]", request.headers[name]):
+                raise APIConnectionError(
+                    message=f"The credential for the `{name}` header contains a line break or control character.",
+                    request=request,
+                )
 
     def _make_connection_error(self, request: httpx2.Request, cause: Exception) -> APIConnectionError:
         if not isinstance(cause, httpx2.RequestError):
@@ -662,6 +677,14 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             return self.base_url.copy_with(raw_path=merge_raw_path)
 
         return merge_url
+
+    def _prepare_stream_response(
+        self,
+        response: httpx2.Response,
+        options: FinalRequestOptions,  # noqa: ARG002
+    ) -> httpx2.Response:
+        """Hook for adapting a successful streaming response before middleware sees it."""
+        return response
 
     def _make_sse_decoder(
         self,
@@ -1342,7 +1365,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         )
         if span is None:
             return self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
-        call = ApiCall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
+        call = APICall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
@@ -1357,7 +1380,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         *,
         stream: bool = False,
         stream_cls: type[_StreamT] | None = None,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> ResponseT | _StreamT:
         cast_to = self._maybe_override_cast_to(cast_to, options)
 
@@ -1452,7 +1475,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
 
     def _build_middleware_chain(
         self,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> CallNext | None:
         """Build the middleware invocation chain.
 
@@ -1529,7 +1552,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         *,
         stream: bool = False,
         retries_taken: int = 0,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> tuple[httpx2.Response, FinalRequestOptions]:
         """Prepare, build and send a single HTTP attempt.
 
@@ -1546,6 +1569,7 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
             # `_prepare_request` may sign the headers, and `inject_trace_headers` sets these after it.
             remove_trace_headers(call.span, request.headers)
         self._prepare_request(request)
+        self._clean_credential_headers(request)
 
         kwargs: HttpxSendArgs = {}
         if self.custom_auth is not None:
@@ -1593,6 +1617,9 @@ class SyncAPIClient(BaseClient[httpx2.Client, Stream[Any]]):
         )
         log.debug("request_id: %s", response.headers.get("request-id"))
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
+
+        if stream and response.is_success:
+            response = self._prepare_stream_response(response, options)
 
         return response, options
 
@@ -2152,7 +2179,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         )
         if span is None:
             return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls)
-        call = ApiCall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
+        call = APICall(span, start_time, records_content=self._otel.records_content, propagation=propagation)
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 return await self._request(cast_to, options, stream=stream, stream_cls=stream_cls, call=call)
@@ -2167,7 +2194,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         *,
         stream: bool = False,
         stream_cls: type[_AsyncStreamT] | None = None,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> ResponseT | _AsyncStreamT:
         cast_to = self._maybe_override_cast_to(cast_to, options)
 
@@ -2262,7 +2289,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
 
     def _build_middleware_chain(
         self,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> AsyncCallNext | None:
         """Build the middleware invocation chain.
 
@@ -2343,7 +2370,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         *,
         stream: bool = False,
         retries_taken: int = 0,
-        call: ApiCall | None = None,
+        call: APICall | None = None,
     ) -> tuple[httpx2.Response, FinalRequestOptions]:
         """Prepare, build and send a single HTTP attempt.
 
@@ -2360,6 +2387,7 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
             # `_prepare_request` may sign the headers, and `inject_trace_headers` sets these after it.
             remove_trace_headers(call.span, request.headers)
         await self._prepare_request(request)
+        self._clean_credential_headers(request)
 
         kwargs: HttpxSendArgs = {}
         if self.custom_auth is not None:
@@ -2412,6 +2440,9 @@ class AsyncAPIClient(BaseClient[httpx2.AsyncClient, AsyncStream[Any]]):
         )
         log.debug("request_id: %s", response.headers.get("request-id"))
         log.debug("workspace_id: %s", response.headers.get("anthropic-workspace-id"))
+
+        if stream and response.is_success:
+            response = self._prepare_stream_response(response, options)
 
         return response, options
 
@@ -2969,6 +3000,15 @@ def build_headers(*layers: Mapping[str, Union[str, Omit]]) -> tuple[httpx2.Heade
     return headers, frozenset(omitted)
 
 
+def trim_credential(value: str) -> str:
+    """`value` without whitespace at its ends, and without a line break after a scheme such as `Bearer`.
+
+    A credential that is read from a file often ends in a line break. A value of only whitespace is returned as it is,
+    because an auth handler can take an empty header for a missing one and send its own credential.
+    """
+    return re.sub(r"^([A-Za-z]+ )\s*[\r\n]\s*", r"\1", value.strip(" \t\n\r\f\v")) or value
+
+
 def merge_headers(*layers: Mapping[str, Union[str, Omit]]) -> Dict[str, str]:
     """Compose header layers into a single layer: a plain mapping, as `default_headers=` and
     `extra_headers=` accept, that still carries an `Omit` for every header the layers remove.
@@ -3024,7 +3064,12 @@ def _prepare_middleware_options(request: APIRequest) -> FinalRequestOptions:
     unchanged are dropped, so they keep their precedence and stay out of the debug log.
     """
     options = model_copy(request.options)
-    headers = {name: value for name, value in request.headers.items() if request._client_headers.get(name) != value}
+    headers = {
+        name: value
+        for name, value in request.headers.items()
+        # `.get()` would drop a header that middleware set to `None`
+        if name not in request._client_headers or request._client_headers[name] != value
+    }
     if headers.get(RAW_RESPONSE_HEADER) not in ("raw", "stream"):
         # plain calls (no raw-response header) are upgraded to "raw" so that the
         # middleware chain always operates on an `APIResponse` / `AsyncAPIResponse`;

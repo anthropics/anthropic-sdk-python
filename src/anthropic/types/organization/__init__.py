@@ -1,41 +1,64 @@
 from __future__ import annotations
 
+from .plugin import Plugin as Plugin
 from .api_key import APIKey as APIKey
 from .rbac_role import RBACRole as RBACRole
 from .workspace import Workspace as Workspace
 from .rbac_group import RBACGroup as RBACGroup
 from .spend_limit import SpendLimit as SpendLimit
+from .api_key_type import APIKeyType as APIKeyType
 from .external_key import ExternalKey as ExternalKey
+from .plugin_actor import PluginActor as PluginActor
+from .plugin_owner import PluginOwner as PluginOwner
+from .plugin_reach import PluginReach as PluginReach
 from .spend_summary import SpendSummary as SpendSummary
 from .analytics_user import AnalyticsUser as AnalyticsUser
 from .data_residency import DataResidency as DataResidency
+from .deleted_plugin import DeletedPlugin as DeletedPlugin
 from .workspace_role import WorkspaceRole as WorkspaceRole
 from .analytics_order import AnalyticsOrder as AnalyticsOrder
+from .deleted_api_key import DeletedAPIKey as DeletedAPIKey
 from .service_account import ServiceAccount as ServiceAccount
+from .plugin_api_actor import PluginAPIActor as PluginAPIActor
+from .plugin_component import PluginComponent as PluginComponent
 from .rbac_role_source import RBACRoleSource as RBACRoleSource
 from .user_list_params import UserListParams as UserListParams
 from .workspace_member import WorkspaceMember as WorkspaceMember
 from .organization_user import OrganizationUser as OrganizationUser
+from .plugin_owner_type import PluginOwnerType as PluginOwnerType
+from .plugin_owner_user import PluginOwnerUser as PluginOwnerUser
+from .plugin_user_actor import PluginUserActor as PluginUserActor
+from .scan_failed_error import ScanFailedError as ScanFailedError
 from .api_key_created_by import APIKeyCreatedBy as APIKeyCreatedBy
 from .api_key_user_actor import APIKeyUserActor as APIKeyUserActor
 from .deleted_rbac_group import DeletedRBACGroup as DeletedRBACGroup
 from .invite_list_params import InviteListParams as InviteListParams
+from .plugin_list_params import PluginListParams as PluginListParams
+from .plugin_marketplace import PluginMarketplace as PluginMarketplace
+from .scan_pending_error import ScanPendingError as ScanPendingError
 from .spend_limit_period import SpendLimitPeriod as SpendLimitPeriod
 from .user_update_params import UserUpdateParams as UserUpdateParams
 from .api_key_list_params import APIKeyListParams as APIKeyListParams
 from .organization_invite import OrganizationInvite as OrganizationInvite
+from .plugin_content_scan import PluginContentScan as PluginContentScan
+from .plugin_share_target import PluginShareTarget as PluginShareTarget
 from .already_member_error import AlreadyMemberError as AlreadyMemberError
 from .invite_create_params import InviteCreateParams as InviteCreateParams
+from .plugin_create_params import PluginCreateParams as PluginCreateParams
+from .plugin_update_params import PluginUpdateParams as PluginUpdateParams
 from .user_remove_response import UserRemoveResponse as UserRemoveResponse
 from .allowed_inference_geo import AllowedInferenceGeo as AllowedInferenceGeo
 from .api_key_update_params import APIKeyUpdateParams as APIKeyUpdateParams
 from .rbac_role_list_params import RBACRoleListParams as RBACRoleListParams
+from .telemetry_destination import TelemetryDestination as TelemetryDestination
 from .workspace_list_params import WorkspaceListParams as WorkspaceListParams
 from .analytics_chat_metrics import AnalyticsChatMetrics as AnalyticsChatMetrics
 from .analytics_tool_actions import AnalyticsToolActions as AnalyticsToolActions
 from .invite_delete_response import InviteDeleteResponse as InviteDeleteResponse
+from .plugin_retrieve_params import PluginRetrieveParams as PluginRetrieveParams
 from .rate_limit_list_params import RateLimitListParams as RateLimitListParams
 from .rbac_group_list_params import RBACGroupListParams as RBACGroupListParams
+from .spend_limit_auto_raise import SpendLimitAutoRaise as SpendLimitAutoRaise
 from .spend_limit_user_actor import SpendLimitUserActor as SpendLimitUserActor
 from .spend_limit_user_scope import SpendLimitUserScope as SpendLimitUserScope
 from .workspace_policy_field import WorkspacePolicyField as WorkspacePolicyField
@@ -46,6 +69,7 @@ from .api_key_workspace_scope import APIKeyWorkspaceScope as APIKeyWorkspaceScop
 from .aws_external_key_config import AWSExternalKeyConfig as AWSExternalKeyConfig
 from .gcp_external_key_config import GCPExternalKeyConfig as GCPExternalKeyConfig
 from .organization_rate_limit import OrganizationRateLimit as OrganizationRateLimit
+from .plugin_name_taken_error import PluginNameTakenError as PluginNameTakenError
 from .rbac_role_source_custom import RBACRoleSourceCustom as RBACRoleSourceCustom
 from .workspace_create_params import WorkspaceCreateParams as WorkspaceCreateParams
 from .workspace_update_params import WorkspaceUpdateParams as WorkspaceUpdateParams
@@ -55,6 +79,7 @@ from .analytics_office_metrics import AnalyticsOfficeMetrics as AnalyticsOfficeM
 from .analytics_skill_activity import AnalyticsSkillActivity as AnalyticsSkillActivity
 from .analytics_skill_group_by import AnalyticsSkillGroupBy as AnalyticsSkillGroupBy
 from .external_key_list_params import ExternalKeyListParams as ExternalKeyListParams
+from .plugin_target_rbac_group import PluginTargetRBACGroup as PluginTargetRBACGroup
 from .rbac_group_create_params import RBACGroupCreateParams as RBACGroupCreateParams
 from .rbac_group_update_params import RBACGroupUpdateParams as RBACGroupUpdateParams
 from .analytics_plugin_activity import AnalyticsPluginActivity as AnalyticsPluginActivity
@@ -63,7 +88,10 @@ from .analytics_science_metrics import AnalyticsScienceMetrics as AnalyticsScien
 from .azure_external_key_config import AzureExternalKeyConfig as AzureExternalKeyConfig
 from .compliance_settings_state import ComplianceSettingsState as ComplianceSettingsState
 from .no_billing_workspace_role import NoBillingWorkspaceRole as NoBillingWorkspaceRole
+from .plugin_marketplace_source import PluginMarketplaceSource as PluginMarketplaceSource
+from .plugin_owner_organization import PluginOwnerOrganization as PluginOwnerOrganization
 from .rbac_role_source_built_in import RBACRoleSourceBuiltIn as RBACRoleSourceBuiltIn
+from .scan_failed_error_details import ScanFailedErrorDetails as ScanFailedErrorDetails
 from .analytics_project_activity import AnalyticsProjectActivity as AnalyticsProjectActivity
 from .analytics_project_group_by import AnalyticsProjectGroupBy as AnalyticsProjectGroupBy
 from .api_key_organization_scope import APIKeyOrganizationScope as APIKeyOrganizationScope
@@ -71,6 +99,10 @@ from .external_key_changed_error import ExternalKeyChangedError as ExternalKeyCh
 from .external_key_create_params import ExternalKeyCreateParams as ExternalKeyCreateParams
 from .external_key_update_params import ExternalKeyUpdateParams as ExternalKeyUpdateParams
 from .key_profile_mismatch_error import KeyProfileMismatchError as KeyProfileMismatchError
+from .plugin_installation_target import PluginInstallationTarget as PluginInstallationTarget
+from .plugin_target_organization import PluginTargetOrganization as PluginTargetOrganization
+from .registration_pending_error import RegistrationPendingError as RegistrationPendingError
+from .scan_pending_error_details import ScanPendingErrorDetails as ScanPendingErrorDetails
 from .user_profile_cleared_error import UserProfileClearedError as UserProfileClearedError
 from .analytics_artifact_activity import AnalyticsArtifactActivity as AnalyticsArtifactActivity
 from .analytics_artifact_group_by import AnalyticsArtifactGroupBy as AnalyticsArtifactGroupBy
@@ -80,6 +112,7 @@ from .invite_already_exists_error import InviteAlreadyExistsError as InviteAlrea
 from .service_account_list_params import ServiceAccountListParams as ServiceAccountListParams
 from .spend_limit_seat_tier_scope import SpendLimitSeatTierScope as SpendLimitSeatTierScope
 from .spend_limit_workspace_scope import SpendLimitWorkspaceScope as SpendLimitWorkspaceScope
+from .telemetry_destination_state import TelemetryDestinationState as TelemetryDestinationState
 from .already_member_error_details import AlreadyMemberErrorDetails as AlreadyMemberErrorDetails
 from .analytics_claude_tag_metrics import AnalyticsClaudeTagMetrics as AnalyticsClaudeTagMetrics
 from .analytics_connector_activity import AnalyticsConnectorActivity as AnalyticsConnectorActivity
@@ -89,9 +122,11 @@ from .analytics_tool_action_counts import AnalyticsToolActionCounts as Analytics
 from .external_key_delete_response import ExternalKeyDeleteResponse as ExternalKeyDeleteResponse
 from .spend_limit_rbac_group_scope import SpendLimitRBACGroupScope as SpendLimitRBACGroupScope
 from .spend_limit_usage_tier_scope import SpendLimitUsageTierScope as SpendLimitUsageTierScope
+from .telemetry_destination_traces import TelemetryDestinationTraces as TelemetryDestinationTraces
 from .analytics_claude_code_metrics import AnalyticsClaudeCodeMetrics as AnalyticsClaudeCodeMetrics
 from .api_key_service_account_actor import APIKeyServiceAccountActor as APIKeyServiceAccountActor
 from .aws_external_key_config_param import AWSExternalKeyConfigParam as AWSExternalKeyConfigParam
+from .deleted_telemetry_destination import DeletedTelemetryDestination as DeletedTelemetryDestination
 from .gcp_external_key_config_param import GCPExternalKeyConfigParam as GCPExternalKeyConfigParam
 from .organization_rate_limit_value import OrganizationRateLimitValue as OrganizationRateLimitValue
 from .service_account_create_params import ServiceAccountCreateParams as ServiceAccountCreateParams
@@ -100,6 +135,8 @@ from .analytics_skill_cowork_metrics import AnalyticsSkillCoworkMetrics as Analy
 from .analytics_skill_office_metrics import AnalyticsSkillOfficeMetrics as AnalyticsSkillOfficeMetrics
 from .email_domain_not_allowed_error import EmailDomainNotAllowedError as EmailDomainNotAllowedError
 from .external_key_validate_response import ExternalKeyValidateResponse as ExternalKeyValidateResponse
+from .plugin_installation_preference import PluginInstallationPreference as PluginInstallationPreference
+from .plugin_marketplace_list_params import PluginMarketplaceListParams as PluginMarketplaceListParams
 from .spend_limit_organization_scope import SpendLimitOrganizationScope as SpendLimitOrganizationScope
 from .storage_profile_mismatch_error import StorageProfileMismatchError as StorageProfileMismatchError
 from .analytics_plugin_cowork_metrics import AnalyticsPluginCoworkMetrics as AnalyticsPluginCoworkMetrics
@@ -107,16 +144,23 @@ from .azure_external_key_config_param import AzureExternalKeyConfigParam as Azur
 from .baa_confirmation_required_error import BAAConfirmationRequiredError as BAAConfirmationRequiredError
 from .cannot_remove_last_member_error import CannotRemoveLastMemberError as CannotRemoveLastMemberError
 from .compliance_settings_state_param import ComplianceSettingsStateParam as ComplianceSettingsStateParam
+from .plugin_name_taken_error_details import PluginNameTakenErrorDetails as PluginNameTakenErrorDetails
 from .analytics_connector_chat_metrics import AnalyticsConnectorChatMetrics as AnalyticsConnectorChatMetrics
 from .analytics_office_product_metrics import AnalyticsOfficeProductMetrics as AnalyticsOfficeProductMetrics
 from .compliance_setting_update_params import ComplianceSettingUpdateParams as ComplianceSettingUpdateParams
 from .external_key_attached_attachment import ExternalKeyAttachedAttachment as ExternalKeyAttachedAttachment
 from .org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError as OrgAPIKeyLimitExceededError
 from .organization_compliance_settings import OrganizationComplianceSettings as OrganizationComplianceSettings
+from .plugin_marketplace_update_params import PluginMarketplaceUpdateParams as PluginMarketplaceUpdateParams
 from .service_account_workspace_member import ServiceAccountWorkspaceMember as ServiceAccountWorkspaceMember
 from .spend_limit_scoped_api_key_actor import SpendLimitScopedAPIKeyActor as SpendLimitScopedAPIKeyActor
+from .telemetry_destination_workspaces import TelemetryDestinationWorkspaces as TelemetryDestinationWorkspaces
 from .workspace_policy_violation_error import WorkspacePolicyViolationError as WorkspacePolicyViolationError
 from .compliance_settings_state_enabled import ComplianceSettingsStateEnabled as ComplianceSettingsStateEnabled
+from .plugin_target_organization_member import PluginTargetOrganizationMember as PluginTargetOrganizationMember
+from .spend_limit_auto_raise_reverts_to import SpendLimitAutoRaiseRevertsTo as SpendLimitAutoRaiseRevertsTo
+from .telemetry_destination_list_params import TelemetryDestinationListParams as TelemetryDestinationListParams
+from .telemetry_destination_test_result import TelemetryDestinationTestResult as TelemetryDestinationTestResult
 from .analytics_connector_cowork_metrics import AnalyticsConnectorCoworkMetrics as AnalyticsConnectorCoworkMetrics
 from .analytics_connector_office_metrics import AnalyticsConnectorOfficeMetrics as AnalyticsConnectorOfficeMetrics
 from .compliance_settings_state_disabled import ComplianceSettingsStateDisabled as ComplianceSettingsStateDisabled
@@ -125,6 +169,12 @@ from .data_residency_update_config_param import DataResidencyUpdateConfigParam a
 from .external_key_changed_error_details import ExternalKeyChangedErrorDetails as ExternalKeyChangedErrorDetails
 from .external_key_unattached_attachment import ExternalKeyUnattachedAttachment as ExternalKeyUnattachedAttachment
 from .key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails as KeyProfileMismatchErrorDetails
+from .plugin_marketplace_retrieve_params import PluginMarketplaceRetrieveParams as PluginMarketplaceRetrieveParams
+from .registration_pending_error_details import RegistrationPendingErrorDetails as RegistrationPendingErrorDetails
+from .telemetry_destination_content_mode import TelemetryDestinationContentMode as TelemetryDestinationContentMode
+from .telemetry_destination_state_params import TelemetryDestinationStateParams as TelemetryDestinationStateParams
+from .telemetry_destination_test_failure import TelemetryDestinationTestFailure as TelemetryDestinationTestFailure
+from .telemetry_destination_test_success import TelemetryDestinationTestSuccess as TelemetryDestinationTestSuccess
 from .user_profile_cleared_error_details import UserProfileClearedErrorDetails as UserProfileClearedErrorDetails
 from .workspace_created_incomplete_error import WorkspaceCreatedIncompleteError as WorkspaceCreatedIncompleteError
 from .analytics_skill_claude_code_metrics import AnalyticsSkillClaudeCodeMetrics as AnalyticsSkillClaudeCodeMetrics
@@ -133,10 +183,18 @@ from .invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
 from .organization_rate_limit_batch_group import OrganizationRateLimitBatchGroup as OrganizationRateLimitBatchGroup
 from .organization_rate_limit_files_group import OrganizationRateLimitFilesGroup as OrganizationRateLimitFilesGroup
 from .organization_rate_limit_model_group import OrganizationRateLimitModelGroup as OrganizationRateLimitModelGroup
+from .telemetry_destination_create_params import TelemetryDestinationCreateParams as TelemetryDestinationCreateParams
+from .telemetry_destination_state_enabled import TelemetryDestinationStateEnabled as TelemetryDestinationStateEnabled
+from .telemetry_destination_test_response import TelemetryDestinationTestResponse as TelemetryDestinationTestResponse
+from .telemetry_destination_traces_params import TelemetryDestinationTracesParams as TelemetryDestinationTracesParams
+from .telemetry_destination_update_params import TelemetryDestinationUpdateParams as TelemetryDestinationUpdateParams
 from .analytics_plugin_claude_code_metrics import AnalyticsPluginClaudeCodeMetrics as AnalyticsPluginClaudeCodeMetrics
 from .external_key_validation_failed_error import ExternalKeyValidationFailedError as ExternalKeyValidationFailedError
 from .organization_rate_limit_skills_group import OrganizationRateLimitSkillsGroup as OrganizationRateLimitSkillsGroup
+from .plugin_marketplace_validation_report import PluginMarketplaceValidationReport as PluginMarketplaceValidationReport
 from .rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError as RBACGroupGrantsOwnerAccessError
+from .telemetry_destination_state_disabled import TelemetryDestinationStateDisabled as TelemetryDestinationStateDisabled
+from .telemetry_destination_workspaces_all import TelemetryDestinationWorkspacesAll as TelemetryDestinationWorkspacesAll
 from .analytics_chat_cowork_unified_metrics import (
     AnalyticsChatCoworkUnifiedMetrics as AnalyticsChatCoworkUnifiedMetrics,
 )
@@ -145,6 +203,12 @@ from .analytics_single_day_activity_summary import (
 )
 from .storage_attached_during_archive_error import (
     StorageAttachedDuringArchiveError as StorageAttachedDuringArchiveError,
+)
+from .telemetry_destination_delivery_health import (
+    TelemetryDestinationDeliveryHealth as TelemetryDestinationDeliveryHealth,
+)
+from .telemetry_destination_disabled_reason import (
+    TelemetryDestinationDisabledReason as TelemetryDestinationDisabledReason,
 )
 from .workspace_member_limit_exceeded_error import (
     WorkspaceMemberLimitExceededError as WorkspaceMemberLimitExceededError,
@@ -182,6 +246,9 @@ from .compliance_settings_state_enabled_param import (
 from .external_key_validation_timed_out_error import (
     ExternalKeyValidationTimedOutError as ExternalKeyValidationTimedOutError,
 )
+from .telemetry_destination_workspaces_params import (
+    TelemetryDestinationWorkspacesParams as TelemetryDestinationWorkspacesParams,
+)
 from .compliance_settings_state_disabled_param import (
     ComplianceSettingsStateDisabledParam as ComplianceSettingsStateDisabledParam,
 )
@@ -190,6 +257,15 @@ from .org_api_key_limit_exceeded_error_details import (
 )
 from .organization_rate_limit_web_search_group import (
     OrganizationRateLimitWebSearchGroup as OrganizationRateLimitWebSearchGroup,
+)
+from .spend_limit_auto_raise_reverts_to_amount import (
+    SpendLimitAutoRaiseRevertsToAmount as SpendLimitAutoRaiseRevertsToAmount,
+)
+from .telemetry_destination_workspaces_exclude import (
+    TelemetryDestinationWorkspacesExclude as TelemetryDestinationWorkspacesExclude,
+)
+from .telemetry_destination_workspaces_include import (
+    TelemetryDestinationWorkspacesInclude as TelemetryDestinationWorkspacesInclude,
 )
 from .workspace_policy_violation_error_details import (
     WorkspacePolicyViolationErrorDetails as WorkspacePolicyViolationErrorDetails,
@@ -206,11 +282,26 @@ from .analytics_chat_cowork_unified_chat_metrics import (
 from .analytics_connector_office_product_metrics import (
     AnalyticsConnectorOfficeProductMetrics as AnalyticsConnectorOfficeProductMetrics,
 )
+from .plugin_marketplace_validate_archive_params import (
+    PluginMarketplaceValidateArchiveParams as PluginMarketplaceValidateArchiveParams,
+)
+from .telemetry_destination_state_enabled_params import (
+    TelemetryDestinationStateEnabledParams as TelemetryDestinationStateEnabledParams,
+)
 from .workspace_created_incomplete_error_details import (
     WorkspaceCreatedIncompleteErrorDetails as WorkspaceCreatedIncompleteErrorDetails,
 )
 from .analytics_skill_chat_cowork_unified_metrics import (
     AnalyticsSkillChatCoworkUnifiedMetrics as AnalyticsSkillChatCoworkUnifiedMetrics,
+)
+from .spend_limit_auto_raise_reverts_to_inherited import (
+    SpendLimitAutoRaiseRevertsToInherited as SpendLimitAutoRaiseRevertsToInherited,
+)
+from .telemetry_destination_state_disabled_params import (
+    TelemetryDestinationStateDisabledParams as TelemetryDestinationStateDisabledParams,
+)
+from .telemetry_destination_workspaces_all_params import (
+    TelemetryDestinationWorkspacesAllParams as TelemetryDestinationWorkspacesAllParams,
 )
 from .analytics_plugin_chat_cowork_unified_metrics import (
     AnalyticsPluginChatCoworkUnifiedMetrics as AnalyticsPluginChatCoworkUnifiedMetrics,
@@ -218,8 +309,23 @@ from .analytics_plugin_chat_cowork_unified_metrics import (
 from .external_key_validation_failed_error_details import (
     ExternalKeyValidationFailedErrorDetails as ExternalKeyValidationFailedErrorDetails,
 )
+from .plugin_marketplace_validation_plugin_warning import (
+    PluginMarketplaceValidationPluginWarning as PluginMarketplaceValidationPluginWarning,
+)
 from .rbac_group_grants_owner_access_error_details import (
     RBACGroupGrantsOwnerAccessErrorDetails as RBACGroupGrantsOwnerAccessErrorDetails,
+)
+from .telemetry_destination_disabled_reason_caller import (
+    TelemetryDestinationDisabledReasonCaller as TelemetryDestinationDisabledReasonCaller,
+)
+from .telemetry_destination_signal_delivery_health import (
+    TelemetryDestinationSignalDeliveryHealth as TelemetryDestinationSignalDeliveryHealth,
+)
+from .plugin_marketplace_validate_repository_params import (
+    PluginMarketplaceValidateRepositoryParams as PluginMarketplaceValidateRepositoryParams,
+)
+from .plugin_marketplace_validation_plugin_warnings import (
+    PluginMarketplaceValidationPluginWarnings as PluginMarketplaceValidationPluginWarnings,
 )
 from .storage_attached_during_archive_error_details import (
     StorageAttachedDuringArchiveErrorDetails as StorageAttachedDuringArchiveErrorDetails,
@@ -233,6 +339,9 @@ from .analytics_chat_cowork_unified_sessions_metrics import (
 from .external_key_in_workspace_policy_error_details import (
     ExternalKeyInWorkspacePolicyErrorDetails as ExternalKeyInWorkspacePolicyErrorDetails,
 )
+from .telemetry_destination_disabled_reason_redirect import (
+    TelemetryDestinationDisabledReasonRedirect as TelemetryDestinationDisabledReasonRedirect,
+)
 from .workspace_api_key_limit_exceeded_error_details import (
     WorkspaceAPIKeyLimitExceededErrorDetails as WorkspaceAPIKeyLimitExceededErrorDetails,
 )
@@ -242,8 +351,17 @@ from .analytics_connector_chat_cowork_unified_metrics import (
 from .external_key_validation_timed_out_error_details import (
     ExternalKeyValidationTimedOutErrorDetails as ExternalKeyValidationTimedOutErrorDetails,
 )
+from .telemetry_destination_workspaces_exclude_params import (
+    TelemetryDestinationWorkspacesExcludeParams as TelemetryDestinationWorkspacesExcludeParams,
+)
+from .telemetry_destination_workspaces_include_params import (
+    TelemetryDestinationWorkspacesIncludeParams as TelemetryDestinationWorkspacesIncludeParams,
+)
 from .analytics_skill_chat_cowork_unified_chat_metrics import (
     AnalyticsSkillChatCoworkUnifiedChatMetrics as AnalyticsSkillChatCoworkUnifiedChatMetrics,
+)
+from .plugin_marketplace_validation_plugin_error_object import (
+    PluginMarketplaceValidationPluginErrorObject as PluginMarketplaceValidationPluginErrorObject,
 )
 from .rbac_group_owner_access_unconfirmed_error_details import (
     RBACGroupOwnerAccessUnconfirmedErrorDetails as RBACGroupOwnerAccessUnconfirmedErrorDetails,
@@ -256,6 +374,12 @@ from .analytics_connector_chat_cowork_unified_chat_metrics import (
 )
 from .analytics_skill_chat_cowork_unified_sessions_metrics import (
     AnalyticsSkillChatCoworkUnifiedSessionsMetrics as AnalyticsSkillChatCoworkUnifiedSessionsMetrics,
+)
+from .telemetry_destination_disabled_reason_invalid_address import (
+    TelemetryDestinationDisabledReasonInvalidAddress as TelemetryDestinationDisabledReasonInvalidAddress,
+)
+from .telemetry_destination_disabled_reason_sustained_failure import (
+    TelemetryDestinationDisabledReasonSustainedFailure as TelemetryDestinationDisabledReasonSustainedFailure,
 )
 from .analytics_connector_chat_cowork_unified_sessions_metrics import (
     AnalyticsConnectorChatCoworkUnifiedSessionsMetrics as AnalyticsConnectorChatCoworkUnifiedSessionsMetrics,

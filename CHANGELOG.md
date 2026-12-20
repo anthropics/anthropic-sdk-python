@@ -1,5 +1,218 @@
 # Changelog
 
+## [2.23.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.22.0...v2.23.0) (2026-12-18)
+
+### Features
+
+* **api:** add Claude Science to the product filter of the usage and cost reports
+* **api:** add connector file upload and download counts to user analytics
+* **api:** add each user's tagged request count to the analytics users report
+* **api:** add images in MCP tool results
+
+  Send `mcp-client-2026-11-21` in place of earlier MCP beta headers. In the beta types, the items of `mcp_tool_result` content are now text or image blocks, so code that assumes text needs to check each item's type.
+
+* **api:** add none to Workspace safeguards_storage for zero data retention
+* **api:** add organization_mcp_servers_disabled and organization_media_urls_disabled error codes
+* **api:** add resource-named ID fields to Claude Tag delete responses and deprecate `id`
+* **api:** add the schema_compilation_rate_limit_exceeded error code
+
+
+### Bug Fixes
+
+* **api:** declare organization_mcp_servers_disabled and organization_media_urls_disabled as 403 errors
+* **bedrock:** send betas, including those set for the whole client, in the request body
+* **client:** raise when middleware sets a header to `None`
+* **deps:** require truststore 0.10.5 for TLS fixes on macOS and Windows
+
+  With truststore 0.10.5, threads that share a client do TLS handshakes one at a time.
+
+* **foundry:** don't print the token when the token provider returns the wrong type
+* **tools:** keep the agent toolset's file tools in their directories while symlinks change
+
+  `read`, `write`, `edit`, `glob` and `grep` now refuse a path through an absolute symlink, or with control or text-direction characters. Relative symlinks that stay inside `workdir`, or inside one of `allowed_roots`, still work. `write` and `edit` replace a file instead of changing it in place, so it then belongs to the process's user, and the files and directories that `write` creates are private to the user. `resolve_path` is deprecated. The shell of `bash` starts with `PWD` set to `workdir`, and the environment worker no longer lists memory folders inside `workdir` in `allowed_roots`.
+
+* **tools:** keep the installation of skills inside the working directory
+
+  A skill must be a zip archive that unpacks to at most 1 GiB and 10,000 files and directories, and its name must be one file name. The installed files are now readable only by their owner. A `skills` directory that is an absolute symlink, or leads out of the working directory, is refused.
+
+* **tools:** keep the memory tool and the memory sync inside their folders
+
+  Both now refuse absolute symlinks and names with control or text-direction characters, and the errors of the memory tool for existing files and paths outside `/memories` have a new text. The memory tool also raises `ToolError` if its directory cannot be created. Memory files with a backslash in their name now sync.
+
+* **tools:** run ripgrep in the grep tool with a time limit and without the process's environment
+
+  `rg` is stopped after 60 seconds. It gets only the locale, `TZ` and `TMPDIR` from the environment. On Windows, `grep` always uses its built-in search.
+
+* **tools:** run the `bash` tool's shell through the internal process module
+
+  A timeout, a cancellation or a close also stops jobs in a process group of their own. The output loses control characters such as `\r`, and stdout and stderr are capped at 8 MiB each. Relative entries of `PATH` and the loader's variables are dropped. A shell that can't start raises `AnthropicError`. `BashSession.exec` raises `RuntimeError` if `close` is called meanwhile and `ValueError` for a timeout of 0, less or more than 24 days, and its `exit_code` is -1 for a shell that a signal ended. A long output is saved in `TMPDIR` or `/tmp`. `BashSession()` takes other arguments, so use `BashSession.start()`.
+
+* **tools:** use the internal file system module in the glob tool and the browser file policy
+
+  `glob` no longer enters a symlinked directory that a wildcard matches (name it in the pattern or in `path` instead), and leaves out absolute symlinks. A pattern that ends in `**` lists files too on every Python version. `BetaLocalFilePolicy` and `beta_check_upload_path` refuse a path through an absolute symlink, through a symlink from one root into another, or with control or text-direction characters. An upload root must be a directory, and an uploaded file must exist. With `strict_roots=False`, `beta_check_upload_path` now also refuses `..` and a path that reaches a root through a symlink outside it. `BetaLocalFilePolicy` raises `ToolsetConfigError` if `download_dir` is set and it or an upload root can't be resolved, as in a symlink loop.
+
+
+### Chores
+
+* **api:** remove deprecated beta header values
+
+  Delete `message-batches-2024-09-24`, `prompt-caching-2024-07-31`, `pdfs-2024-09-25`, `token-counting-2024-11-01`, `token-efficient-tools-2025-02-19`, `extended-cache-ttl-2025-04-11`, `cache-diagnosis-2026-04-07` and `ce-user-management-2026-07-13` from your requests. `files-api-2025-04-14` and `skills-2025-10-02` select the beta response shapes, so pass them as strings until you have followed the [Files API](https://platform.claude.com/docs/en/build-with-claude/files#migrate-from-files-api-2025-04-14) and [Skills](https://platform.claude.com/docs/en/build-with-claude/skills-guide#migrate-from-skills-2025-10-02) migration guides.
+
+* **docs:** clarify sandbox, skill and S3 descriptions on Amazon Bedrock
+* **docs:** reword the transcripts_storage_required error description
+* **internal:** add file system and process modules
+* **internal:** remove unreleased code
+* **internal:** update the generator's config
+* **internal:** use newer TLS and SSH settings in the dev container
+
+
+### Documentation
+
+* **api:** attaching safeguards storage turns retention on with zero data retention
+* improve the documentation of the messages helper methods
+
+
+### Refactors
+
+* **credentials:** read credential and config files through the internal file system module
+
+  A profile name may now contain any character that a file name may, such as a leading dot, and a credentials or config file may be a symlink to any place. A credentials or config file is now refused if it belongs to another user who is not root, and so is an `active_config` that other users can change. A credentials file that cannot be written raises `CredentialsError`. The errors for a file that cannot be read no longer have an `OSError` as their cause.
+
+## [2.22.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.21.0...v2.22.0) (2026-12-16)
+
+### Features
+
+* **api:** add IAM user and root user caller types for Amazon Bedrock
+* **api:** add plugin IDs to organization plugin analytics
+* **api:** add support for telemetry destinations outside beta
+* **api:** remove deprecated fields from beta telemetry destinations
+
+  The beta telemetry destinations resource no longer sends a beta value by default and has the same fields as the generally available API.
+
+  Read `last_error`, `last_error_at` and `last_success_at` under `delivery_health.traces` instead of directly under `delivery_health`. The API's response to a delete has `telemetry_destination_id` instead of `id`.
+
+* **bedrock:** support token counting on the Bedrock client
+
+
+### Bug Fixes
+
+* **client:** correct the token usage reported for server-side and streamed fallbacks, including on OpenTelemetry spans
+* **client:** count a fallback during a stream as a resend on OpenTelemetry spans
+* **client:** trim the API key and keep it out of header errors
+
+  An API key or auth token that starts or ends with a line break, or ends in a space, now works. For one with a line break inside, the traceback of the `APIConnectionError` no longer contains the key.
+
+
+### Chores
+
+* **docs:** clarify when Compliance Access Keys are accepted
+* **docs:** describe plugin retry codes, scan findings and rate limits
+* **docs:** name flat fees as a case where the Analytics API model field is null
+* **docs:** update field descriptions for Amazon Bedrock
+* **docs:** use us-east-1 in the External Storage region examples
+* **internal:** generate the platform clients
+* **internal:** keep a blank credential header when trimming
+* **internal:** load the platform clients' modules in lib with the package
+* **internal:** set up the dev container's TLS before its features
+* **internal:** stop two random failures of the session tool runner property tests
+* **internal:** update code owners
+* **internal:** use newer TLS settings for Python in the dev container
+
+
+### Documentation
+
+* **api:** clarify compaction block descriptions
+
+## [2.21.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.20.0...v2.21.0) (2026-12-14)
+
+### Features
+
+* **api:** add `skill_id`, `message_batch_id` and similar fields to delete responses and deprecate their `id`
+* **api:** add allow_on_chats_and_sessions to Project tag keys
+* **api:** add chat and session tags to the usage and cost reports
+* **api:** add Claude Meetings to the product filter of the usage and cost reports
+* **api:** add named resource IDs such as session_id to webhook event data and deprecate data.id
+* **api:** add read-only repositories to Claude Tag Bundles
+* **api:** add support for plugins and plugin marketplaces outside beta
+
+  The beta plugins methods and commands no longer send the
+  ce-plugins-2026-09-01 beta header, which the API no longer needs.
+
+  In the SDK libraries, for beta callers: the errors and details types for
+  plugin_name_taken, registration_pending, scan_failed, scan_pending,
+  skill_name_taken and unsupported_charset lose their Beta prefix and move out of
+  the beta namespace. Plugin types that were nested under each use are now shared
+  named types. An installation setting's target no longer has an
+  organization_member variant. Names for the gitlab
+  marketplace source and the cli component type now follow each language's
+  spelling of GitLab and CLI.
+
+  content_scan.reason is now an enum, and its values change from kebab-case to
+  snake_case: credential-exposure becomes credential_exposure. Code that
+  compares the old strings stops matching, with no error.
+
+  In the SDK libraries and the CLI, the beta method and command that write a
+  plugin's installation setting are renamed from set to update, the name they
+  have outside beta.
+
+  Names with the word sha now follow each language's spelling of SHA: commit_sha
+  and last_sync_read_sha on plugin marketplaces, and sha on the beta Managed
+  Agents commit checkout.
+
+* **api:** add telemetry_destination_id to the telemetry destination delete response and deprecate id
+* **api:** add the mcp_server_name_invalid error code
+* **api:** filter the API key list by type and principal, list Admin API keys, and add `key_type`
+* **api:** read, update and delete Admin API keys
+* **api:** report automatic approvals of spend-limit increases
+* **client:** add the refusal category to OpenTelemetry spans
+* **types:** accept a plain map for a custom tool's input schema
+
+
+### Bug Fixes
+
+* **api:** accept null traces when creating telemetry destinations
+* **api:** document the storage_quota_exceeded error on Skills uploads
+* **aws:** fall back to the AWS profile's region in `AnthropicAWS` and `AnthropicBedrockMantle`
+
+  With no `aws_region` argument and no `AWS_REGION` or `AWS_DEFAULT_REGION` variable, `AnthropicAWS`, `AnthropicBedrockMantle` and their async clients now use the region of the AWS profile (`aws_profile`, `AWS_PROFILE` or the default profile), as `AnthropicBedrock` already does. They used to raise `No AWS region was provided`, and still do when the profile has no region or doesn't exist. The lookup needs `boto3`. A client that needs no region, such as one with an API key and its own `base_url`, doesn't read the profile.
+
+* **bedrock:** convert streams to SSE on clients that have middleware
+* **files:** stop modifying the headers passed in a file tuple
+* **parsing:** accept `cache_control`, `container`, `inference_geo`, `user_profile_id` and `workspace_id` in `messages.parse()`
+* **parsing:** accept a JSON schema whose `type` is a list of types
+
+  `transform_schema()`, and so `messages.parse()` and `output_format`, raised `AssertionError` on a schema such as `{"type": ["string", "null"]}`. The list is now sent as written, and the schema's other keywords are handled as they are for each type in the list. A type name the SDK doesn't know is also sent as written, for the API to reject, where it used to raise `AssertionError`.
+
+* **tools:** say which arguments are invalid when a function tool rejects its input
+
+  When Claude calls a `beta_tool` or `beta_async_tool` function with input that doesn't fit the function's signature, the error now names each argument and what is wrong with it, for example `Invalid arguments for function get_weather: location: Missing required argument; units: Input should be 'c' or 'f'`. The tool runner sends that text to Claude in the `is_error` tool result, so Claude can correct the call. It used to read only `Invalid arguments for function get_weather`. Pydantic's copy of the rejected input is left out.
+
+
+### Performance Improvements
+
+* **threads:** spend less time checking `system` and `tools` on each turn
+
+  An object that reports `dict` as its class without being one, such as a wrapping or lazy proxy, is now compared as a mapping, so an equal one passed on a later turn continues the thread instead of being refused.
+
+
+### Chores
+
+* **api:** deprecate three delivery_health fields on telemetry destinations
+* **docs:** clarify when thinking deltas include estimated_tokens
+* **docs:** note deprecated fields in doc comments and help text
+* **internal:** change how the dev container sets TLS for Node.js
+* **internal:** keep sq out of the dev container
+* **internal:** read boolean client options from the environment in one way
+* **internal:** rename tracing internals
+* **internal:** say which files of the Bedrock client are generated
+* **internal:** tidy imports and layout of generated code
+* **internal:** use newer TLS settings in the dev container
+
+
+### Documentation
+
+* **tools:** correct the examples in the abstract memory tools' docstrings
+
 ## [2.20.0](https://github.com/anthropics/anthropic-sdk-python/compare/v2.19.0...v2.20.0) (2026-12-10)
 
 ### Features

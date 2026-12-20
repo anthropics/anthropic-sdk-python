@@ -9,7 +9,6 @@ the folder as found and syncs nothing at all.
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -183,9 +182,7 @@ async def test_a_single_local_deletion_with_the_marker_intact_still_propagates(t
 
 
 @pytest.mark.asyncio()
-@pytest.mark.parametrize(
-    "name", [MARKER_PATH, MARKER_PATH.upper(), f"\\{MARKER_PATH}", f"./{MARKER_PATH}", f"{MARKER_PATH}\u200c"]
-)
+@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper(), f"{MARKER_PATH}\u200c"])
 async def test_the_marker_never_syncs_in_either_direction(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
 ) -> None:
@@ -208,25 +205,32 @@ async def test_the_marker_never_syncs_in_either_direction(
 
 
 @pytest.mark.asyncio()
-@pytest.mark.usefixtures("lenient_disk")
-async def test_a_memory_that_the_disk_would_write_over_the_marker_is_not_written(tmp_path: Path) -> None:
-    local, server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
+@pytest.mark.parametrize("name", ["link.md", "dangling.md", "sub/../b.md", "dir/new.md"])
+async def test_a_memory_is_not_written_at_another_path(tmp_path: Path, name: str) -> None:
+    local, server, stores = await _downloaded(tmp_path, {"b.md": "v1"})
+    (local / "link.md").symlink_to("b.md")
+    (local / "dangling.md").symlink_to("new.md")
+    (local / "dir").symlink_to(".")
 
-    server.write(f"{MARKER_PATH}.", "not a store id")
+    server.write(name, "v2")
     await run_sync(stores)
 
-    assert sorted(os.listdir(local)) == [MARKER_PATH, "a.md"]
+    assert (local / "b.md").read_text() == "v1"
+    assert not (local / "new.md").exists()
     assert server.received == []
 
 
 @pytest.mark.asyncio()
-async def test_dispose_tolerates_an_already_deleted_folder(tmp_path: Path) -> None:
-    local, _server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
-    shutil.rmtree(local)
+async def test_a_sync_does_not_follow_a_link_that_leads_out_of_the_workdir(tmp_path: Path) -> None:
+    workdir, outside = tmp_path / "workdir", tmp_path / "outside"
+    _local, _server, stores = await _downloaded(workdir, {"a.md": "v1"})
+    outside.mkdir()
+    shutil.rmtree(workdir / "memory")
+    (workdir / "memory").symlink_to(outside)
 
-    await stores.dispose()
+    await run_sync(stores)
 
-    assert not local.exists()
+    assert list(outside.iterdir()) == []
 
 
 @pytest.mark.asyncio()

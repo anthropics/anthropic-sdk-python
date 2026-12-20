@@ -7,10 +7,14 @@ __all__ = ["DeletedSkillVersion"]
 
 class DeletedSkillVersion(BaseModel):
     id: str
-    """Unique identifier for this Skill Version.
+    """Deprecated: Use `skill_version_id` instead; `id` always has the same value.
 
-    The id addresses the version in paths and pins it in references.
+    Unique identifier for this Skill Version. The id addresses the version in paths
+    and pins it in references.
     """
+
+    skill_version_id: str
+    """ID of the deleted Skill Version."""
 
     type: Literal["skill_version_deleted"]
     """Deleted object type.

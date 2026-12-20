@@ -34,10 +34,7 @@ from ...._response import (
     async_to_streamed_response_wrapper,
 )
 from ....pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from ....types.beta import (
-    BetaManagedAgentsSessionAsyncToolsParams,
-    session_create_params,
-)
+from ....types.beta import session_create_params
 from ...._base_client import AsyncPaginator, make_request_options
 from ....lib._tracing import sessions_create_request_attributes
 from .threads.threads import (

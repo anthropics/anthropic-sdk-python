@@ -3,11 +3,13 @@ from typing_extensions import Annotated, TypeAlias
 
 from ..._models import UnionDiscriminator
 from ..file_expired_error_details import FileExpiredErrorDetails
+from .skill_name_taken_error_details import SkillNameTakenErrorDetails
 from ..thread_not_found_error_details import ThreadNotFoundErrorDetails
 from .cmek_key_disabled_error_details import CMEKKeyDisabledErrorDetails
 from .storage_not_ready_error_details import StorageNotReadyErrorDetails
 from ..tool_name_conflict_error_details import ToolNameConflictErrorDetails
 from .ramp_limit_exceeded_error_details import RampLimitExceededErrorDetails
+from .unsupported_charset_error_details import UnsupportedCharsetErrorDetails
 from ..beta_storage_in_use_error_details import BetaStorageInUseErrorDetails
 from ..rbac_role_not_found_error_details import RBACRoleNotFoundErrorDetails
 from .cmek_key_unreachable_error_details import CMEKKeyUnreachableErrorDetails
@@ -26,13 +28,14 @@ from ..beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDeta
 from ..media_processing_failed_error_details import MediaProcessingFailedErrorDetails
 from .cmek_context_unavailable_error_details import CMEKContextUnavailableErrorDetails
 from .cmek_key_network_blocked_error_details import CMEKKeyNetworkBlockedErrorDetails
-from ..beta_unsupported_charset_error_details import BetaUnsupportedCharsetErrorDetails
+from ..organization.scan_failed_error_details import ScanFailedErrorDetails
 from ..thread_already_continued_error_details import ThreadAlreadyContinuedErrorDetails
 from .sandbox_egress_restricted_error_details import SandboxEgressRestrictedErrorDetails
 from ..beta_region_not_supported_error_details import BetaRegionNotSupportedErrorDetails
 from ..beta_request_body_timeout_error_details import BetaRequestBodyTimeoutErrorDetails
 from ..beta_storage_not_approved_error_details import BetaStorageNotApprovedErrorDetails
 from ..org_member_limit_exceeded_error_details import OrgMemberLimitExceededErrorDetails
+from ..organization.scan_pending_error_details import ScanPendingErrorDetails
 from ..thread_continue_in_flight_error_details import ThreadContinueInFlightErrorDetails
 from ..tool_reference_unresolved_error_details import ToolReferenceUnresolvedErrorDetails
 from ..user_profile_not_billable_error_details import UserProfileNotBillableErrorDetails
@@ -53,6 +56,7 @@ from .contract_spend_limit_reached_error_details import ContractSpendLimitReache
 from .enforced_spend_limit_reached_error_details import EnforcedSpendLimitReachedErrorDetails
 from .parent_organization_required_error_details import ParentOrganizationRequiredErrorDetails
 from ..beta_ip_not_in_allowed_range_error_details import BetaIPNotInAllowedRangeErrorDetails
+from ..beta_mcp_server_name_invalid_error_details import BetaMCPServerNameInvalidErrorDetails
 from ..compaction_signature_invalid_error_details import CompactionSignatureInvalidErrorDetails
 from ..concurrent_membership_change_error_details import ConcurrentMembershipChangeErrorDetails
 from ..document_text_limit_exceeded_error_details import DocumentTextLimitExceededErrorDetails
@@ -61,6 +65,7 @@ from ..api_key_requester_unconfirmed_error_details import APIKeyRequesterUnconfi
 from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerifiedErrorDetails
 from ..available_tools_limit_exceeded_error_details import AvailableToolsLimitExceededErrorDetails
 from ..beta.beta_environment_archived_error_details import BetaEnvironmentArchivedErrorDetails
+from ..organization.plugin_name_taken_error_details import PluginNameTakenErrorDetails
 from .organization_type_not_supported_error_details import OrganizationTypeNotSupportedErrorDetails
 from .organization_url_fetch_disabled_error_details import OrganizationURLFetchDisabledErrorDetails
 from .workspace_human_review_disabled_error_details import WorkspaceHumanReviewDisabledErrorDetails
@@ -68,6 +73,7 @@ from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFo
 from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
 from ..beta_cmek_operation_unsupported_error_details import BetaCMEKOperationUnsupportedErrorDetails
 from ..compaction_nothing_to_summarize_error_details import CompactionNothingToSummarizeErrorDetails
+from .organization_media_urls_disabled_error_details import OrganizationMediaURLsDisabledErrorDetails
 from ..beta.beta_too_many_report_groups_error_details import BetaTooManyReportGroupsErrorDetails
 from ..beta_remote_sessions_not_enabled_error_details import BetaRemoteSessionsNotEnabledErrorDetails
 from ..compaction_tool_changes_mismatch_error_details import CompactionToolChangesMismatchErrorDetails
@@ -75,14 +81,13 @@ from ..skill_read_blocked_undecryptable_error_details import SkillReadBlockedUnd
 from .request_body_encoding_unsupported_error_details import RequestBodyEncodingUnsupportedErrorDetails
 from ..organization.external_key_changed_error_details import ExternalKeyChangedErrorDetails
 from ..organization.key_profile_mismatch_error_details import KeyProfileMismatchErrorDetails
+from ..organization.registration_pending_error_details import RegistrationPendingErrorDetails
 from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
 from .request_json_values_limit_exceeded_error_details import RequestJSONValuesLimitExceededErrorDetails
-from ..beta.organization.beta_scan_failed_error_details import BetaScanFailedErrorDetails
 from ..organization.compliance_api_in_use_error_details import ComplianceAPIInUseErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
 from ..beta.beta_organization_not_eligible_error_details import BetaOrganizationNotEligibleErrorDetails
-from ..beta.organization.beta_scan_pending_error_details import BetaScanPendingErrorDetails
 from ..beta_external_key_provider_mismatch_error_details import BetaExternalKeyProviderMismatchErrorDetails
 from ..compaction_too_many_tool_references_error_details import CompactionTooManyToolReferencesErrorDetails
 from ..user_profile_billing_not_authorized_error_details import UserProfileBillingNotAuthorizedErrorDetails
@@ -96,30 +101,30 @@ from ..beta.organization.beta_bundle_on_call_error_details import BetaBundleOnCa
 from ..beta.organization.beta_grant_required_error_details import BetaGrantRequiredErrorDetails
 from ..organization.email_domain_not_allowed_error_details import EmailDomainNotAllowedErrorDetails
 from ..organization.storage_profile_mismatch_error_details import StorageProfileMismatchErrorDetails
+from ..beta_organization_mcp_servers_disabled_error_details import BetaOrganizationMCPServersDisabledErrorDetails
 from ..beta_organization_not_enrolled_in_beta_error_details import BetaOrganizationNotEnrolledInBetaErrorDetails
 from ..organization.baa_confirmation_required_error_details import BAAConfirmationRequiredErrorDetails
 from ..organization.cannot_remove_last_member_error_details import CannotRemoveLastMemberErrorDetails
+from ..schema_compilation_rate_limit_exceeded_error_details import SchemaCompilationRateLimitExceededErrorDetails
 from .linked_organization_billing_unavailable_error_details import LinkedOrganizationBillingUnavailableErrorDetails
 from .linked_organization_spend_limit_reached_error_details import LinkedOrganizationSpendLimitReachedErrorDetails
-from ..beta.organization.beta_skill_name_taken_error_details import BetaSkillNameTakenErrorDetails
 from ..organization.org_api_key_limit_exceeded_error_details import OrgAPIKeyLimitExceededErrorDetails
 from ..organization.workspace_policy_violation_error_details import WorkspacePolicyViolationErrorDetails
 from ..beta.organization.beta_block_not_removed_error_details import BetaBlockNotRemovedErrorDetails
 from ..beta.organization.beta_ip_allowlist_busy_error_details import BetaIPAllowlistBusyErrorDetails
-from ..beta.organization.beta_plugin_name_taken_error_details import BetaPluginNameTakenErrorDetails
 from ..beta.beta_authorization_check_unavailable_error_details import BetaAuthorizationCheckUnavailableErrorDetails
 from ..beta.organization.beta_block_not_recorded_error_details import BetaBlockNotRecordedErrorDetails
 from ..beta.organization.beta_repository_renamed_error_details import BetaRepositoryRenamedErrorDetails
 from ..beta.organization.beta_unsupported_region_error_details import BetaUnsupportedRegionErrorDetails
 from ..organization.workspace_created_incomplete_error_details import WorkspaceCreatedIncompleteErrorDetails
 from ..beta.organization.beta_invalid_storage_arn_error_details import BetaInvalidStorageARNErrorDetails
+from ..beta.organization.beta_repository_writable_error_details import BetaRepositoryWritableErrorDetails
 from ..beta.organization.beta_too_many_connectors_error_details import BetaTooManyConnectorsErrorDetails
 from ..beta.organization.apps.beta_unknown_tag_key_error_details import BetaUnknownTagKeyErrorDetails
 from ..beta.organization.beta_cannot_sign_out_self_error_details import BetaCannotSignOutSelfErrorDetails
 from ..beta.organization.beta_plugin_not_available_error_details import BetaPluginNotAvailableErrorDetails
 from ..beta.organization.beta_provider_not_allowed_error_details import BetaProviderNotAllowedErrorDetails
 from ..beta.organization.beta_rbac_group_not_found_error_details import BetaRBACGroupNotFoundErrorDetails
-from ..beta.organization.beta_registration_pending_error_details import BetaRegistrationPendingErrorDetails
 from ..beta.organization.beta_repository_read_only_error_details import BetaRepositoryReadOnlyErrorDetails
 from ..organization.external_key_validation_failed_error_details import ExternalKeyValidationFailedErrorDetails
 from ..organization.rbac_group_grants_owner_access_error_details import RBACGroupGrantsOwnerAccessErrorDetails
@@ -300,6 +305,7 @@ ErrorDetails: TypeAlias = Annotated[
         LinkedOrganizationBillingUnavailableErrorDetails,
         LinkedOrganizationSpendLimitReachedErrorDetails,
         LinkedBillingRequiredErrorDetails,
+        OrganizationMediaURLsDisabledErrorDetails,
         UserProfileBillingNotAuthorizedErrorDetails,
         UserProfileNotBillableErrorDetails,
         ThreadNotFoundErrorDetails,
@@ -308,6 +314,7 @@ ErrorDetails: TypeAlias = Annotated[
         ContractSpendLimitReachedErrorDetails,
         EnforcedSpendLimitReachedErrorDetails,
         RampLimitExceededErrorDetails,
+        SchemaCompilationRateLimitExceededErrorDetails,
         CMEKKeyUnreachableErrorDetails,
         StorageNotReadyErrorDetails,
         CompactionUnavailableErrorDetails,
@@ -348,6 +355,14 @@ ErrorDetails: TypeAlias = Annotated[
         OrganizationTypeNotSupportedErrorDetails,
         ParentOrganizationRequiredErrorDetails,
         RBACRoleNotFoundErrorDetails,
+        UnsupportedCharsetErrorDetails,
+        PluginNameTakenErrorDetails,
+        SkillNameTakenErrorDetails,
+        RegistrationPendingErrorDetails,
+        ScanFailedErrorDetails,
+        ScanPendingErrorDetails,
+        BetaMCPServerNameInvalidErrorDetails,
+        BetaOrganizationMCPServersDisabledErrorDetails,
         BetaEnvironmentCreateDisabledErrorDetails,
         BetaEnvironmentArchivedErrorDetails,
         BetaInvalidConfigTypeChangeErrorDetails,
@@ -405,12 +420,6 @@ ErrorDetails: TypeAlias = Annotated[
         BetaReportPageTooLargeErrorDetails,
         BetaTooManyReportGroupsErrorDetails,
         BetaSpendLimitsAdminAPIWritesNotEnabledErrorDetails,
-        BetaUnsupportedCharsetErrorDetails,
-        BetaPluginNameTakenErrorDetails,
-        BetaSkillNameTakenErrorDetails,
-        BetaRegistrationPendingErrorDetails,
-        BetaScanFailedErrorDetails,
-        BetaScanPendingErrorDetails,
         BetaTooManyConnectorsErrorDetails,
         BetaTooManyConnectorRequestsErrorDetails,
         BetaConnectorPreviouslyRemovedErrorDetails,
@@ -455,6 +464,7 @@ ErrorDetails: TypeAlias = Annotated[
         BetaRepositoryNotAvailableErrorDetails,
         BetaRepositoryReadOnlyErrorDetails,
         BetaRepositoryRenamedErrorDetails,
+        BetaRepositoryWritableErrorDetails,
     ],
     UnionDiscriminator("error_code"),
 ]

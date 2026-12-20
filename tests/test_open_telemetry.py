@@ -2002,7 +2002,11 @@ class TestCallSpans:
     @pytest.mark.parametrize("raw", [False, True], ids=["parsed", "raw"])
     @pytest.mark.respx(base_url=base_url)
     def test_compaction_tokens(self, raw: bool, content_mode: str, spans: Spans, respx_mock: MockRouter) -> None:
-        iterations = [iteration("compaction", 100, 20, 10, 5), iteration("message"), iteration("compaction", 200, 30)]
+        iterations = [
+            iteration("compaction", 100, 20, 10, 5),
+            iteration("message", 10, 5, 2, 3),
+            iteration("compaction", 200, 30),
+        ]
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_with(iterations)))
         client = make_client(spans, open_telemetry=spans.option(traces={"content_mode": content_mode}))
         messages: Any = client.beta.messages.with_raw_response if raw else client.beta.messages
@@ -2081,6 +2085,20 @@ class TestCallSpans:
             assert attributes(span)["anthropic.usage.compaction.output_tokens"] == 20
             assert attributes(span)["gen_ai.usage.input_tokens"] == 15
             assert attributes(span)["gen_ai.usage.output_tokens"] == 5
+
+    @pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_streamed_usage_counts_every_attempt(self, beta: bool, spans: Spans, respx_mock: MockRouter) -> None:
+        iterations = [iteration("message", 100, 20), {**iteration("fallback_message", 10, 5), "model": "claude-test"}]
+        events = stream_events()
+        events[4] = {**events[4], "usage": {"output_tokens": 5, "iterations": iterations}}
+        respx_mock.post("/v1/messages").mock(return_value=stream_response(events))
+        client = make_client(spans)
+
+        list(create(client.beta if beta else client, stream=True))
+
+        span = attributes(spans.one("anthropic.messages.create"))
+        assert (span["gen_ai.usage.input_tokens"], span["gen_ai.usage.output_tokens"]) == (110, 25)
 
     @pytest.mark.respx(base_url=base_url)
     async def test_async_streamed_compaction_tokens(self, spans: Spans, respx_mock: MockRouter) -> None:
@@ -8331,7 +8349,7 @@ def test_usage_fields_are_all_recorded_or_left_out(
 ) -> None:
     assert set(get_model_fields(usage)) == recorded | without_an_attribute, (
         f"`{usage.__name__}` has changed. If the spans have an attribute for the new field, the SDK's configuration "
-        "gives it one in `SPAN_ATTRIBUTES` (src/anthropic/_tracing.py), and a field that adds to a sum is read in "
+        "gives it one in `SPAN_ATTRIBUTES` (src/anthropic/_tracing.py), and a field of a compaction is read in "
         "`set_usage_sums` (src/anthropic/lib/_tracing/_response.py). Then list it in this test."
     )
 
@@ -8339,18 +8357,19 @@ def test_usage_fields_are_all_recorded_or_left_out(
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
 def test_usage_iteration_types_are_all_recorded_or_left_out() -> None:
     compactions = {"compaction"}
-    in_the_totals = {"message", "advisor_message", "fallback_message"}
+    summed = {"message", "fallback_message"}
+    left_out = {"advisor_message"}
 
-    assert type_names(field_types(BetaUsage)["iterations"]) == compactions | in_the_totals, (
-        "`BetaUsage.iterations` has a new type of entry. `set_usage_sums` "
-        "(src/anthropic/lib/_tracing/_response.py) records only the `compaction` entries, whose tokens the usage's "
-        "totals leave out. Record the new entries there if the totals leave them out too. Then list the type here."
+    assert type_names(field_types(BetaUsage)["iterations"]) == compactions | summed | left_out, (
+        "`BetaUsage.iterations` has a new type of entry. If the spans count its tokens, the SDK's configuration adds "
+        "it to the `response_sums` of `SPAN_ATTRIBUTES` (src/anthropic/_tracing.py). Then list the type here."
     )
 
 
 RESPONSE_PATHS_KNOWN_AT_MESSAGE_START: set[tuple[str, ...]] = {
     ("id",),
     ("model",),
+    ("usage", "input_tokens"),
     ("usage", "cache_creation_input_tokens"),
     ("usage", "cache_read_input_tokens"),
     ("usage", "cache_creation", "ephemeral_5m_input_tokens"),
@@ -8364,7 +8383,10 @@ def test_messages_create_response_paths_are_all_final_from_message_start_or_from
     def under(path: tuple[str, ...], parent: tuple[str, ...]) -> bool:
         return path[: len(parent)] == parent
 
-    paths = {path for path, _ in SPAN_ATTRIBUTES["anthropic.messages.create"].get("response", {}).values()}
+    table = SPAN_ATTRIBUTES["anthropic.messages.create"]
+    paths = {path for path, _ in table.get("response", {}).values()}
+    if sums := table.get("response_sums"):
+        paths |= {(*sums["otherwise"], *path) for summed in sums["attributes"].values() for path in summed}
     from_delta = set(FINAL_FROM_MESSAGE_DELTA)
 
     unclassified = {
@@ -8452,22 +8474,22 @@ def test_tool_result_block_types_all_keep_their_fields_or_only_their_type(tool_r
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
 @pytest.mark.parametrize(
-    ("blocks", "keep_their_fields"),
+    ("blocks", "expected"),
     [
         ((ContentBlock, ContentBlockParam), {"web_search_result"}),
-        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text"}),
+        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text", "image"}),
     ],
     ids=["stable", "beta"],
 )
 def test_result_block_list_types_all_keep_their_fields_or_only_their_type(
-    blocks: tuple[Any, ...], keep_their_fields: set[str]
+    blocks: tuple[Any, ...], expected: set[str]
 ) -> None:
     in_lists: set[str] = set()
     for block in result_blocks(*blocks):
         for items in lists_in(field_types(block)["content"]):
             in_lists |= type_names(items)
 
-    assert in_lists == keep_their_fields, (
+    assert in_lists == expected, (
         "The `content` of a server tool's or an MCP tool's result block can be a list of a new type of block. "
         "`result_block_content` (src/anthropic/lib/_tracing/_content.py) keeps only the `type` of a block in a list "
         "that it does not know. Keep the new block's fields there if the spans should have them. Then list its type "

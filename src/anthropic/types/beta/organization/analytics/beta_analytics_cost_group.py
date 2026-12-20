@@ -127,7 +127,7 @@ class BetaAnalyticsCostGroup(BaseModel):
     Model that produced the usage or cost, as a model name in the form the
     `models[]` filter accepts (for example, `claude-opus-5-5`). Null unless `model`
     is in `group_by[]`; it can also be null on grouped rows whose usage or cost is
-    not attributed to a specific model, such as code execution.
+    not attributed to a specific model, such as code execution or some flat fees.
     """
 
     organization_id: Optional[str] = None
@@ -142,13 +142,21 @@ class BetaAnalyticsCostGroup(BaseModel):
     Null unless product is in `group_by[]`; it can also be null on grouped rows
     whose usage cannot be attributed to a known surface. Values include `chat`,
     `claude_code`, `cowork`, `office_agent`, `claude_in_chrome`, `claude_design`,
-    `claude_tag`, and `chat_cowork_unified`. `claude_tag` is Claude Tag, the Claude
-    product in Slack. `chat_cowork_unified` is Chat and Cowork unified, Cowork's
-    features inside claude.ai chat: chat and Cowork usage by a member who has it
-    turned on is reported under this value instead of `chat` or `cowork`. It is
-    accepted as a filter only where Chat and Cowork unified is available.
-    `cc_security_autopatch` is work that Claude Security runs for the organization.
-    Some unattributed usage is reported as "other".
+    `claude_tag`, `chat_cowork_unified`, `claude_meetings`, and `science`.
+    `claude_tag` is Claude Tag, the Claude product in Slack. `chat_cowork_unified`
+    is Chat and Cowork unified, Cowork's features inside claude.ai chat: chat and
+    Cowork usage by a member who has it turned on is reported under this value
+    instead of `chat` or `cowork`. It is accepted as a filter only where Chat and
+    Cowork unified is available. `claude_meetings` is work that Claude Meetings runs
+    for the organization rather than for a user account. Some of that work is
+    reported under `claude_code` instead, including work from before the
+    organization's reports began to show `claude_meetings`. Other Claude Meetings
+    usage, such as Claude using a member's connectors in a meeting, is reported as a
+    member's own usage and not under `claude_meetings`. `science` is Claude Science.
+    Use of the Claude Science plugin in chat and Cowork can be reported under
+    `chat`, `cowork`, or `chat_cowork_unified` instead. `cc_security_autopatch` is
+    work that Claude Security runs for the organization. Some unattributed usage is
+    reported as "other".
     """
 
     rbac_group_id: Optional[str] = None
@@ -196,8 +204,11 @@ class BetaAnalyticsCostGroup(BaseModel):
     """
     The row's value for each tag in `group_by[]`, under its namespace, as in
     `{"claude_project": {"cost_code": "CC4410"}}`. A value is null for usage with no
-    value for that key. Project tag keys match ignoring case, so a row's key can
-    differ in case from the key you sent. Null unless a tag is in `group_by[]`.
+    value for that key. Keys match ignoring case, so a row's key can differ in case
+    from the key you sent. Under `claude_apps`, a value that isn't one of the key's
+    values shows as `anthropic:unknown:<id>`, where `<id>` is the value's ID, or as
+    `anthropic:unknown` if it has no ID. You can filter on these labels. Null unless
+    a tag is in `group_by[]`.
     """
 
     token_type: Optional[BetaAnalyticsTokenType] = None

@@ -28,7 +28,17 @@ class BetaPluginMarketplaceValidationReport(BaseModel):
     """
 
     manifest_error_code: Optional[str] = None
-    """A stable identifier for `manifest_error`; null when that is."""
+    """A stable identifier for `manifest_error`; null when that is.
+
+    For these codes, try the same request again later:
+    `marketplace_host_rate_limited`, `marketplace_host_server_error`,
+    `marketplace_host_timeout`, `marketplace_host_unreachable`,
+    `marketplace_repo_access_denied`, `marketplace_validate_deadline_exceeded`,
+    `marketplace_validate_network_error`. Any other code usually means something to
+    fix, which `manifest_error` describes. More codes may be added.
+    `marketplace_validate_deadline_exceeded` can recur when plugin sources outside
+    the marketplace are too many or too large.
+    """
 
     plugin_errors: List[BetaPluginMarketplaceValidationPluginErrorObject]
     """
