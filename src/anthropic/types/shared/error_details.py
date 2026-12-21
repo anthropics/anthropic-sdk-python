@@ -31,6 +31,7 @@ from .cmek_key_network_blocked_error_details import CMEKKeyNetworkBlockedErrorDe
 from ..organization.scan_failed_error_details import ScanFailedErrorDetails
 from ..thread_already_continued_error_details import ThreadAlreadyContinuedErrorDetails
 from .sandbox_egress_restricted_error_details import SandboxEgressRestrictedErrorDetails
+from ..beta_credential_read_only_error_details import BetaCredentialReadOnlyErrorDetails
 from ..beta_region_not_supported_error_details import BetaRegionNotSupportedErrorDetails
 from ..beta_request_body_timeout_error_details import BetaRequestBodyTimeoutErrorDetails
 from ..beta_storage_not_approved_error_details import BetaStorageNotApprovedErrorDetails
@@ -48,6 +49,7 @@ from ..thread_unsupported_request_error_details import ThreadUnsupportedRequestE
 from .claude_code_version_too_old_error_details import ClaudeCodeVersionTooOldErrorDetails
 from ..beta.beta_approval_required_error_details import BetaApprovalRequiredErrorDetails
 from ..beta.beta_invalid_tag_value_error_details import BetaInvalidTagValueErrorDetails
+from ..beta_credential_host_in_use_error_details import BetaCredentialHostInUseErrorDetails
 from ..beta_external_key_not_found_error_details import BetaExternalKeyNotFoundErrorDetails
 from ..compaction_content_mismatch_error_details import CompactionContentMismatchErrorDetails
 from ..organization.already_member_error_details import AlreadyMemberErrorDetails
@@ -62,9 +64,12 @@ from ..concurrent_membership_change_error_details import ConcurrentMembershipCha
 from ..document_text_limit_exceeded_error_details import DocumentTextLimitExceededErrorDetails
 from .request_body_encoding_invalid_error_details import RequestBodyEncodingInvalidErrorDetails
 from ..api_key_requester_unconfirmed_error_details import APIKeyRequesterUnconfirmedErrorDetails
+from ..beta_credential_auth_required_error_details import BetaCredentialAuthRequiredErrorDetails
 from ..beta_gcp_project_not_verified_error_details import BetaGCPProjectNotVerifiedErrorDetails
 from ..available_tools_limit_exceeded_error_details import AvailableToolsLimitExceededErrorDetails
 from ..beta.beta_environment_archived_error_details import BetaEnvironmentArchivedErrorDetails
+from ..beta_credential_already_exists_error_details import BetaCredentialAlreadyExistsErrorDetails
+from ..beta_credential_limit_exceeded_error_details import BetaCredentialLimitExceededErrorDetails
 from ..organization.plugin_name_taken_error_details import PluginNameTakenErrorDetails
 from .organization_type_not_supported_error_details import OrganizationTypeNotSupportedErrorDetails
 from .organization_url_fetch_disabled_error_details import OrganizationURLFetchDisabledErrorDetails
@@ -72,9 +77,11 @@ from .workspace_human_review_disabled_error_details import WorkspaceHumanReviewD
 from ..beta.beta_environment_not_found_error_details import BetaEnvironmentNotFoundErrorDetails
 from ..beta.beta_report_page_too_large_error_details import BetaReportPageTooLargeErrorDetails
 from ..beta_cmek_operation_unsupported_error_details import BetaCMEKOperationUnsupportedErrorDetails
+from ..beta_credential_host_restricted_error_details import BetaCredentialHostRestrictedErrorDetails
 from ..compaction_nothing_to_summarize_error_details import CompactionNothingToSummarizeErrorDetails
 from .organization_media_urls_disabled_error_details import OrganizationMediaURLsDisabledErrorDetails
 from ..beta.beta_too_many_report_groups_error_details import BetaTooManyReportGroupsErrorDetails
+from ..beta_credential_host_not_allowed_error_details import BetaCredentialHostNotAllowedErrorDetails
 from ..beta_remote_sessions_not_enabled_error_details import BetaRemoteSessionsNotEnabledErrorDetails
 from ..compaction_tool_changes_mismatch_error_details import CompactionToolChangesMismatchErrorDetails
 from ..skill_read_blocked_undecryptable_error_details import SkillReadBlockedUndecryptableErrorDetails
@@ -108,6 +115,7 @@ from ..organization.cannot_remove_last_member_error_details import CannotRemoveL
 from ..schema_compilation_rate_limit_exceeded_error_details import SchemaCompilationRateLimitExceededErrorDetails
 from .linked_organization_billing_unavailable_error_details import LinkedOrganizationBillingUnavailableErrorDetails
 from .linked_organization_spend_limit_reached_error_details import LinkedOrganizationSpendLimitReachedErrorDetails
+from ..beta.organization.beta_domain_read_only_error_details import BetaDomainReadOnlyErrorDetails
 from ..organization.org_api_key_limit_exceeded_error_details import OrgAPIKeyLimitExceededErrorDetails
 from ..organization.workspace_policy_violation_error_details import WorkspacePolicyViolationErrorDetails
 from ..beta.organization.beta_block_not_removed_error_details import BetaBlockNotRemovedErrorDetails
@@ -134,6 +142,8 @@ from ..beta.organization.beta_api_key_scope_missing_error_details import BetaAPI
 from ..beta.organization.beta_bundle_limit_exceeded_error_details import BetaBundleLimitExceededErrorDetails
 from ..beta.organization.beta_cannot_sign_out_owner_error_details import BetaCannotSignOutOwnerErrorDetails
 from ..beta.organization.beta_connector_unavailable_error_details import BetaConnectorUnavailableErrorDetails
+from ..beta.organization.beta_domain_already_exists_error_details import BetaDomainAlreadyExistsErrorDetails
+from ..beta.organization.beta_domain_limit_exceeded_error_details import BetaDomainLimitExceededErrorDetails
 from ..beta.organization.beta_plugin_limit_exceeded_error_details import BetaPluginLimitExceededErrorDetails
 from ..organization.storage_attached_during_archive_error_details import StorageAttachedDuringArchiveErrorDetails
 from ..organization.workspace_member_limit_exceeded_error_details import WorkspaceMemberLimitExceededErrorDetails
@@ -223,6 +233,9 @@ from ..beta.organization.apps.beta_too_many_unlisted_tag_values_error_details im
 )
 from ..beta.organization.beta_cannot_sign_out_privileged_member_error_details import (
     BetaCannotSignOutPrivilegedMemberErrorDetails,
+)
+from ..beta.organization.beta_claude_tag_credentials_not_enabled_error_details import (
+    BetaClaudeTagCredentialsNotEnabledErrorDetails,
 )
 from ..organization.cannot_invite_emails_with_unverified_domains_error_details import (
     CannotInviteEmailsWithUnverifiedDomainsErrorDetails,
@@ -467,6 +480,17 @@ ErrorDetails: TypeAlias = Annotated[
         BetaRepositoryReadOnlyErrorDetails,
         BetaRepositoryRenamedErrorDetails,
         BetaRepositoryWritableErrorDetails,
+        BetaCredentialAuthRequiredErrorDetails,
+        BetaCredentialHostNotAllowedErrorDetails,
+        BetaCredentialHostRestrictedErrorDetails,
+        BetaCredentialLimitExceededErrorDetails,
+        BetaCredentialAlreadyExistsErrorDetails,
+        BetaCredentialHostInUseErrorDetails,
+        BetaCredentialReadOnlyErrorDetails,
+        BetaClaudeTagCredentialsNotEnabledErrorDetails,
+        BetaDomainLimitExceededErrorDetails,
+        BetaDomainAlreadyExistsErrorDetails,
+        BetaDomainReadOnlyErrorDetails,
     ],
     UnionDiscriminator("error_code"),
 ]

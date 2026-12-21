@@ -401,6 +401,7 @@ from .web_fetch_url_source_all_param import WebFetchURLSourceAllParam as WebFetc
 from .web_search_tool_20250305_param import WebSearchTool20250305Param as WebSearchTool20250305Param
 from .web_search_tool_20260209_param import WebSearchTool20260209Param as WebSearchTool20260209Param
 from .web_search_tool_20260318_param import WebSearchTool20260318Param as WebSearchTool20260318Param
+from .beta_credential_read_only_error import BetaCredentialReadOnlyError as BetaCredentialReadOnlyError
 from .beta_region_not_supported_error import BetaRegionNotSupportedError as BetaRegionNotSupportedError
 from .beta_request_body_timeout_error import BetaRequestBodyTimeoutError as BetaRequestBodyTimeoutError
 from .beta_storage_not_approved_error import BetaStorageNotApprovedError as BetaStorageNotApprovedError
@@ -452,6 +453,7 @@ from .response_computer_tool_use_block import ResponseComputerToolUseBlock as Re
 from .thread_unsupported_request_error import ThreadUnsupportedRequestError as ThreadUnsupportedRequestError
 from .tool_name_conflict_error_details import ToolNameConflictErrorDetails as ToolNameConflictErrorDetails
 from .web_fetch_tool_result_error_code import WebFetchToolResultErrorCode as WebFetchToolResultErrorCode
+from .beta_credential_host_in_use_error import BetaCredentialHostInUseError as BetaCredentialHostInUseError
 from .beta_external_key_not_found_error import BetaExternalKeyNotFoundError as BetaExternalKeyNotFoundError
 from .beta_gateway_timeout_error_object import BetaGatewayTimeoutErrorObject as BetaGatewayTimeoutErrorObject
 from .beta_invalid_request_error_object import BetaInvalidRequestErrorObject as BetaInvalidRequestErrorObject
@@ -501,6 +503,7 @@ from .tool_search_tool_result_error_code import ToolSearchToolResultErrorCode as
 from .user_profile_external_user_details import UserProfileExternalUserDetails as UserProfileExternalUserDetails
 from .web_search_tool_result_block_param import WebSearchToolResultBlockParam as WebSearchToolResultBlockParam
 from .api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError as APIKeyRequesterUnconfirmedError
+from .beta_credential_auth_required_error import BetaCredentialAuthRequiredError as BetaCredentialAuthRequiredError
 from .beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError as BetaGCPProjectNotVerifiedError
 from .browser_double_click_tool_use_block import BrowserDoubleClickToolUseBlock as BrowserDoubleClickToolUseBlock
 from .browser_middle_click_tool_use_block import BrowserMiddleClickToolUseBlock as BrowserMiddleClickToolUseBlock
@@ -520,6 +523,8 @@ from .user_profile_required_error_details import UserProfileRequiredErrorDetails
 from .web_search_tool_request_error_param import WebSearchToolRequestErrorParam as WebSearchToolRequestErrorParam
 from .web_search_tool_result_error_object import WebSearchToolResultErrorObject as WebSearchToolResultErrorObject
 from .available_tools_limit_exceeded_error import AvailableToolsLimitExceededError as AvailableToolsLimitExceededError
+from .beta_credential_already_exists_error import BetaCredentialAlreadyExistsError as BetaCredentialAlreadyExistsError
+from .beta_credential_limit_exceeded_error import BetaCredentialLimitExceededError as BetaCredentialLimitExceededError
 from .browser_get_page_text_tool_use_block import BrowserGetPageTextToolUseBlock as BrowserGetPageTextToolUseBlock
 from .browser_javascript_exec_config_param import BrowserJavascriptExecConfigParam as BrowserJavascriptExecConfigParam
 from .browser_left_click_drag_config_param import BrowserLeftClickDragConfigParam as BrowserLeftClickDragConfigParam
@@ -547,6 +552,9 @@ from .bash_code_execution_tool_result_error import BashCodeExecutionToolResultEr
 from .beta_cmek_not_ruled_out_error_details import BetaCMEKNotRuledOutErrorDetails as BetaCMEKNotRuledOutErrorDetails
 from .beta_cmek_operation_unsupported_error import (
     BetaCMEKOperationUnsupportedError as BetaCMEKOperationUnsupportedError,
+)
+from .beta_credential_host_restricted_error import (
+    BetaCredentialHostRestrictedError as BetaCredentialHostRestrictedError,
 )
 from .browser_state_change_tab_opened_param import BrowserStateChangeTabOpenedParam as BrowserStateChangeTabOpenedParam
 from .cache_miss_previous_message_not_found import CacheMissPreviousMessageNotFound as CacheMissPreviousMessageNotFound
@@ -586,6 +594,9 @@ from .bash_code_execution_output_block_param import (
 from .bash_code_execution_result_block_param import (
     BashCodeExecutionResultBlockParam as BashCodeExecutionResultBlockParam,
 )
+from .beta_credential_host_not_allowed_error import (
+    BetaCredentialHostNotAllowedError as BetaCredentialHostNotAllowedError,
+)
 from .beta_remote_sessions_not_enabled_error import (
     BetaRemoteSessionsNotEnabledError as BetaRemoteSessionsNotEnabledError,
 )
@@ -617,6 +628,9 @@ from .user_profile_enforcement_action_reason import (
 )
 from .user_profile_external_user_entity_type import (
     UserProfileExternalUserEntityType as UserProfileExternalUserEntityType,
+)
+from .beta_credential_read_only_error_details import (
+    BetaCredentialReadOnlyErrorDetails as BetaCredentialReadOnlyErrorDetails,
 )
 from .beta_region_not_supported_error_details import (
     BetaRegionNotSupportedErrorDetails as BetaRegionNotSupportedErrorDetails,
@@ -683,6 +697,9 @@ from .response_browser_navigate_tool_use_block import (
 )
 from .thread_unsupported_request_error_details import (
     ThreadUnsupportedRequestErrorDetails as ThreadUnsupportedRequestErrorDetails,
+)
+from .beta_credential_host_in_use_error_details import (
+    BetaCredentialHostInUseErrorDetails as BetaCredentialHostInUseErrorDetails,
 )
 from .beta_external_key_not_found_error_details import (
     BetaExternalKeyNotFoundErrorDetails as BetaExternalKeyNotFoundErrorDetails,
@@ -783,6 +800,9 @@ from .bash_code_execution_tool_result_block_param import (
 from .bash_code_execution_tool_result_error_param import (
     BashCodeExecutionToolResultErrorParam as BashCodeExecutionToolResultErrorParam,
 )
+from .beta_credential_auth_required_error_details import (
+    BetaCredentialAuthRequiredErrorDetails as BetaCredentialAuthRequiredErrorDetails,
+)
 from .beta_gcp_project_not_verified_error_details import (
     BetaGCPProjectNotVerifiedErrorDetails as BetaGCPProjectNotVerifiedErrorDetails,
 )
@@ -815,6 +835,12 @@ from .available_tools_limit_exceeded_error_details import (
 )
 from .bash_code_execution_tool_result_error_object import (
     BashCodeExecutionToolResultErrorObject as BashCodeExecutionToolResultErrorObject,
+)
+from .beta_credential_already_exists_error_details import (
+    BetaCredentialAlreadyExistsErrorDetails as BetaCredentialAlreadyExistsErrorDetails,
+)
+from .beta_credential_limit_exceeded_error_details import (
+    BetaCredentialLimitExceededErrorDetails as BetaCredentialLimitExceededErrorDetails,
 )
 from .beta_organization_mcp_servers_disabled_error import (
     BetaOrganizationMCPServersDisabledError as BetaOrganizationMCPServersDisabledError,
@@ -855,6 +881,9 @@ from .text_editor_code_execution_view_result_block import (
 from .beta_cmek_operation_unsupported_error_details import (
     BetaCMEKOperationUnsupportedErrorDetails as BetaCMEKOperationUnsupportedErrorDetails,
 )
+from .beta_credential_host_restricted_error_details import (
+    BetaCredentialHostRestrictedErrorDetails as BetaCredentialHostRestrictedErrorDetails,
+)
 from .browser_state_change_download_completed_param import (
     BrowserStateChangeDownloadCompletedParam as BrowserStateChangeDownloadCompletedParam,
 )
@@ -875,6 +904,9 @@ from .response_computer_middle_click_tool_use_block import (
 )
 from .response_computer_triple_click_tool_use_block import (
     ResponseComputerTripleClickToolUseBlock as ResponseComputerTripleClickToolUseBlock,
+)
+from .beta_credential_host_not_allowed_error_details import (
+    BetaCredentialHostNotAllowedErrorDetails as BetaCredentialHostNotAllowedErrorDetails,
 )
 from .beta_remote_sessions_not_enabled_error_details import (
     BetaRemoteSessionsNotEnabledErrorDetails as BetaRemoteSessionsNotEnabledErrorDetails,

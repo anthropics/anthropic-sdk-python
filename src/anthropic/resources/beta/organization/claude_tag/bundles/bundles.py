@@ -5,6 +5,14 @@ from itertools import chain
 
 import httpx2
 
+from .domains import (
+    Domains,
+    AsyncDomains,
+    DomainsWithRawResponse,
+    AsyncDomainsWithRawResponse,
+    DomainsWithStreamingResponse,
+    AsyncDomainsWithStreamingResponse,
+)
 from .plugins import (
     Plugins,
     AsyncPlugins,
@@ -23,6 +31,14 @@ from .targets import (
 )
 from ......_types import Body, Omit, Query, Headers, NotGiven, omit, not_given
 from ......_utils import is_given, path_template, strip_not_given
+from .credentials import (
+    Credentials,
+    AsyncCredentials,
+    CredentialsWithRawResponse,
+    AsyncCredentialsWithRawResponse,
+    CredentialsWithStreamingResponse,
+    AsyncCredentialsWithStreamingResponse,
+)
 from ......_compat import cached_property
 from .repositories import (
     Repositories,
@@ -55,6 +71,14 @@ class Bundles(SyncAPIResource):
     @cached_property
     def repositories(self) -> Repositories:
         return Repositories(self._client)
+
+    @cached_property
+    def credentials(self) -> Credentials:
+        return Credentials(self._client)
+
+    @cached_property
+    def domains(self) -> Domains:
+        return Domains(self._client)
 
     @cached_property
     def targets(self) -> Targets:
@@ -185,8 +209,9 @@ class Bundles(SyncAPIResource):
     ) -> BetaClaudeTagBundle:
         """Get one Bundle.
 
-        What the Bundle grants is not returned. Get Bundle Plugins and
-        Get Bundle Repositories return its Plugins and repositories.
+        What the Bundle grants is not returned. Get Bundle Plugins, Get
+        Bundle Repositories, List Bundle Credentials, and List Bundle Domains return its
+        Plugins, repositories, credentials (without any secret), and domains.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
@@ -424,6 +449,14 @@ class AsyncBundles(AsyncAPIResource):
         return AsyncRepositories(self._client)
 
     @cached_property
+    def credentials(self) -> AsyncCredentials:
+        return AsyncCredentials(self._client)
+
+    @cached_property
+    def domains(self) -> AsyncDomains:
+        return AsyncDomains(self._client)
+
+    @cached_property
     def targets(self) -> AsyncTargets:
         return AsyncTargets(self._client)
 
@@ -552,8 +585,9 @@ class AsyncBundles(AsyncAPIResource):
     ) -> BetaClaudeTagBundle:
         """Get one Bundle.
 
-        What the Bundle grants is not returned. Get Bundle Plugins and
-        Get Bundle Repositories return its Plugins and repositories.
+        What the Bundle grants is not returned. Get Bundle Plugins, Get
+        Bundle Repositories, List Bundle Credentials, and List Bundle Domains return its
+        Plugins, repositories, credentials (without any secret), and domains.
 
         Args:
           bundle_id: The Bundle's identifier, starting with `capp_`.
@@ -807,6 +841,14 @@ class BundlesWithRawResponse:
         return RepositoriesWithRawResponse(self._bundles.repositories)
 
     @cached_property
+    def credentials(self) -> CredentialsWithRawResponse:
+        return CredentialsWithRawResponse(self._bundles.credentials)
+
+    @cached_property
+    def domains(self) -> DomainsWithRawResponse:
+        return DomainsWithRawResponse(self._bundles.domains)
+
+    @cached_property
     def targets(self) -> TargetsWithRawResponse:
         return TargetsWithRawResponse(self._bundles.targets)
 
@@ -835,6 +877,14 @@ class AsyncBundlesWithRawResponse:
     @cached_property
     def repositories(self) -> AsyncRepositoriesWithRawResponse:
         return AsyncRepositoriesWithRawResponse(self._bundles.repositories)
+
+    @cached_property
+    def credentials(self) -> AsyncCredentialsWithRawResponse:
+        return AsyncCredentialsWithRawResponse(self._bundles.credentials)
+
+    @cached_property
+    def domains(self) -> AsyncDomainsWithRawResponse:
+        return AsyncDomainsWithRawResponse(self._bundles.domains)
 
     @cached_property
     def targets(self) -> AsyncTargetsWithRawResponse:
@@ -867,6 +917,14 @@ class BundlesWithStreamingResponse:
         return RepositoriesWithStreamingResponse(self._bundles.repositories)
 
     @cached_property
+    def credentials(self) -> CredentialsWithStreamingResponse:
+        return CredentialsWithStreamingResponse(self._bundles.credentials)
+
+    @cached_property
+    def domains(self) -> DomainsWithStreamingResponse:
+        return DomainsWithStreamingResponse(self._bundles.domains)
+
+    @cached_property
     def targets(self) -> TargetsWithStreamingResponse:
         return TargetsWithStreamingResponse(self._bundles.targets)
 
@@ -895,6 +953,14 @@ class AsyncBundlesWithStreamingResponse:
     @cached_property
     def repositories(self) -> AsyncRepositoriesWithStreamingResponse:
         return AsyncRepositoriesWithStreamingResponse(self._bundles.repositories)
+
+    @cached_property
+    def credentials(self) -> AsyncCredentialsWithStreamingResponse:
+        return AsyncCredentialsWithStreamingResponse(self._bundles.credentials)
+
+    @cached_property
+    def domains(self) -> AsyncDomainsWithStreamingResponse:
+        return AsyncDomainsWithStreamingResponse(self._bundles.domains)
 
     @cached_property
     def targets(self) -> AsyncTargetsWithStreamingResponse:

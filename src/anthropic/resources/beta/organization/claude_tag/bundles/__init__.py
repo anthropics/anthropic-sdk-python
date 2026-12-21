@@ -6,6 +6,14 @@ from .bundles import (
     BundlesWithStreamingResponse,
     AsyncBundlesWithStreamingResponse,
 )
+from .domains import (
+    Domains,
+    AsyncDomains,
+    DomainsWithRawResponse,
+    AsyncDomainsWithRawResponse,
+    DomainsWithStreamingResponse,
+    AsyncDomainsWithStreamingResponse,
+)
 from .plugins import (
     Plugins,
     AsyncPlugins,
@@ -21,6 +29,14 @@ from .targets import (
     AsyncTargetsWithRawResponse,
     TargetsWithStreamingResponse,
     AsyncTargetsWithStreamingResponse,
+)
+from .credentials import (
+    Credentials,
+    AsyncCredentials,
+    CredentialsWithRawResponse,
+    AsyncCredentialsWithRawResponse,
+    CredentialsWithStreamingResponse,
+    AsyncCredentialsWithStreamingResponse,
 )
 from .repositories import (
     Repositories,
@@ -44,6 +60,18 @@ __all__ = [
     "AsyncRepositoriesWithRawResponse",
     "RepositoriesWithStreamingResponse",
     "AsyncRepositoriesWithStreamingResponse",
+    "Credentials",
+    "AsyncCredentials",
+    "CredentialsWithRawResponse",
+    "AsyncCredentialsWithRawResponse",
+    "CredentialsWithStreamingResponse",
+    "AsyncCredentialsWithStreamingResponse",
+    "Domains",
+    "AsyncDomains",
+    "DomainsWithRawResponse",
+    "AsyncDomainsWithRawResponse",
+    "DomainsWithStreamingResponse",
+    "AsyncDomainsWithStreamingResponse",
     "Targets",
     "AsyncTargets",
     "TargetsWithRawResponse",

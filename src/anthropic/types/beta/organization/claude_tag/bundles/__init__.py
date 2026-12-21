@@ -1,25 +1,123 @@
 from __future__ import annotations
 
+from .domain_list_params import DomainListParams as DomainListParams
 from .target_list_params import TargetListParams as TargetListParams
+from .domain_create_params import DomainCreateParams as DomainCreateParams
+from .domain_update_params import DomainUpdateParams as DomainUpdateParams
 from .plugin_update_params import PluginUpdateParams as PluginUpdateParams
 from .target_create_params import TargetCreateParams as TargetCreateParams
+from .credential_list_params import CredentialListParams as CredentialListParams
+from .credential_create_params import CredentialCreateParams as CredentialCreateParams
+from .credential_update_params import CredentialUpdateParams as CredentialUpdateParams
 from .repository_update_params import RepositoryUpdateParams as RepositoryUpdateParams
+from .beta_claude_tag_bundle_domain import BetaClaudeTagBundleDomain as BetaClaudeTagBundleDomain
 from .beta_claude_tag_bundle_target import BetaClaudeTagBundleTarget as BetaClaudeTagBundleTarget
 from .beta_claude_tag_bundle_plugins import BetaClaudeTagBundlePlugins as BetaClaudeTagBundlePlugins
+from .beta_claude_tag_bundle_credential import BetaClaudeTagBundleCredential as BetaClaudeTagBundleCredential
+from .beta_claude_tag_bundle_domain_allow import BetaClaudeTagBundleDomainAllow as BetaClaudeTagBundleDomainAllow
+from .beta_claude_tag_bundle_domain_block import BetaClaudeTagBundleDomainBlock as BetaClaudeTagBundleDomainBlock
+from .beta_claude_tag_bundle_domain_match import BetaClaudeTagBundleDomainMatch as BetaClaudeTagBundleDomainMatch
 from .beta_claude_tag_bundle_repositories import BetaClaudeTagBundleRepositories as BetaClaudeTagBundleRepositories
+from .beta_claude_tag_bundle_domain_action import BetaClaudeTagBundleDomainAction as BetaClaudeTagBundleDomainAction
+from .beta_claude_tag_bundle_domain_method import BetaClaudeTagBundleDomainMethod as BetaClaudeTagBundleDomainMethod
+from .beta_claude_tag_deleted_bundle_domain import BetaClaudeTagDeletedBundleDomain as BetaClaudeTagDeletedBundleDomain
 from .beta_claude_tag_deleted_bundle_target import BetaClaudeTagDeletedBundleTarget as BetaClaudeTagDeletedBundleTarget
+from .beta_claude_tag_bundle_credential_auth import (
+    BetaClaudeTagBundleCredentialAuth as BetaClaudeTagBundleCredentialAuth,
+)
+from .beta_claude_tag_bundle_credential_header import (
+    BetaClaudeTagBundleCredentialHeader as BetaClaudeTagBundleCredentialHeader,
+)
+from .beta_claude_tag_bundle_domain_allow_param import (
+    BetaClaudeTagBundleDomainAllowParam as BetaClaudeTagBundleDomainAllowParam,
+)
+from .beta_claude_tag_bundle_domain_block_param import (
+    BetaClaudeTagBundleDomainBlockParam as BetaClaudeTagBundleDomainBlockParam,
+)
+from .beta_claude_tag_bundle_domain_match_param import (
+    BetaClaudeTagBundleDomainMatchParam as BetaClaudeTagBundleDomainMatchParam,
+)
+from .beta_claude_tag_deleted_bundle_credential import (
+    BetaClaudeTagDeletedBundleCredential as BetaClaudeTagDeletedBundleCredential,
+)
+from .beta_claude_tag_bundle_domain_action_param import (
+    BetaClaudeTagBundleDomainActionParam as BetaClaudeTagBundleDomainActionParam,
+)
 from .beta_claude_tag_bundle_target_create_param import (
     BetaClaudeTagBundleTargetCreateParam as BetaClaudeTagBundleTargetCreateParam,
 )
 from .beta_claude_tag_slack_channel_bundle_target import (
     BetaClaudeTagSlackChannelBundleTarget as BetaClaudeTagSlackChannelBundleTarget,
 )
+from .beta_claude_tag_bundle_credential_auth_param import (
+    BetaClaudeTagBundleCredentialAuthParam as BetaClaudeTagBundleCredentialAuthParam,
+)
+from .beta_claude_tag_bundle_credential_basic_auth import (
+    BetaClaudeTagBundleCredentialBasicAuth as BetaClaudeTagBundleCredentialBasicAuth,
+)
+from .beta_claude_tag_bundle_credential_bearer_auth import (
+    BetaClaudeTagBundleCredentialBearerAuth as BetaClaudeTagBundleCredentialBearerAuth,
+)
 from .beta_claude_tag_slack_workspace_bundle_target import (
     BetaClaudeTagSlackWorkspaceBundleTarget as BetaClaudeTagSlackWorkspaceBundleTarget,
+)
+from .beta_claude_tag_bundle_credential_gcp_iap_auth import (
+    BetaClaudeTagBundleCredentialGCPIAPAuth as BetaClaudeTagBundleCredentialGCPIAPAuth,
+)
+from .beta_claude_tag_bundle_credential_header_param import (
+    BetaClaudeTagBundleCredentialHeaderParam as BetaClaudeTagBundleCredentialHeaderParam,
+)
+from .beta_claude_tag_bundle_credential_aws_sigv4_auth import (
+    BetaClaudeTagBundleCredentialAWSSigV4Auth as BetaClaudeTagBundleCredentialAWSSigV4Auth,
+)
+from .beta_claude_tag_bundle_credential_mcp_oauth_auth import (
+    BetaClaudeTagBundleCredentialMCPOAuthAuth as BetaClaudeTagBundleCredentialMCPOAuthAuth,
+)
+from .beta_claude_tag_bundle_domain_match_update_param import (
+    BetaClaudeTagBundleDomainMatchUpdateParam as BetaClaudeTagBundleDomainMatchUpdateParam,
+)
+from .beta_claude_tag_bundle_credential_body_param_auth import (
+    BetaClaudeTagBundleCredentialBodyParamAuth as BetaClaudeTagBundleCredentialBodyParamAuth,
+)
+from .beta_claude_tag_bundle_credential_basic_auth_param import (
+    BetaClaudeTagBundleCredentialBasicAuthParam as BetaClaudeTagBundleCredentialBasicAuthParam,
+)
+from .beta_claude_tag_bundle_credential_auth_update_param import (
+    BetaClaudeTagBundleCredentialAuthUpdateParam as BetaClaudeTagBundleCredentialAuthUpdateParam,
+)
+from .beta_claude_tag_bundle_credential_bearer_auth_param import (
+    BetaClaudeTagBundleCredentialBearerAuthParam as BetaClaudeTagBundleCredentialBearerAuthParam,
+)
+from .beta_claude_tag_bundle_credential_anthropic_oidc_auth import (
+    BetaClaudeTagBundleCredentialAnthropicOIDCAuth as BetaClaudeTagBundleCredentialAnthropicOIDCAuth,
+)
+from .beta_claude_tag_bundle_credential_oauth2_jwt_bearer_auth import (
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuth as BetaClaudeTagBundleCredentialOAuth2JWTBearerAuth,
 )
 from .beta_claude_tag_slack_channel_bundle_target_create_param import (
     BetaClaudeTagSlackChannelBundleTargetCreateParam as BetaClaudeTagSlackChannelBundleTargetCreateParam,
 )
 from .beta_claude_tag_slack_workspace_bundle_target_create_param import (
     BetaClaudeTagSlackWorkspaceBundleTargetCreateParam as BetaClaudeTagSlackWorkspaceBundleTargetCreateParam,
+)
+from .beta_claude_tag_bundle_credential_gcp_service_account_key_auth import (
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuth as BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuth,
+)
+from .beta_claude_tag_bundle_credential_oauth2_jwt_bearer_auth_param import (
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthParam as BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthParam,
+)
+from .beta_claude_tag_bundle_credential_oauth2_authorization_code_auth import (
+    BetaClaudeTagBundleCredentialOAuth2AuthorizationCodeAuth as BetaClaudeTagBundleCredentialOAuth2AuthorizationCodeAuth,
+)
+from .beta_claude_tag_bundle_credential_oauth2_client_credentials_auth import (
+    BetaClaudeTagBundleCredentialOAuth2ClientCredentialsAuth as BetaClaudeTagBundleCredentialOAuth2ClientCredentialsAuth,
+)
+from .beta_claude_tag_bundle_credential_gcp_service_account_key_auth_param import (
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthParam as BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthParam,
+)
+from .beta_claude_tag_bundle_credential_oauth2_jwt_bearer_auth_update_param import (
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthUpdateParam as BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthUpdateParam,
+)
+from .beta_claude_tag_bundle_credential_gcp_service_account_key_auth_update_param import (
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthUpdateParam as BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthUpdateParam,
 )

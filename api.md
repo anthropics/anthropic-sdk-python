@@ -1549,6 +1549,13 @@ from anthropic.types import (
     BetaBillingErrorObject,
     BetaCMEKNotRuledOutErrorDetails,
     BetaCMEKOperationUnsupportedErrorDetails,
+    BetaCredentialAlreadyExistsErrorDetails,
+    BetaCredentialAuthRequiredErrorDetails,
+    BetaCredentialHostInUseErrorDetails,
+    BetaCredentialHostNotAllowedErrorDetails,
+    BetaCredentialHostRestrictedErrorDetails,
+    BetaCredentialLimitExceededErrorDetails,
+    BetaCredentialReadOnlyErrorDetails,
     BetaCurrency,
     BetaErrorObject,
     BetaErrorResponse,
@@ -1585,6 +1592,11 @@ from anthropic.types import (
     BetaRateLimitError,
     BetaCMEKNotRuledOutError,
     BetaCMEKOperationUnsupportedError,
+    BetaCredentialAuthRequiredError,
+    BetaCredentialHostNotAllowedError,
+    BetaCredentialHostRestrictedError,
+    BetaCredentialLimitExceededError,
+    BetaCredentialReadOnlyError,
     BetaExternalKeyNotFoundError,
     BetaExternalKeyProviderMismatchError,
     BetaGCPProjectNotVerifiedError,
@@ -1596,6 +1608,8 @@ from anthropic.types import (
     BetaIPNotInAllowedRangeError,
     BetaOrganizationMCPServersDisabledError,
     BetaRemoteSessionsNotEnabledError,
+    BetaCredentialAlreadyExistsError,
+    BetaCredentialHostInUseError,
     BetaGCPProjectControlledByAnotherOrganizationError,
     BetaStorageInUseError,
 )
@@ -4734,6 +4748,7 @@ from anthropic.types.beta.organization import (
     BetaBundleAttachmentNotSupportedErrorDetails,
     BetaBundleLimitExceededErrorDetails,
     BetaBundleOnCallErrorDetails,
+    BetaClaudeTagCredentialsNotEnabledErrorDetails,
     BetaClaudeTagDefaultSettingSource,
     BetaClaudeTagGuestPolicy,
     BetaClaudeTagGuestPolicyParam,
@@ -4768,6 +4783,9 @@ from anthropic.types.beta.organization import (
     BetaClaudeTagSlackWorkspaceSettingSource,
     BetaClaudeTagWritesNotEnabledErrorDetails,
     BetaComplianceConfigurationRestrictedErrorDetails,
+    BetaDomainAlreadyExistsErrorDetails,
+    BetaDomainLimitExceededErrorDetails,
+    BetaDomainReadOnlyErrorDetails,
     BetaOrganizationLevelScopedAPIKeyRequiredErrorDetails,
     BetaPluginLimitExceededErrorDetails,
     BetaPluginNotAvailableErrorDetails,
@@ -4782,6 +4800,8 @@ from anthropic.types.beta.organization import (
     BetaBundleAttachmentNotSupportedError,
     BetaBundleLimitExceededError,
     BetaBundleOnCallError,
+    BetaDomainLimitExceededError,
+    BetaDomainReadOnlyError,
     BetaPluginLimitExceededError,
     BetaPluginNotAvailableError,
     BetaRepositoryLimitExceededError,
@@ -4791,10 +4811,12 @@ from anthropic.types.beta.organization import (
     BetaRepositoryWritableError,
     BetaSlackChannelSetUpSettingsRefusedError,
     BetaAPIKeyScopeMissingError,
+    BetaClaudeTagCredentialsNotEnabledError,
     BetaClaudeTagWritesNotEnabledError,
     BetaComplianceConfigurationRestrictedError,
     BetaOrganizationLevelScopedAPIKeyRequiredError,
     BetaSlackChannelSetUpEnvironmentNotFoundError,
+    BetaDomainAlreadyExistsError,
     BetaSlackChannelSetUpSettingsConflictError,
 )
 ```
@@ -4872,6 +4894,76 @@ Methods:
 
 - <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">retrieve</a>(bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
 - <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/repositories">client.beta.organization.claude_tag.bundles.repositories.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/repositories.py">update</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/repository_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_repositories.py">BetaClaudeTagBundleRepositories</a></code>
+
+##### Credentials
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import (
+    BetaClaudeTagBundleCredential,
+    BetaClaudeTagBundleCredentialAnthropicOIDCAuth,
+    BetaClaudeTagBundleCredentialAuth,
+    BetaClaudeTagBundleCredentialAuthParam,
+    BetaClaudeTagBundleCredentialAuthUpdateParam,
+    BetaClaudeTagBundleCredentialAWSSigV4Auth,
+    BetaClaudeTagBundleCredentialBasicAuth,
+    BetaClaudeTagBundleCredentialBasicAuthParam,
+    BetaClaudeTagBundleCredentialBearerAuth,
+    BetaClaudeTagBundleCredentialBearerAuthParam,
+    BetaClaudeTagBundleCredentialBodyParamAuth,
+    BetaClaudeTagBundleCredentialGCPIAPAuth,
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuth,
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthParam,
+    BetaClaudeTagBundleCredentialGCPServiceAccountKeyAuthUpdateParam,
+    BetaClaudeTagBundleCredentialHeader,
+    BetaClaudeTagBundleCredentialHeaderParam,
+    BetaClaudeTagBundleCredentialMCPOAuthAuth,
+    BetaClaudeTagBundleCredentialOAuth2AuthorizationCodeAuth,
+    BetaClaudeTagBundleCredentialOAuth2ClientCredentialsAuth,
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuth,
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthParam,
+    BetaClaudeTagBundleCredentialOAuth2JWTBearerAuthUpdateParam,
+    BetaClaudeTagDeletedBundleCredential,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/credentials">client.beta.organization.claude_tag.bundles.credentials.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/credentials.py">create</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/credential_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_credential.py">BetaClaudeTagBundleCredential</a></code>
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}">client.beta.organization.claude_tag.bundles.credentials.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/credentials.py">retrieve</a>(credential_id, \*, bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_credential.py">BetaClaudeTagBundleCredential</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}">client.beta.organization.claude_tag.bundles.credentials.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/credentials.py">update</a>(credential_id, \*, bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/credential_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_credential.py">BetaClaudeTagBundleCredential</a></code>
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/credentials">client.beta.organization.claude_tag.bundles.credentials.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/credentials.py">list</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/credential_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_credential.py">SyncPageCursor[BetaClaudeTagBundleCredential]</a></code>
+- <code title="delete /v1/organizations/claude_tag/bundles/{bundle_id}/credentials/{credential_id}">client.beta.organization.claude_tag.bundles.credentials.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/credentials.py">delete</a>(credential_id, \*, bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_deleted_bundle_credential.py">BetaClaudeTagDeletedBundleCredential</a></code>
+
+##### Domains
+
+Types:
+
+```python
+from anthropic.types.beta.organization.claude_tag.bundles import (
+    BetaClaudeTagBundleDomain,
+    BetaClaudeTagBundleDomainAction,
+    BetaClaudeTagBundleDomainActionParam,
+    BetaClaudeTagBundleDomainAllow,
+    BetaClaudeTagBundleDomainAllowParam,
+    BetaClaudeTagBundleDomainBlock,
+    BetaClaudeTagBundleDomainBlockParam,
+    BetaClaudeTagBundleDomainMatch,
+    BetaClaudeTagBundleDomainMatchParam,
+    BetaClaudeTagBundleDomainMatchUpdateParam,
+    BetaClaudeTagBundleDomainMethod,
+    BetaClaudeTagDeletedBundleDomain,
+)
+```
+
+Methods:
+
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/domains">client.beta.organization.claude_tag.bundles.domains.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/domains.py">create</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/domain_create_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_domain.py">BetaClaudeTagBundleDomain</a></code>
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}">client.beta.organization.claude_tag.bundles.domains.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/domains.py">retrieve</a>(domain_id, \*, bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_domain.py">BetaClaudeTagBundleDomain</a></code>
+- <code title="post /v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}">client.beta.organization.claude_tag.bundles.domains.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/domains.py">update</a>(domain_id, \*, bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/domain_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_domain.py">BetaClaudeTagBundleDomain</a></code>
+- <code title="get /v1/organizations/claude_tag/bundles/{bundle_id}/domains">client.beta.organization.claude_tag.bundles.domains.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/domains.py">list</a>(bundle_id, \*\*<a href="src/anthropic/types/beta/organization/claude_tag/bundles/domain_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_bundle_domain.py">SyncPageCursor[BetaClaudeTagBundleDomain]</a></code>
+- <code title="delete /v1/organizations/claude_tag/bundles/{bundle_id}/domains/{domain_id}">client.beta.organization.claude_tag.bundles.domains.<a href="./src/anthropic/resources/beta/organization/claude_tag/bundles/domains.py">delete</a>(domain_id, \*, bundle_id) -> <a href="./src/anthropic/types/beta/organization/claude_tag/bundles/beta_claude_tag_deleted_bundle_domain.py">BetaClaudeTagDeletedBundleDomain</a></code>
 
 ##### Targets
 
