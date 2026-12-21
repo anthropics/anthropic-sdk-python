@@ -12,7 +12,14 @@ UNSUPPORTED_ENDPOINTS: dict[str, list[str]] = {
         "post /v1/messages/batches",
         "post /v1/messages/batches/{message_batch_id}/cancel",
     ],
-    "Bedrock Mantle": [],
+    "Bedrock Mantle": [
+        "delete /v1/messages/batches/{message_batch_id}",
+        "get /v1/messages/batches",
+        "get /v1/messages/batches/{message_batch_id}",
+        "get /v1/messages/batches/{message_batch_id}/results",
+        "post /v1/messages/batches",
+        "post /v1/messages/batches/{message_batch_id}/cancel",
+    ],
     "Vertex": [
         "delete /v1/messages/batches/{message_batch_id}",
         "get /v1/messages/batches",

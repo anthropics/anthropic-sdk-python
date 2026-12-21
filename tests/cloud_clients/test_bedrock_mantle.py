@@ -661,26 +661,8 @@ async def async_beta_count_tokens(
     )
 
 
-def create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-def beta_create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_beta_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
 SendMessage = Callable[[AnthropicBedrockMantle, str | Omit, object], None]
 AsyncSendMessage = Callable[[AsyncAnthropicBedrockMantle, str | Omit, object], Awaitable[None]]
-SendBatch = Callable[[AnthropicBedrockMantle, str | Omit], None]
-AsyncSendBatch = Callable[[AsyncAnthropicBedrockMantle, str | Omit], Awaitable[None]]
 
 send_message = pytest.mark.parametrize(
     "send",
@@ -785,55 +767,3 @@ class TestUserProfileID:
         [request] = sent_requests(respx_mock)
         assert json.loads(request.content)["user_profile_id"] == "uprof_extra_headers"
         assert "anthropic-user-profile-id" not in request.headers
-
-    @pytest.mark.parametrize("send", [create_batch, beta_create_batch])
-    @pytest.mark.respx()
-    def test_batches_keep_the_header(
-        self, send: SendBatch, client: AnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        send(client, "uprof_test")
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [async_create_batch, async_beta_create_batch])
-    @pytest.mark.respx()
-    async def test_async_batches_keep_the_header(
-        self, send: AsyncSendBatch, async_client: AsyncAnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        await send(async_client, "uprof_test")
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [create_batch, beta_create_batch])
-    @pytest.mark.respx()
-    def test_batches_send_no_header_when_no_profile_is_set(
-        self, send: SendBatch, client: AnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        send(client, omit)
-
-        [request] = sent_requests(respx_mock)
-        assert "anthropic-user-profile-id" not in request.headers
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [async_create_batch, async_beta_create_batch])
-    @pytest.mark.respx()
-    async def test_async_batches_send_no_header_when_no_profile_is_set(
-        self, send: AsyncSendBatch, async_client: AsyncAnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        await send(async_client, omit)
-
-        [request] = sent_requests(respx_mock)
-        assert "anthropic-user-profile-id" not in request.headers
-        assert "user_profile_id" not in json.loads(request.content)

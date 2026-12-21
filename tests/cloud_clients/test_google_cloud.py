@@ -1344,7 +1344,7 @@ WORKSPACE_ROUTE_FAMILIES = {
     "tunnels",
     "vaults",
 }
-UNOFFERED_ROUTE_FAMILIES: list[str] = []
+UNOFFERED_ROUTE_FAMILIES: list[str] = ["tunnels"]
 ROUTE_FAMILY_CASES = [
     *[pytest.param(family, f"{ORGANIZATION_BASE_URL}/", id=family) for family in sorted(ORGANIZATION_ROUTE_FAMILIES)],
     *[pytest.param(family, DERIVED_BASE_URL, id=family) for family in sorted(WORKSPACE_ROUTE_FAMILIES)],

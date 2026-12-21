@@ -212,6 +212,18 @@ class AnthropicFoundry(BaseFoundryClient[httpx2.Client, Stream[Any]], Anthropic)
 
     @cached_property
     @override
+    def user_profiles(self) -> None:  # type: ignore[override]
+        """UserProfiles endpoint is not supported for Anthropic Foundry client."""
+        return None
+
+    @cached_property
+    @override
+    def organization(self) -> None:  # type: ignore[override]
+        """Organization endpoint is not supported for Anthropic Foundry client."""
+        return None
+
+    @cached_property
+    @override
     def messages(self) -> MessagesFoundry:  # type: ignore[override]
         """Return messages resource instance with excluded unsupported endpoints."""
         return MessagesFoundry(client=self)
@@ -433,6 +445,18 @@ class AsyncAnthropicFoundry(BaseFoundryClient[httpx2.AsyncClient, AsyncStream[An
     @override
     def models(self) -> None:  # type: ignore[override]
         """Models endpoint is not supported for Anthropic Foundry client."""
+        return None
+
+    @cached_property
+    @override
+    def user_profiles(self) -> None:  # type: ignore[override]
+        """UserProfiles endpoint is not supported for Anthropic Foundry client."""
+        return None
+
+    @cached_property
+    @override
+    def organization(self) -> None:  # type: ignore[override]
+        """Organization endpoint is not supported for Anthropic Foundry client."""
         return None
 
     @cached_property
