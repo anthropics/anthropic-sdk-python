@@ -11,6 +11,7 @@ from anthropic.types import (
     CMEKKeyDisabledErrorDetails,
     CMEKKeyNetworkBlockedErrorDetails,
     CMEKKeyUnreachableErrorDetails,
+    CMEKNotApprovedErrorDetails,
     ContractSpendLimitReachedErrorDetails,
     EnforcedSpendLimitReachedErrorDetails,
     ErrorDetails,
@@ -54,6 +55,7 @@ from anthropic.types import (
     ClaudeCodeVersionTooOldError,
     CMEKKeyDisabledError,
     CMEKKeyNetworkBlockedError,
+    CMEKNotApprovedError,
     InferenceGeoRequiredError,
     OrganizationOnHoldError,
     OrganizationTypeNotSupportedError,
@@ -777,7 +779,6 @@ from anthropic.types.organization import (
     APIKeyType,
     APIKeyUserActor,
     APIKeyWorkspaceScope,
-    DeletedAPIKey,
     OrgAPIKeyLimitExceededErrorDetails,
     WorkspaceAPIKeyLimitExceededErrorDetails,
     OrgAPIKeyLimitExceededError,
@@ -790,7 +791,6 @@ Methods:
 - <code title="get /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">retrieve</a>(api_key_id) -> <a href="./src/anthropic/types/organization/api_key.py">APIKey</a></code>
 - <code title="post /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">update</a>(api_key_id, \*\*<a href="src/anthropic/types/organization/api_key_update_params.py">params</a>) -> <a href="./src/anthropic/types/organization/api_key.py">APIKey</a></code>
 - <code title="get /v1/organizations/api_keys">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">list</a>(\*\*<a href="src/anthropic/types/organization/api_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/api_key.py">SyncPage[APIKey]</a></code>
-- <code title="delete /v1/organizations/api_keys/{api_key_id}">client.organization.api_keys.<a href="./src/anthropic/resources/organization/api_keys.py">delete</a>(api_key_id) -> <a href="./src/anthropic/types/organization/deleted_api_key.py">DeletedAPIKey</a></code>
 
 ## ExternalKeys
 
@@ -1515,6 +1515,28 @@ Methods:
 - <code title="post /v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">client.organization.telemetry_destinations.workspaces.<a href="./src/anthropic/resources/organization/telemetry_destinations/workspaces.py">add</a>(workspace_id, \*, destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destinations/telemetry_destination_workspace.py">TelemetryDestinationWorkspace</a></code>
 - <code title="delete /v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">client.organization.telemetry_destinations.workspaces.<a href="./src/anthropic/resources/organization/telemetry_destinations/workspaces.py">remove</a>(workspace_id, \*, destination_id) -> <a href="./src/anthropic/types/organization/telemetry_destinations/deleted_telemetry_destination_workspace.py">DeletedTelemetryDestinationWorkspace</a></code>
 
+## Academy
+
+### Enrollments
+
+Types:
+
+```python
+from anthropic.types.organization.academy import (
+    AcademyEnrollment,
+    AcademyEnrollmentCompletedStatus,
+    AcademyEnrollmentEnrolledStatus,
+    AcademyEnrollmentInProgressStatus,
+    AcademyEnrollmentStatus,
+    AcademyEnrollmentUserActor,
+    AcademyEnrollmentWithdrawnStatus,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/academy/enrollments">client.organization.academy.enrollments.<a href="./src/anthropic/resources/organization/academy/enrollments.py">list</a>(\*\*<a href="src/anthropic/types/organization/academy/enrollment_list_params.py">params</a>) -> <a href="./src/anthropic/types/organization/academy/academy_enrollment.py">SyncPageCursor[AcademyEnrollment]</a></code>
+
 # Beta
 
 Types:
@@ -1525,7 +1547,6 @@ from anthropic.types import (
     BetaAPIErrorObject,
     BetaAuthenticationErrorObject,
     BetaBillingErrorObject,
-    BetaCMEKNotApprovedErrorDetails,
     BetaCMEKNotRuledOutErrorDetails,
     BetaCMEKOperationUnsupportedErrorDetails,
     BetaCurrency,
@@ -1562,7 +1583,6 @@ from anthropic.types import (
     BetaOverloadedError,
     BetaPermissionError,
     BetaRateLimitError,
-    BetaCMEKNotApprovedError,
     BetaCMEKNotRuledOutError,
     BetaCMEKOperationUnsupportedError,
     BetaExternalKeyNotFoundError,
@@ -3439,7 +3459,6 @@ from anthropic.types.beta.organization import (
     BetaAPIKeyType,
     BetaAPIKeyUserActor,
     BetaAPIKeyWorkspaceScope,
-    BetaDeletedAPIKey,
 )
 ```
 
@@ -3448,7 +3467,6 @@ Methods:
 - <code title="get /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">retrieve</a>(api_key_id) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">BetaAPIKey</a></code>
 - <code title="post /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">update</a>(api_key_id, \*\*<a href="src/anthropic/types/beta/organization/api_key_update_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">BetaAPIKey</a></code>
 - <code title="get /v1/organizations/api_keys">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/api_key_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_api_key.py">SyncPage[BetaAPIKey]</a></code>
-- <code title="delete /v1/organizations/api_keys/{api_key_id}">client.beta.organization.api_keys.<a href="./src/anthropic/resources/beta/organization/api_keys.py">delete</a>(api_key_id) -> <a href="./src/anthropic/types/beta/organization/beta_deleted_api_key.py">BetaDeletedAPIKey</a></code>
 
 ### ExternalKeys
 
@@ -4357,6 +4375,28 @@ Methods:
 - <code title="get /v1/organizations/plugin_marketplaces">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace.py">SyncPageCursor[BetaPluginMarketplace]</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_archive">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_archive</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_archive_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
 - <code title="post /v1/organizations/plugin_marketplaces/validate_repository">client.beta.organization.plugin_marketplaces.<a href="./src/anthropic/resources/beta/organization/plugin_marketplaces.py">validate_repository</a>(\*\*<a href="src/anthropic/types/beta/organization/plugin_marketplace_validate_repository_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/beta_plugin_marketplace_validation_report.py">BetaPluginMarketplaceValidationReport</a></code>
+
+### Academy
+
+#### Enrollments
+
+Types:
+
+```python
+from anthropic.types.beta.organization.academy import (
+    BetaAcademyEnrollment,
+    BetaAcademyEnrollmentCompletedStatus,
+    BetaAcademyEnrollmentEnrolledStatus,
+    BetaAcademyEnrollmentInProgressStatus,
+    BetaAcademyEnrollmentStatus,
+    BetaAcademyEnrollmentUserActor,
+    BetaAcademyEnrollmentWithdrawnStatus,
+)
+```
+
+Methods:
+
+- <code title="get /v1/organizations/academy/enrollments">client.beta.organization.academy.enrollments.<a href="./src/anthropic/resources/beta/organization/academy/enrollments.py">list</a>(\*\*<a href="src/anthropic/types/beta/organization/academy/enrollment_list_params.py">params</a>) -> <a href="./src/anthropic/types/beta/organization/academy/beta_academy_enrollment.py">SyncPageCursor[BetaAcademyEnrollment]</a></code>
 
 ### Connectors
 

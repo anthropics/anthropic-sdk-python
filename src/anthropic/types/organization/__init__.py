@@ -17,7 +17,6 @@ from .data_residency import DataResidency as DataResidency
 from .deleted_plugin import DeletedPlugin as DeletedPlugin
 from .workspace_role import WorkspaceRole as WorkspaceRole
 from .analytics_order import AnalyticsOrder as AnalyticsOrder
-from .deleted_api_key import DeletedAPIKey as DeletedAPIKey
 from .service_account import ServiceAccount as ServiceAccount
 from .plugin_api_actor import PluginAPIActor as PluginAPIActor
 from .plugin_component import PluginComponent as PluginComponent

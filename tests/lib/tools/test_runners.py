@@ -784,6 +784,7 @@ def test_every_stop_reason_is_classified() -> None:
         "max_tokens": "stop",
         "model_context_window_exceeded": "stop",
         "refusal": "stop",
+        "schema_enforcement_failed": "stop",
     }
     assert {
         stop_reason: _determine_next_step_from_stop_reason(stop_reason) for stop_reason in get_args(BetaStopReason)

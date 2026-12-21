@@ -505,6 +505,8 @@ class Messages(SyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -974,6 +976,8 @@ class Messages(SyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -1442,6 +1446,8 @@ class Messages(SyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          CMEKNotApprovedError:
 
           CompactionBlockAmbiguousError:
 
@@ -2652,6 +2658,8 @@ class Messages(SyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -3199,6 +3207,8 @@ class Messages(SyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          CMEKNotApprovedError:
 
           CompactionBlockAmbiguousError:
 
@@ -3780,6 +3790,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -4249,6 +4261,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -4717,6 +4731,8 @@ class AsyncMessages(AsyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          CMEKNotApprovedError:
 
           CompactionBlockAmbiguousError:
 
@@ -5929,6 +5945,8 @@ class AsyncMessages(AsyncAPIResource):
 
           CMEKKeyNetworkBlockedError:
 
+          CMEKNotApprovedError:
+
           CompactionBlockAmbiguousError:
 
           CompactionBlockMisplacedError:
@@ -6476,6 +6494,8 @@ class AsyncMessages(AsyncAPIResource):
           CMEKKeyDisabledError:
 
           CMEKKeyNetworkBlockedError:
+
+          CMEKNotApprovedError:
 
           CompactionBlockAmbiguousError:
 

@@ -66,6 +66,7 @@ from ._utils._logs import setup_logging as _setup_logging
 from .types.shared import (
     SkillNameTakenError,
     CMEKKeyDisabledError,
+    CMEKNotApprovedError,
     StorageNotReadyError,
     RampLimitExceededError,
     CMEKKeyUnreachableError,
@@ -136,6 +137,7 @@ __all__ = [
     "ClaudeCodeVersionTooOldError",
     "CMEKKeyDisabledError",
     "CMEKKeyNetworkBlockedError",
+    "CMEKNotApprovedError",
     "InferenceGeoRequiredError",
     "OrganizationOnHoldError",
     "OrganizationTypeNotSupportedError",

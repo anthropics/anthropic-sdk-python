@@ -115,6 +115,7 @@ _STOP_REASON_STEPS: dict[BetaStopReason, _Step] = {
     "max_tokens": "stop",
     "model_context_window_exceeded": "stop",
     "refusal": "stop",
+    "schema_enforcement_failed": "stop",
 }
 
 

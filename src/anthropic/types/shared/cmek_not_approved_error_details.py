@@ -1,11 +1,11 @@
 from typing_extensions import Literal
 
-from .._models import BaseModel
+from ..._models import BaseModel
 
-__all__ = ["BetaCMEKNotApprovedErrorDetails"]
+__all__ = ["CMEKNotApprovedErrorDetails"]
 
 
-class BetaCMEKNotApprovedErrorDetails(BaseModel):
+class CMEKNotApprovedErrorDetails(BaseModel):
     """
     Anthropic has not approved customer-managed encryption keys for the organization, project or user profile this request applies to, or has paused or withdrawn its approval. If you did not expect this, contact Anthropic.
     """

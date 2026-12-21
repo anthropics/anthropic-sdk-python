@@ -21,10 +21,8 @@ class BetaFallbackRefusalTrigger(BaseModel):
       development. Benign cybersecurity work can also trigger this category.
     - `bio` - The request could enable biological harm, such as dangerous lab
       methods. Beneficial life sciences work can also trigger this category.
-    - `frontier_llm` - The request could assist the development of competing AI
-      models, which is restricted under
-      [Anthropic's commercial terms](https://www.anthropic.com/legal/commercial-terms).
-      Benign machine learning work can also trigger this category.
+    - `frontier_llm` - The request may involve work that could speed up frontier AI
+      development. Adjacent AI research work can also trigger this category.
     - `reasoning_extraction` - The request asks the model to reproduce its internal
       reasoning in the response text. To get reasoning in a structured form instead,
       use

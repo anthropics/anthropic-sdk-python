@@ -6,6 +6,7 @@ from ..file_expired_error_details import FileExpiredErrorDetails
 from .skill_name_taken_error_details import SkillNameTakenErrorDetails
 from ..thread_not_found_error_details import ThreadNotFoundErrorDetails
 from .cmek_key_disabled_error_details import CMEKKeyDisabledErrorDetails
+from .cmek_not_approved_error_details import CMEKNotApprovedErrorDetails
 from .storage_not_ready_error_details import StorageNotReadyErrorDetails
 from ..tool_name_conflict_error_details import ToolNameConflictErrorDetails
 from .ramp_limit_exceeded_error_details import RampLimitExceededErrorDetails
@@ -18,7 +19,6 @@ from ..file_not_downloadable_error_details import FileNotDownloadableErrorDetail
 from ..media_download_failed_error_details import MediaDownloadFailedErrorDetails
 from ..user_profile_required_error_details import UserProfileRequiredErrorDetails
 from .inference_geo_required_error_details import InferenceGeoRequiredErrorDetails
-from ..beta_cmek_not_approved_error_details import BetaCMEKNotApprovedErrorDetails
 from ..change_outcome_unknown_error_details import ChangeOutcomeUnknownErrorDetails
 from ..compaction_unavailable_error_details import CompactionUnavailableErrorDetails
 from ..storage_quota_exceeded_error_details import StorageQuotaExceededErrorDetails
@@ -278,6 +278,7 @@ ErrorDetails: TypeAlias = Annotated[
         ClaudeCodeVersionTooOldErrorDetails,
         CMEKKeyDisabledErrorDetails,
         CMEKKeyNetworkBlockedErrorDetails,
+        CMEKNotApprovedErrorDetails,
         CompactionBlockAmbiguousErrorDetails,
         CompactionBlockMisplacedErrorDetails,
         CompactionContentMismatchErrorDetails,
@@ -381,7 +382,6 @@ ErrorDetails: TypeAlias = Annotated[
         BetaExternalStorageInUseErrorDetails,
         BetaExternalStorageInWorkspacePolicyErrorDetails,
         BetaStorageVerificationFailedErrorDetails,
-        BetaCMEKNotApprovedErrorDetails,
         BetaExternalKeyNotFoundErrorDetails,
         BetaExternalKeyProviderMismatchErrorDetails,
         BetaGCPProjectNotVerifiedErrorDetails,

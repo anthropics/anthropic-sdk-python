@@ -106,6 +106,32 @@ STATUS_ERRORS = [
     ),
 ]
 
+MISSING_RESOURCES = [
+    "models",
+    "files",
+    "skills",
+    "user_profiles",
+    "organization",
+]
+MISSING_BETA_RESOURCES = [
+    "models",
+    "agents",
+    "environments",
+    "sessions",
+    "deployments",
+    "deployment_runs",
+    "vaults",
+    "memory_stores",
+    "files",
+    "skills",
+    "user_profiles",
+    "dreams",
+    "tunnels",
+    "compliance",
+    "organization",
+    "bedrock",
+]
+
 
 def _vertex_message(content: List[Dict[str, Any]], stop_reason: str) -> httpx2.Response:
     return httpx2.Response(
@@ -219,9 +245,9 @@ class TestAnthropicVertex:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
 
-    def test_user_profiles_not_available(self) -> None:
-        assert not hasattr(self.client, "user_profiles")
-        assert not hasattr(self.client.beta, "user_profiles")
+    def test_missing_resources(self) -> None:
+        assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(self.client.beta, name)] == []
 
     def test_copy(self) -> None:
         copied = self.client.copy()
@@ -750,9 +776,9 @@ class TestAsyncAnthropicVertex:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
 
-    def test_user_profiles_not_available(self) -> None:
-        assert not hasattr(self.client, "user_profiles")
-        assert not hasattr(self.client.beta, "user_profiles")
+    def test_missing_resources(self) -> None:
+        assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(self.client.beta, name)] == []
 
     def test_copy(self) -> None:
         copied = self.client.copy()
