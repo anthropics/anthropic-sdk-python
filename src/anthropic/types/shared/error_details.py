@@ -131,6 +131,7 @@ from ..organization.rbac_group_grants_owner_access_error_details import RBACGrou
 from ..beta.organization.apps.beta_tag_key_archived_error_details import BetaTagKeyArchivedErrorDetails
 from ..beta.organization.apps.beta_tag_key_not_list_error_details import BetaTagKeyNotListErrorDetails
 from ..beta.organization.beta_api_key_scope_missing_error_details import BetaAPIKeyScopeMissingErrorDetails
+from ..beta.organization.beta_bundle_limit_exceeded_error_details import BetaBundleLimitExceededErrorDetails
 from ..beta.organization.beta_cannot_sign_out_owner_error_details import BetaCannotSignOutOwnerErrorDetails
 from ..beta.organization.beta_connector_unavailable_error_details import BetaConnectorUnavailableErrorDetails
 from ..beta.organization.beta_plugin_limit_exceeded_error_details import BetaPluginLimitExceededErrorDetails
@@ -453,13 +454,14 @@ ErrorDetails: TypeAlias = Annotated[
         BetaEnvironmentNotFoundErrorDetails,
         BetaSlackChannelSetUpEnvironmentNotFoundErrorDetails,
         BetaSlackChannelSetUpSettingsConflictErrorDetails,
-        BetaBundleAttachmentNotSupportedErrorDetails,
-        BetaBundleOnCallErrorDetails,
+        BetaBundleLimitExceededErrorDetails,
         BetaCMEKNotRuledOutErrorDetails,
         BetaCMEKOperationUnsupportedErrorDetails,
+        BetaRemoteSessionsNotEnabledErrorDetails,
+        BetaBundleAttachmentNotSupportedErrorDetails,
+        BetaBundleOnCallErrorDetails,
         BetaPluginLimitExceededErrorDetails,
         BetaPluginNotAvailableErrorDetails,
-        BetaRemoteSessionsNotEnabledErrorDetails,
         BetaRepositoryLimitExceededErrorDetails,
         BetaRepositoryNotAvailableErrorDetails,
         BetaRepositoryReadOnlyErrorDetails,

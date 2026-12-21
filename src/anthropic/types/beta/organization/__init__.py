@@ -179,6 +179,7 @@ from .beta_analytics_report_user_actor import BetaAnalyticsReportUserActor as Be
 from .beta_analytics_time_bucket_width import BetaAnalyticsTimeBucketWidth as BetaAnalyticsTimeBucketWidth
 from .beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError as BetaAPIKeyScopeMissingError
 from .beta_aws_external_storage_config import BetaAWSExternalStorageConfig as BetaAWSExternalStorageConfig
+from .beta_bundle_limit_exceeded_error import BetaBundleLimitExceededError as BetaBundleLimitExceededError
 from .beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError as BetaCannotSignOutOwnerError
 from .beta_claude_tag_reply_mode_param import BetaClaudeTagReplyModeParam as BetaClaudeTagReplyModeParam
 from .beta_connector_unavailable_error import BetaConnectorUnavailableError as BetaConnectorUnavailableError
@@ -438,6 +439,9 @@ from .beta_analytics_usage_cost_product_filter import (
 )
 from .beta_api_key_scope_missing_error_details import (
     BetaAPIKeyScopeMissingErrorDetails as BetaAPIKeyScopeMissingErrorDetails,
+)
+from .beta_bundle_limit_exceeded_error_details import (
+    BetaBundleLimitExceededErrorDetails as BetaBundleLimitExceededErrorDetails,
 )
 from .beta_cannot_sign_out_owner_error_details import (
     BetaCannotSignOutOwnerErrorDetails as BetaCannotSignOutOwnerErrorDetails,

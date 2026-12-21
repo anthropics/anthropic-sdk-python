@@ -153,6 +153,7 @@ from .types.organization.rbac_group_grants_owner_access_error import RBACGroupGr
 from .types.beta.organization.apps.beta_tag_key_archived_error import BetaTagKeyArchivedError
 from .types.beta.organization.apps.beta_tag_key_not_list_error import BetaTagKeyNotListError
 from .types.beta.organization.beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError
+from .types.beta.organization.beta_bundle_limit_exceeded_error import BetaBundleLimitExceededError
 from .types.beta.organization.beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError
 from .types.beta.organization.beta_connector_unavailable_error import BetaConnectorUnavailableError
 from .types.beta.organization.beta_plugin_limit_exceeded_error import BetaPluginLimitExceededError
@@ -273,6 +274,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "available_tools_limit_exceeded"): AvailableToolsLimitExceededError,
     (400, "baa_confirmation_required"): BAAConfirmationRequiredError,
     (400, "bundle_attachment_not_supported"): BetaBundleAttachmentNotSupportedError,
+    (400, "bundle_limit_exceeded"): BetaBundleLimitExceededError,
     (400, "bundle_on_call"): BetaBundleOnCallError,
     (400, "cannot_invite_emails_with_unverified_domains"): CannotInviteEmailsWithUnverifiedDomainsError,
     (400, "cannot_remove_last_member"): CannotRemoveLastMemberError,

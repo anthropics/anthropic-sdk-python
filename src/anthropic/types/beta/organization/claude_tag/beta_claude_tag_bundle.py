@@ -9,7 +9,7 @@ __all__ = ["BetaClaudeTagBundle"]
 
 class BetaClaudeTagBundle(BaseModel):
     """
-    A named set of access that Claude can use in a Slack channel or a Slack workspace: connectors, Plugins, repositories and credentials. Created and edited in claude.ai; this API also changes its instructions, Plugins and repositories.
+    A named set of access that Claude can use in a Slack channel or a Slack workspace: connectors, Plugins, repositories, credentials, and domains. You can create and edit a Bundle in claude.ai or through this API. You can change its connectors or delete the Bundle only in claude.ai.
     """
 
     id: str
@@ -19,10 +19,10 @@ class BetaClaudeTagBundle(BaseModel):
     """Time the Bundle was created."""
 
     description: Optional[str] = None
-    """What the Bundle is for. Null when it has none. Read-only."""
+    """What the Bundle is for. Null when it has none."""
 
     display_name: str
-    """The Bundle's name. Always set. Read-only."""
+    """The Bundle's name. Always set."""
 
     instructions: Optional[str] = None
     """

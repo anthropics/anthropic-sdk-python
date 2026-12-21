@@ -17,6 +17,51 @@ class TestBundles:
     parametrize = pytest.mark.parametrize("client", [False, True], indirect=True, ids=["loose", "strict"])
 
     @parametrize
+    def test_method_create(self, client: Anthropic) -> None:
+        bundle = client.beta.organization.claude_tag.bundles.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    def test_method_create_with_all_params(self, client: Anthropic) -> None:
+        bundle = client.beta.organization.claude_tag.bundles.create(
+            display_name="display_name",
+            description="description",
+            instructions="instructions",
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    def test_raw_response_create(self, client: Anthropic) -> None:
+        response = client.beta.organization.claude_tag.bundles.with_raw_response.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        )
+
+        assert response.is_closed is True
+        assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+        bundle = response.parse()
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    def test_streaming_response_create(self, client: Anthropic) -> None:
+        with client.beta.organization.claude_tag.bundles.with_streaming_response.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        ) as response:
+            assert not response.is_closed
+            assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+
+            bundle = response.parse()
+            assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+        assert cast(Any, response.is_closed) is True
+
+    @parametrize
     def test_method_retrieve(self, client: Anthropic) -> None:
         bundle = client.beta.organization.claude_tag.bundles.retrieve(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
@@ -78,6 +123,8 @@ class TestBundles:
     def test_method_update_with_all_params(self, client: Anthropic) -> None:
         bundle = client.beta.organization.claude_tag.bundles.update(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
+            description="description",
+            display_name="display_name",
             instructions="instructions",
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
@@ -165,6 +212,51 @@ class TestAsyncBundles:
     )
 
     @parametrize
+    async def test_method_create(self, async_client: AsyncAnthropic) -> None:
+        bundle = await async_client.beta.organization.claude_tag.bundles.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
+        bundle = await async_client.beta.organization.claude_tag.bundles.create(
+            display_name="display_name",
+            description="description",
+            instructions="instructions",
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
+        )
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
+        response = await async_client.beta.organization.claude_tag.bundles.with_raw_response.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        )
+
+        assert response.is_closed is True
+        assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+        bundle = await response.parse()
+        assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+    @parametrize
+    async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
+        async with async_client.beta.organization.claude_tag.bundles.with_streaming_response.create(
+            display_name="display_name",
+            extra_query={"beta": "true"},
+        ) as response:
+            assert not response.is_closed
+            assert response.http_request.headers.get("X-Stainless-Lang") == "python"
+
+            bundle = await response.parse()
+            assert_matches_type(BetaClaudeTagBundle, bundle, path=["response"])
+
+        assert cast(Any, response.is_closed) is True
+
+    @parametrize
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         bundle = await async_client.beta.organization.claude_tag.bundles.retrieve(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
@@ -226,6 +318,8 @@ class TestAsyncBundles:
     async def test_method_update_with_all_params(self, async_client: AsyncAnthropic) -> None:
         bundle = await async_client.beta.organization.claude_tag.bundles.update(
             bundle_id="capp_011CZkZjLP1cWxj5EtMmdgbq",
+            description="description",
+            display_name="display_name",
             instructions="instructions",
             betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
