@@ -93,7 +93,12 @@ from .types.shared import (
     LinkedOrganizationSpendLimitReachedError,
     LinkedOrganizationBillingUnavailableError,
 )
-from .lib.middleware import BetaFallbackState, BetaRefusalFallbackMiddleware
+from .lib.middleware import (
+    BetaFallbackState,
+    BetaAutoResumeContext,
+    BetaAutoResumeMiddleware,
+    BetaRefusalFallbackMiddleware,
+)
 from .lib._parse._transform import transform_schema
 
 __all__ = [
@@ -184,6 +189,8 @@ __all__ = [
     "AsyncMiddlewareCallable",
     "CallNext",
     "AsyncCallNext",
+    "BetaAutoResumeMiddleware",
+    "BetaAutoResumeContext",
     "BetaFallbackState",
     "BetaRefusalFallbackMiddleware",
     "file_from_path",

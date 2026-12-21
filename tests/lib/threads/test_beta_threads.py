@@ -102,6 +102,7 @@ from .helpers import (
     history_with_nested_blocks,
     interrupted_stream_response,
     partial_tool_use_stream_response,
+    partial_tool_use_after_fallback_stream_response,
 )
 
 pytestmark = pytest.mark.respx(base_url=base_url)
@@ -1933,6 +1934,17 @@ class TestMessageThread:
         assert [block.type for block in thread.messages[-1]["content"]] == ["text"]  # type: ignore
         assert thread.messages[-1]["content"][0].text == "Let me check."  # type: ignore
         assert thread.previous_message_id is None
+
+    def test_a_partial_reply_does_not_count_an_incomplete_block_as_finished(self, respx_mock: MockRouter) -> None:
+        queue_responses(respx_mock, partial_tool_use_after_fallback_stream_response("msg_a", tool_use_id="toolu_a"))
+        thread = make_thread()
+
+        with thread.stream(user("What's the weather in SF?")) as stream:
+            for event in stream:
+                if event.type == "content_block_delta":
+                    break
+
+        assert [block.type for block in thread.messages[-1]["content"]] == ["fallback"]  # type: ignore
 
     @pytest.mark.parametrize("error", [httpx2.ReadError, None], ids=["events_fail", "events_run_out"])
     def test_a_stream_whose_events_fail_or_run_out_early_frees_the_thread_at_once(

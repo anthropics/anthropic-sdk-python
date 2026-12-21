@@ -57,6 +57,9 @@ class Middleware:
     async def handle_async(self, request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
         return await call_next(request)
 
+    def _validate_for_sync_client(self) -> None:
+        pass
+
 
 MiddlewareCallable: TypeAlias = Callable[[APIRequest, CallNext], "APIResponse[Any]"]
 AsyncMiddlewareCallable: TypeAlias = Callable[[APIRequest, AsyncCallNext], Awaitable["AsyncAPIResponse[Any]"]]
@@ -95,6 +98,7 @@ def validate_sync_middleware(middleware: Iterable[MiddlewareInput]) -> None:
                     f"middleware {_middleware_name(entry)} defines `handle()` as an async function; "
                     "the synchronous client requires `handle()` to be a sync function"
                 )
+            entry._validate_for_sync_client()
         elif not callable(entry):
             raise TypeError(f"middleware {_middleware_name(entry)} is not callable")
         elif _is_async_callable(entry):

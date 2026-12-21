@@ -115,6 +115,11 @@ if event.type == "content_block_stop":
     event.content_block  # ContentBlock
 ```
 
+With `resumption` enabled and the `resumption-2026-10-08` beta, a response can stop in the middle of a block. In `client.beta.messages.stream()`:
+
+- `event.incomplete` is `True` for the block that was cut off, and `event.content_block` is an `incomplete_*` block, such as `incomplete_tool_use`. The message has it in `incomplete_content`, not `content`.
+- When you resume the turn, the response repeats the output of that block. Events for the repeated output have `replayed` set to `True`, and `.text_stream` skips them.
+
 ### Methods
 
 #### `await .close()`
@@ -153,7 +158,45 @@ second = thread.send({"role": "user", "content": "It's been two weeks."})
 
 `thread.tool_runner()` runs the [tool loop](tools.md#tool-runner) over this thread.
 
+With `resumption` enabled and the `resumption-2026-10-08` beta, a reply can stop before it is complete. To resume it, call `send()` with no messages. If `thread.tool_runner()` stopped there, call it again instead. A runner from `client.beta.messages.tool_runner()` doesn't expose its thread, so it can't be resumed this way.
+
+Objects you pass aren't copied and edits to them can reach later requests, including automatic resumes, so give each user their own thread and objects.
+
+If you use a tool runner or might resume by hand, set credentials and MCP servers on the thread or runner, not per call. With `thread.tool_runner()`, set MCP servers on the thread, and pass its request options again each time you call it. A tool runner sends tool results without an earlier call's arguments. Pass per-call values again after any failed call or a stream that ended early, or when you pass a resumption token or disable `resumption`.
+
+With `resumption` enabled, the arguments of a call whose reply stopped early, credentials included, carry over to the resume unless you pass new ones or replace them with `thread.update()`. Use `thread.update()` with a tool runner too, because `set_messages_params()` doesn't replace them if you edit a value in place or give the thread's own value. The stopped call's `fallback_credit_token` doesn't carry over. New `extra_headers` replace all the earlier ones, `Authorization` included. The API rejects a resume that changes most request fields.
+
+A tool runner that resumes a turn also runs the turn's earlier tool calls, which are not in the message it yields, even after a `break` (unless they were in the `deferred_tool_calls` of an earlier runner on the same thread when you left its loop early). To choose which calls run, finish the turn with `send()` instead, then answer its calls in `thread.messages` yourself.
+
+If `send()` or `stream()` fails and `thread.messages` is longer than before the call, the thread kept your message. Call `send()` with no messages to try again, because sending the message again would repeat it. Otherwise, make the same call again. A retry can resend the whole history, so pass strings and lists, not open files, generators or paths that change.
+
+After an automatic resume fails or you leave its stream, trying again starts the call over, so output is billed again and tools can run again. The thread keeps that call's container, and its `system` and `tools` if it created the thread. If the call started that container, use `thread.update()` before you try again to set `container` to `None`, or to just `{"skills": [...]}` if it has skills. If you gave the thread a resumption token and it didn't keep your message, pass the token again.
+
 See [`examples/message_threads.py`](examples/message_threads.py).
+
+## Resuming a turn automatically
+
+`BetaAutoResumeMiddleware` finishes turns that stop early, so that one call returns the whole turn. When a response stops at `max_tokens`, the server timeout or `pause_turn`, the middleware sends another request that continues where the response stopped.
+
+```py
+from anthropic import Anthropic, BetaAutoResumeMiddleware
+
+client = Anthropic(middleware=[BetaAutoResumeMiddleware(max_resumes=3)])
+```
+
+- `max_resumes` is the most times to resume one turn. `should_resume` is a function that decides each time, and can be async with an async client. Pass one or both. A turn that reaches the limit is returned as it is.
+- To use other limits for one call, add another `BetaAutoResumeMiddleware` with `client.with_middleware()`. The last one added applies.
+- To turn it off for one call, pass `resumption={"type": "disabled"}`.
+- The API cannot resume most requests that have a small `max_tokens`, `stop_sequences`, an output format or a strict tool.
+- `max_tokens` and `timeout` apply to each request, not to the whole turn.
+- `usage` is the total of the turn. If more than one model served the turn, `usage` covers only the last one, and `usage.iterations` covers them all.
+- If a request that resumes the turn fails, the call raises its error.
+- If a block was cut off and the turn was not resumed, the block is in `incomplete_content`, not `content`.
+- With `parse()` or `stream()`, `parsed_output` is `None` for an answer that is still cut off, unless a complete text block came before it.
+- A [thread](#message-threads) resumes its turns within the same limits.
+- Add it to `middleware` or `with_middleware()` directly. If you wrap it in another middleware, threads do not resume and tool runners ignore its limits.
+- It does not apply to requests that set `thread` themselves, to `count_tokens()` or to batches. If one of these needs the `resumption-2026-10-08` beta, pass it in `betas`.
+- It cannot be combined with `BetaRefusalFallbackMiddleware`. To handle refusals, use the `fallbacks` request param, where it is available. Fallbacks are not tried once a turn resumes. With auto-resume on, a fallback model starts the text again instead of continuing it, so text before a `fallback` block can be repeated after it. To avoid showing it twice, clear the reply's displayed text since the last tool result when that block arrives, and send the history back unchanged. `text_stream` does not include the block, so read the stream's events instead.
 
 ## MCP Helpers
 

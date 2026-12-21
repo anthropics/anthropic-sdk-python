@@ -92,15 +92,19 @@ from ..organization.registration_pending_error_details import RegistrationPendin
 from ..organization.user_profile_cleared_error_details import UserProfileClearedErrorDetails
 from .claude_code_key_creator_not_member_error_details import ClaudeCodeKeyCreatorNotMemberErrorDetails
 from .request_json_values_limit_exceeded_error_details import RequestJSONValuesLimitExceededErrorDetails
+from ..beta.beta_resumption_token_invalid_error_details import BetaResumptionTokenInvalidErrorDetails
 from ..organization.compliance_api_in_use_error_details import ComplianceAPIInUseErrorDetails
 from ..organization.invite_already_exists_error_details import InviteAlreadyExistsErrorDetails
 from ..beta.beta_organization_not_eligible_error_details import BetaOrganizationNotEligibleErrorDetails
+from ..beta.beta_resumption_token_required_error_details import BetaResumptionTokenRequiredErrorDetails
+from ..beta.beta_resumption_token_unusable_error_details import BetaResumptionTokenUnusableErrorDetails
 from ..beta_external_key_provider_mismatch_error_details import BetaExternalKeyProviderMismatchErrorDetails
 from ..compaction_too_many_tool_references_error_details import CompactionTooManyToolReferencesErrorDetails
 from ..user_profile_billing_not_authorized_error_details import UserProfileBillingNotAuthorizedErrorDetails
 from ..beta.beta_human_review_not_available_error_details import BetaHumanReviewNotAvailableErrorDetails
 from ..beta.beta_invalid_config_type_change_error_details import BetaInvalidConfigTypeChangeErrorDetails
 from ..beta.beta_legal_attestation_required_error_details import BetaLegalAttestationRequiredErrorDetails
+from ..beta.beta_resumption_request_changed_error_details import BetaResumptionRequestChangedErrorDetails
 from .request_body_too_large_after_decoding_error_details import RequestBodyTooLargeAfterDecodingErrorDetails
 from ..beta.beta_environment_create_disabled_error_details import BetaEnvironmentCreateDisabledErrorDetails
 from ..beta.beta_environment_update_disabled_error_details import BetaEnvironmentUpdateDisabledErrorDetails
@@ -136,6 +140,7 @@ from ..beta.organization.beta_rbac_group_not_found_error_details import BetaRBAC
 from ..beta.organization.beta_repository_read_only_error_details import BetaRepositoryReadOnlyErrorDetails
 from ..organization.external_key_validation_failed_error_details import ExternalKeyValidationFailedErrorDetails
 from ..organization.rbac_group_grants_owner_access_error_details import RBACGroupGrantsOwnerAccessErrorDetails
+from ..beta.beta_resumption_token_check_unavailable_error_details import BetaResumptionTokenCheckUnavailableErrorDetails
 from ..beta.organization.apps.beta_tag_key_archived_error_details import BetaTagKeyArchivedErrorDetails
 from ..beta.organization.apps.beta_tag_key_not_list_error_details import BetaTagKeyNotListErrorDetails
 from ..beta.organization.beta_api_key_scope_missing_error_details import BetaAPIKeyScopeMissingErrorDetails
@@ -377,7 +382,12 @@ ErrorDetails: TypeAlias = Annotated[
         ScanFailedErrorDetails,
         ScanPendingErrorDetails,
         BetaMCPServerNameInvalidErrorDetails,
+        BetaResumptionRequestChangedErrorDetails,
+        BetaResumptionTokenInvalidErrorDetails,
+        BetaResumptionTokenRequiredErrorDetails,
+        BetaResumptionTokenUnusableErrorDetails,
         BetaOrganizationMCPServersDisabledErrorDetails,
+        BetaResumptionTokenCheckUnavailableErrorDetails,
         BetaEnvironmentCreateDisabledErrorDetails,
         BetaEnvironmentArchivedErrorDetails,
         BetaInvalidConfigTypeChangeErrorDetails,

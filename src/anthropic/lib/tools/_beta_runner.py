@@ -46,6 +46,7 @@ from .._tracing import (
 from ..streaming import BetaMessageStream, BetaAsyncMessageStream, ParsedBetaMessageStreamEvent
 from ...types.beta import (
     BetaMessage,
+    BetaContentBlock,
     BetaMessageParam,
     BetaToolUseBlock,
     BetaToolUnionParam,
@@ -113,6 +114,7 @@ _STOP_REASON_STEPS: dict[BetaStopReason, _Step] = {
     "end_turn": "stop",
     "stop_sequence": "stop",
     "max_tokens": "stop",
+    "server_timeout": "stop",
     "model_context_window_exceeded": "stop",
     "refusal": "stop",
     "schema_enforcement_failed": "stop",
@@ -210,7 +212,7 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         definition, or `None` once the name was removed. The thread's own tools are left alone, so the `tools` param
         stays as sent."""
 
-        self._helper_headers = merge_headers(
+        self._options["_helper_headers"] = merge_headers(
             helper_header("BetaToolRunner"),
             stainless_helper_header(
                 tools=[*self._runnable_tools().values(), *self._toolsets_by_family.values()],
@@ -275,12 +277,6 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
             input=tool_use.input,
             toolset_name=tool_use.toolset_name,
         )
-
-    def _turn_options(self, thread: ThreadT) -> TurnOverrides:
-        """The runner's request options for a turn on `thread`. A turn's `extra_headers` replace the thread's, so the
-        runner's helper tags go on top of the headers the turn sends without them."""
-        headers = self._options.get("extra_headers", thread._state.options.get("extra_headers", {}))
-        return {**self._options, "extra_headers": merge_headers(self._helper_headers, headers)}
 
     def set_messages_params(
         self,
@@ -406,24 +402,26 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
     def _prepare_compaction_after_final_turn(
         self, message: ParsedBetaMessage[ResponseFormatT]
     ) -> BetaCompactionConfigParam | None:
-        compaction = self._pending_compaction
-        if (
-            compaction is not None
-            and not self._messages_modified
-            and not self._appended_to_thread
-            and any(block.type == "tool_use" for block in message.content)
-        ):
+        if self._pending_compaction is None:
+            return None
+
+        if not self._messages_modified and not self._appended_to_thread and self._calls_to_answer(message):
             # A turn that was cut short can end with tool calls that are never run, and the API
             # can't compact a conversation whose last turn has an unanswered tool call.
-            log.warning(
-                "The pending compaction was skipped because the last turn (stop_reason=%r) ended with tool calls "
-                "whose results were not sent. Call `compact_before_next_turn()` again if you continue the "
-                "conversation.",
-                message.stop_reason,
-            )
-            self._pending_compaction = None
-            return None
-        return compaction
+            reason = "ended with tool calls whose results were not sent"
+        elif message.incomplete_content is not None and self._thread._state.ends_in_thinking_or_server_tool:
+            reason = "was cut short"
+        else:
+            return self._pending_compaction
+
+        log.warning(
+            "The pending compaction was skipped because the last turn (stop_reason=%r) %s. "
+            "Call `compact_before_next_turn()` again if you continue the conversation.",
+            message.stop_reason,
+            reason,
+        )
+        self._pending_compaction = None
+        return None
 
     def _register_compaction_response(
         self, thread: ThreadT, message: ParsedBetaMessage[ResponseFormatT], compacted_count: int
@@ -443,6 +441,7 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         response = message.to_param()
         appended = self._thread.messages[compacted_count:]
         self._thread._state.set_messages([response, *(m for m in appended if not same_message(m, response))])
+        self._thread._state._cut_off_message_count = 0
         return True
 
     def _hand_over_messages(self, reply: ParsedBetaMessage[ResponseFormatT]) -> None:
@@ -550,6 +549,32 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         # Not `append_messages()`, which also drops the cached tool call response.
         self._thread._state.append([{"role": "system", "content": self._pending_tool_changes}])
         self._pending_tool_changes = []
+
+    def _calls_to_answer(self, message: ParsedBetaMessage[ResponseFormatT] | None) -> list[BetaToolUseBlock]:
+        """The tool calls of the turn that `message` ends. With the resumption beta, the calls before a `fallback` block
+        get no result."""
+        if message is None:
+            return []
+
+        blocks = [*self._thread._state.blocks_resumed_by(message), *message.content]
+        return tool_calls(blocks, skip_before_fallback=message.incomplete_content is not None)
+
+    def _known_result(self, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam | None:
+        calls = self._eager_tool_calls
+        if calls is not None and (calls.is_held(tool_use) or tool_use.id in calls.results):
+            return calls.results.get(tool_use.id)
+        if tool_use.id not in self._thread._state.unreleased_call_ids:
+            return None
+
+        content = "The tool call was not run."
+        if tool_use.toolset_name is not None:
+            return toolset_result_block(tool_use, content, is_error=True)
+        return {"type": "tool_result", "tool_use_id": tool_use.id, "content": content, "is_error": True}
+
+    @property
+    def _resume_was_declined(self) -> bool:
+        """Whether the turn stopped early and `BetaAutoResumeMiddleware` did not resume it."""
+        return self._thread._state.next_token is not None and self._thread._auto_resume_middleware is not None
 
     def _should_stop(self) -> bool:
         if self._closed:
@@ -714,8 +739,9 @@ class BaseSyncToolRunner(
 
     def _steps(self) -> Generator[RunnerItemT, None, None]:
         """The runner's loop. `__run__` drives it, one step for each item."""
-        stop_reason: BetaStopReason | None = None
+        stop_reason: BetaStopReason | None = "pause_turn" if self._thread._state.next_turn_resumes else None
         while not self._should_stop():
+            self._thread._state.retry_resumable_turn(auto_resumes=self._thread._auto_resume_middleware is not None)
             self._send_pending_tool_changes(hold=stop_reason == "pause_turn")
             # The API can't compact a conversation that ends mid-turn, so a paused turn is resumed first.
             turn_paused = _determine_next_step_from_stop_reason(stop_reason) == "resume"
@@ -727,6 +753,8 @@ class BaseSyncToolRunner(
             self._sent_messages = self._messages = self._thread.messages
             with self._handle_request(self._thread) as item:
                 yield item
+                if self._eager_tool_calls is not None:
+                    self._eager_tool_calls.release()
                 message = self._get_last_message()
                 assert message is not None
 
@@ -743,6 +771,10 @@ class BaseSyncToolRunner(
             if next_step == "stop":
                 log.debug("Turn ended with stop_reason %r, exiting from tool runner loop.", message.stop_reason)
                 yield from self._compact_after_final_turn(message)
+                break
+
+            if self._resume_was_declined:
+                log.debug("The paused turn was not resumed, exiting from tool runner loop.")
                 break
 
             # On "resume" there is nothing to append: the history already holds the unfinished reply, or is the caller's.
@@ -785,11 +817,7 @@ class BaseSyncToolRunner(
         return response
 
     def _generate_tool_call_response(self) -> BetaUserMessageParam | None:
-        content = self._get_last_assistant_message_content()
-        if not content:
-            return None
-
-        tool_use_blocks = [block for block in content if block.type == "tool_use"]
+        tool_use_blocks = self._calls_to_answer(self._get_last_message())
         if not tool_use_blocks:
             return None
 
@@ -806,7 +834,7 @@ class BaseSyncToolRunner(
                     continue
                 # With `run_tools_eagerly`, the result of a member that ran while the reply streamed is kept, so that
                 # it doesn't run twice.
-                member_result = eager_calls.results.get(tool_use.id) if eager_calls is not None else None
+                member_result = self._known_result(tool_use)
                 if member_result is None:
                     member_result = self._run_toolset_member(tool_use)
                     if eager_calls is not None:
@@ -816,9 +844,7 @@ class BaseSyncToolRunner(
                 results.append(member_result)
                 continue
 
-            result: BetaToolResultBlockParam | None = None
-            if eager_calls is not None:
-                result = eager_calls.results.get(tool_use.id)
+            result: BetaToolResultBlockParam | None = self._known_result(tool_use)
             if result is None:
                 tool = tools_by_name.get(tool_use.name) if tool_use.name in available else None
                 if tool is None and tool_use.name in self._toolsets_by_family:
@@ -887,20 +913,6 @@ class BaseSyncToolRunner(
             return self._last_message()
         return self._last_message
 
-    def _get_last_assistant_message(self) -> ParsedBetaMessage[ResponseFormatT] | None:
-        last_message = self._get_last_message()
-        if last_message is None or last_message.role != "assistant" or not last_message.content:
-            return None
-
-        return last_message
-
-    def _get_last_assistant_message_content(self) -> list[ParsedBetaContentBlock[ResponseFormatT]] | None:
-        last_assistant_message = self._get_last_assistant_message()
-        if last_assistant_message is None:
-            return None
-
-        return last_assistant_message.content
-
 
 class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], ResponseFormatT]):
     @overload
@@ -953,7 +965,7 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
     def _handle_request(
         self, thread: BetaMessageThread[ResponseFormatT]
     ) -> Iterator[ParsedBetaMessage[ResponseFormatT]]:
-        message = thread.parse(**self._turn_options(thread))
+        message = thread.parse(**self._options)
         self._last_message = message
         yield message
 
@@ -1042,7 +1054,8 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         `tool_use` blocks.
 
         A call is in the list once its block has finished streaming, so read the list when you are done with the
-        stream. A call that has run is not in it. It is empty without `run_tools_eagerly`.
+        stream. A call that has run is not in it. It is empty without `run_tools_eagerly`. When the reply resumes a
+        turn that already has tool calls, those are in the list too, and no call runs while the reply streams.
 
         Held calls are listed whatever the reply's `stop_reason`, because `generate_tool_call_response()` runs them
         whatever it is. After `max_tokens` the input of the last call can be cut off.
@@ -1067,10 +1080,11 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         self, thread: BetaMessageThread[ResponseFormatT]
     ) -> Iterator[BetaMessageStream[ResponseFormatT]]:
         with ExitStack() as stack:
-            stream = stack.enter_context(thread.stream(**self._turn_options(thread)))
+            stream = stack.enter_context(thread.stream(**self._options))
             self._last_message = stream.get_final_message
             if self._run_tools_eagerly:
-                self._eager_tool_calls = EagerToolCalls()
+                waiting = tool_calls(thread._state.blocks_being_resumed, skip_before_fallback=True)
+                self._eager_tool_calls = EagerToolCalls(waiting, thread._state.unreleased_call_ids)
                 stream._iterator = self._run_tools_while_streaming(stream._iterator, self._eager_tool_calls)
             yield stream
 
@@ -1252,8 +1266,9 @@ class BaseAsyncToolRunner(
 
     async def _steps(self) -> AsyncGenerator[RunnerItemT, None]:
         """The runner's loop. `__run__` drives it, one step for each item."""
-        stop_reason: BetaStopReason | None = None
+        stop_reason: BetaStopReason | None = "pause_turn" if self._thread._state.next_turn_resumes else None
         while not self._should_stop():
+            self._thread._state.retry_resumable_turn(auto_resumes=self._thread._auto_resume_middleware is not None)
             self._send_pending_tool_changes(hold=stop_reason == "pause_turn")
             # The API can't compact a conversation that ends mid-turn, so a paused turn is resumed first.
             turn_paused = _determine_next_step_from_stop_reason(stop_reason) == "resume"
@@ -1267,6 +1282,8 @@ class BaseAsyncToolRunner(
             self._sent_messages = self._messages = self._thread.messages
             async with self._handle_request(self._thread) as item:
                 yield item
+                if self._eager_tool_calls is not None:
+                    self._eager_tool_calls.release()
                 message = await self._get_last_message()
                 assert message is not None
 
@@ -1285,6 +1302,10 @@ class BaseAsyncToolRunner(
                 async with aclosing(self._compact_after_final_turn(message)) as items:
                     async for item in items:
                         yield item
+                break
+
+            if self._resume_was_declined:
+                log.debug("The paused turn was not resumed, exiting from tool runner loop.")
                 break
 
             # On "resume" there is nothing to append: the history already holds the unfinished reply, or is the caller's.
@@ -1334,26 +1355,8 @@ class BaseAsyncToolRunner(
             return await self._last_message()
         return self._last_message
 
-    async def _get_last_assistant_message(self) -> ParsedBetaMessage[ResponseFormatT] | None:
-        last_message = await self._get_last_message()
-        if last_message is None or last_message.role != "assistant" or not last_message.content:
-            return None
-
-        return last_message
-
-    async def _get_last_assistant_message_content(self) -> list[ParsedBetaContentBlock[ResponseFormatT]] | None:
-        last_assistant_message = await self._get_last_assistant_message()
-        if last_assistant_message is None:
-            return None
-
-        return last_assistant_message.content
-
     async def _generate_tool_call_response(self) -> BetaUserMessageParam | None:
-        content = await self._get_last_assistant_message_content()
-        if not content:
-            return None
-
-        tool_use_blocks = [block for block in content if block.type == "tool_use"]
+        tool_use_blocks = self._calls_to_answer(await self._get_last_message())
         if not tool_use_blocks:
             return None
 
@@ -1370,7 +1373,7 @@ class BaseAsyncToolRunner(
                     continue
                 # With `run_tools_eagerly`, the result of a member that ran while the reply streamed is kept, so that
                 # it doesn't run twice.
-                member_result = eager_calls.results.get(tool_use.id) if eager_calls is not None else None
+                member_result = self._known_result(tool_use)
                 if member_result is None:
                     member_result = await self._run_toolset_member(tool_use)
                     if eager_calls is not None:
@@ -1380,9 +1383,7 @@ class BaseAsyncToolRunner(
                 results.append(member_result)
                 continue
 
-            result: BetaToolResultBlockParam | None = None
-            if eager_calls is not None:
-                result = eager_calls.results.get(tool_use.id)
+            result: BetaToolResultBlockParam | None = self._known_result(tool_use)
             if result is None:
                 tool = tools_by_name.get(tool_use.name) if tool_use.name in available else None
                 if tool is None and tool_use.name in self._toolsets_by_family:
@@ -1498,7 +1499,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
     async def _handle_request(
         self, thread: BetaAsyncMessageThread[ResponseFormatT]
     ) -> AsyncIterator[ParsedBetaMessage[ResponseFormatT]]:
-        message = await thread.parse(**self._turn_options(thread))
+        message = await thread.parse(**self._options)
         self._last_message = message
         yield message
 
@@ -1587,7 +1588,8 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         `tool_use` blocks.
 
         A call is in the list once its block has finished streaming, so read the list when you are done with the
-        stream. A call that has run is not in it. It is empty without `run_tools_eagerly`.
+        stream. A call that has run is not in it. It is empty without `run_tools_eagerly`. When the reply resumes a
+        turn that already has tool calls, those are in the list too, and no call runs while the reply streams.
 
         Held calls are listed whatever the reply's `stop_reason`, because `generate_tool_call_response()` runs them
         whatever it is. After `max_tokens` the input of the last call can be cut off.
@@ -1612,10 +1614,11 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         self, thread: BetaAsyncMessageThread[ResponseFormatT]
     ) -> AsyncIterator[BetaAsyncMessageStream[ResponseFormatT]]:
         async with AsyncExitStack() as stack:
-            stream = await stack.enter_async_context(thread.stream(**self._turn_options(thread)))
+            stream = await stack.enter_async_context(thread.stream(**self._options))
             self._last_message = stream.get_final_message
             if self._run_tools_eagerly:
-                self._eager_tool_calls = EagerToolCalls()
+                waiting = tool_calls(thread._state.blocks_being_resumed, skip_before_fallback=True)
+                self._eager_tool_calls = EagerToolCalls(waiting, thread._state.unreleased_call_ids)
                 stream._iterator = self._run_tools_while_streaming(stream._iterator, self._eager_tool_calls)
             yield stream
 
@@ -1672,17 +1675,30 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
             yield event
 
 
-class EagerToolCalls:
-    """The tool calls of one streamed reply, for a tool runner with `run_tools_eagerly`."""
+def tool_calls(
+    blocks: Iterable[BetaContentBlock | ParsedBetaContentBlock[Any]], *, skip_before_fallback: bool
+) -> list[BetaToolUseBlock]:
+    calls: list[BetaToolUseBlock] = []
+    for block in blocks:
+        if block.type == "tool_use":
+            calls.append(block)
+        elif block.type == "fallback" and skip_before_fallback:
+            calls = []
+    return calls
 
-    def __init__(self) -> None:
+
+class EagerToolCalls:
+    """The tool calls of one streamed reply, for a tool runner with `run_tools_eagerly`. If the reply resumes a
+    turn that already has tool calls, they are in `waiting`, and no call runs while the reply streams."""
+
+    def __init__(self, waiting: list[BetaToolUseBlock], unreleased_ids: set[str]) -> None:
         self.results: dict[str, BetaToolResultBlockParam] = {}
         """The result of each call that has run, by `tool_use` id."""
 
-        self._finished: list[BetaToolUseBlock] = []
+        self._finished = waiting
         """The `tool_use` blocks that have finished streaming, in the model's order."""
 
-        self._held_ids: set[str] = set()
+        self._held_ids = {tool_use.id for tool_use in waiting} - unreleased_ids
         """The ids of the calls that `defer_tool_call()` is holding."""
 
         self.waiting_toolsets: set[str] = set()
@@ -1691,13 +1707,26 @@ class EagerToolCalls:
         self._closed: BetaToolUseBlock | None = None
         """The last `tool_use` block to close, until the model moves on from it."""
 
-        self._fallback = False
-        """Whether a refusal has handed the reply to a fallback model."""
+        self._runs_early = not waiting
+        """Whether calls run while the reply streams. They stop once a fallback model takes over."""
+
+        self._unreleased_ids = unreleased_ids
+        self._released = False
+        self._mark_unreleased()
 
     def hold(self, tool_use: BetaToolUseBlock | str) -> None:
         tool_use_id = tool_use if isinstance(tool_use, str) else tool_use.id
-        if tool_use_id not in self.results:
+        if tool_use_id not in self.results and tool_use_id not in self._unreleased_ids:
             self._held_ids.add(tool_use_id)
+            self._mark_unreleased()
+
+    def _mark_unreleased(self) -> None:
+        if not self._released:
+            self._unreleased_ids.update(tool_use.id for tool_use in self.held())
+
+    def release(self) -> None:
+        self._released = True
+        self._unreleased_ids.difference_update(self._held_ids)
 
     def is_held(self, tool_use: BetaToolUseBlock) -> bool:
         return tool_use.id in self._held_ids
@@ -1706,6 +1735,8 @@ class EagerToolCalls:
         return [tool_use for tool_use in self._finished if tool_use.id in self._held_ids]
 
     def record(self, tool_use: BetaToolUseBlock, result: BetaToolResultBlockParam) -> None:
+        if self.is_held(tool_use):
+            self._unreleased_ids.discard(tool_use.id)
         self._held_ids.discard(tool_use.id)
         self.results[tool_use.id] = result
 
@@ -1717,13 +1748,16 @@ class EagerToolCalls:
         """
         if event.type == "content_block_stop":
             if event.content_block.type == "tool_use":
+                if event.content_block.id in self._unreleased_ids:
+                    self._runs_early = False
                 self._finished.append(event.content_block)
-                self._closed = None if self._fallback else event.content_block
+                self._mark_unreleased()
+                self._closed = event.content_block if self._runs_early else None
             return None
 
         if event.type == "content_block_start" and event.content_block.type == "fallback":
             # The refusal that led to the fallback may have cut off the call before it.
-            self._fallback = True
+            self._runs_early = False
             self._closed = None
             return None
 

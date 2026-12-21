@@ -2,6 +2,7 @@ from typing import Optional
 from typing_extensions import Literal
 
 from ..._models import BaseModel
+from .beta_refusal_stop_details_resumption import BetaRefusalStopDetailsResumption
 
 __all__ = ["BetaRefusalStopDetails"]
 
@@ -92,6 +93,13 @@ class BetaRefusalStopDetails(BaseModel):
     Populated when a fallback attempt could not be made (the fallback model's rate
     limit was exhausted, or it was overloaded); names the fallback model the caller
     can retry directly. Null otherwise.
+    """
+
+    resumption: Optional[BetaRefusalStopDetailsResumption] = None
+    """Whether another model can take over the turn with a token.
+
+    `null` when the request does not enable `resumption`. When it is set,
+    `fallback_credit_token` and `fallback_has_prefill_claim` are `null`.
     """
 
     type: Literal["refusal"]

@@ -105,10 +105,13 @@ from .types.organization.external_key_changed_error import ExternalKeyChangedErr
 from .types.organization.key_profile_mismatch_error import KeyProfileMismatchError
 from .types.organization.registration_pending_error import RegistrationPendingError
 from .types.organization.user_profile_cleared_error import UserProfileClearedError
+from .types.beta.beta_resumption_token_invalid_error import BetaResumptionTokenInvalidError
 from .types.organization.compliance_api_in_use_error import ComplianceAPIInUseError
 from .types.organization.invite_already_exists_error import InviteAlreadyExistsError
 from .types.shared.claude_code_version_too_old_error import ClaudeCodeVersionTooOldError
 from .types.beta.beta_organization_not_eligible_error import BetaOrganizationNotEligibleError
+from .types.beta.beta_resumption_token_required_error import BetaResumptionTokenRequiredError
+from .types.beta.beta_resumption_token_unusable_error import BetaResumptionTokenUnusableError
 from .types.beta_external_key_provider_mismatch_error import BetaExternalKeyProviderMismatchError
 from .types.compaction_too_many_tool_references_error import CompactionTooManyToolReferencesError
 from .types.shared.contract_spend_limit_reached_error import ContractSpendLimitReachedError
@@ -118,6 +121,7 @@ from .types.user_profile_billing_not_authorized_error import UserProfileBillingN
 from .types.beta.beta_human_review_not_available_error import BetaHumanReviewNotAvailableError
 from .types.beta.beta_invalid_config_type_change_error import BetaInvalidConfigTypeChangeError
 from .types.beta.beta_legal_attestation_required_error import BetaLegalAttestationRequiredError
+from .types.beta.beta_resumption_request_changed_error import BetaResumptionRequestChangedError
 from .types.shared.request_body_encoding_invalid_error import RequestBodyEncodingInvalidError
 from .types.beta.beta_environment_create_disabled_error import BetaEnvironmentCreateDisabledError
 from .types.beta.beta_environment_update_disabled_error import BetaEnvironmentUpdateDisabledError
@@ -158,6 +162,7 @@ from .types.beta.organization.beta_rbac_group_not_found_error import BetaRBACGro
 from .types.beta.organization.beta_repository_read_only_error import BetaRepositoryReadOnlyError
 from .types.organization.external_key_validation_failed_error import ExternalKeyValidationFailedError
 from .types.organization.rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError
+from .types.beta.beta_resumption_token_check_unavailable_error import BetaResumptionTokenCheckUnavailableError
 from .types.beta.organization.apps.beta_tag_key_archived_error import BetaTagKeyArchivedError
 from .types.beta.organization.apps.beta_tag_key_not_list_error import BetaTagKeyNotListError
 from .types.beta.organization.beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError
@@ -381,6 +386,10 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,
     (400, "request_json_values_limit_exceeded"): RequestJSONValuesLimitExceededError,
+    (400, "resumption_request_changed"): BetaResumptionRequestChangedError,
+    (400, "resumption_token_invalid"): BetaResumptionTokenInvalidError,
+    (400, "resumption_token_required"): BetaResumptionTokenRequiredError,
+    (400, "resumption_token_unusable"): BetaResumptionTokenUnusableError,
     (400, "scan_failed"): ScanFailedError,
     (400, "settings_document_limit_exceeded"): BetaSettingsDocumentLimitExceededError,
     (400, "settings_history_limit_exceeded"): BetaSettingsHistoryLimitExceededError,
@@ -486,6 +495,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (503, "storage_not_ready"): StorageNotReadyError,
     (503, "workspace_created_incomplete"): WorkspaceCreatedIncompleteError,
     (529, "compaction_unavailable"): CompactionUnavailableError,
+    (529, "resumption_token_check_unavailable"): BetaResumptionTokenCheckUnavailableError,
 }
 
 

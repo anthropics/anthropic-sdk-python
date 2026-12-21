@@ -506,6 +506,46 @@ def partial_tool_use_stream_response(id: str, text: str, *, tool_use_id: str) ->
     )
 
 
+def partial_tool_use_after_fallback_stream_response(id: str, *, tool_use_id: str) -> httpx2.Response:
+    """A streamed reply with a thinking block that closes as incomplete, a `fallback` block that takes its index, and a
+    `tool_use` block whose input is cut off before `content_block_stop`."""
+    content_events: list[Any] = [
+        (
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+            },
+        ),
+        ("content_block_stop", {"type": "content_block_stop", "index": 0, "incomplete": True}),
+        (
+            "content_block_start",
+            {"type": "content_block_start", "index": 0, "content_block": fallback_response(id).json()["content"][0]},
+        ),
+        ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+        (
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "tool_use", "id": tool_use_id, "name": "get_weather", "input": {}},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "input_json_delta", "partial_json": '{"location": "San'},
+            },
+        ),
+    ]
+    return httpx2.Response(
+        200, headers={"content-type": "text/event-stream"}, content=_sse_body(id, content_events=content_events)
+    )
+
+
 def interrupted_stream_response(
     id: str, text: str, *, error: type[httpx2.TransportError] | None = None
 ) -> httpx2.Response:

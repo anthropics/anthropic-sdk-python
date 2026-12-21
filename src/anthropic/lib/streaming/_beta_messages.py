@@ -31,7 +31,8 @@ from ._beta_types import (
     ParsedBetaContentBlockStopEvent,
 )
 from ..._streaming import Stream, AsyncStream
-from ...types.beta import BetaRawMessageStreamEvent
+from ...types.beta import BetaRawMessageStreamEvent, BetaIncompleteContentBlock
+from .._resumption import to_incomplete_content
 from ..._utils._utils import is_given
 from .._parse._response import ResponseFormatT, parse_text
 from ...types.beta.parsed_beta_message import ParsedBetaMessage, ParsedBetaContentBlock
@@ -165,7 +166,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
                 withhold_message_snapshot(self._raw_stream)
                 raise
             if sse_event.type == "content_block_stop":
-                self._completed_blocks += 1
+                self._completed_blocks = len(self.current_message_snapshot.content)
             elif sse_event.type == "message_stop":
                 self._message_complete = True
 
@@ -175,7 +176,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
 
     def __stream_text__(self) -> Iterator[str]:
         for chunk in self:
-            if chunk.type == "content_block_delta" and chunk.delta.type == "text_delta":
+            if chunk.type == "content_block_delta" and chunk.delta.type == "text_delta" and not chunk.replayed:
                 yield chunk.delta.text
 
 
@@ -342,7 +343,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
                 withhold_message_snapshot(self._raw_stream)
                 raise
             if sse_event.type == "content_block_stop":
-                self._completed_blocks += 1
+                self._completed_blocks = len(self.current_message_snapshot.content)
             elif sse_event.type == "message_stop":
                 self._message_complete = True
 
@@ -352,7 +353,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
 
     async def __stream_text__(self) -> AsyncIterator[str]:
         async for chunk in self:
-            if chunk.type == "content_block_delta" and chunk.delta.type == "text_delta":
+            if chunk.type == "content_block_delta" and chunk.delta.type == "text_delta" and not chunk.replayed:
                 yield chunk.delta.text
 
 
@@ -422,6 +423,7 @@ def build_events(
                         type="text",
                         text=event.delta.text,
                         snapshot=content_block.text,
+                        replayed=event.replayed,
                     )
                 )
         elif event.delta.type == "input_json_delta":
@@ -432,6 +434,7 @@ def build_events(
                         type="input_json",
                         partial_json=event.delta.partial_json,
                         snapshot=content_block.input,
+                        replayed=event.replayed,
                     )
                 )
         elif event.delta.type == "citations_delta":
@@ -443,6 +446,7 @@ def build_events(
                         citation=event.delta.citation,
                         # a copy, so citations accumulated later don't show up in this event's snapshot
                         snapshot=list(content_block.citations or []),
+                        replayed=event.replayed,
                     )
                 )
         elif event.delta.type == "thinking_delta":
@@ -453,6 +457,7 @@ def build_events(
                         type="thinking",
                         thinking=event.delta.thinking,
                         snapshot=content_block.thinking,
+                        replayed=event.replayed,
                     )
                 )
         elif event.delta.type == "signature_delta":
@@ -480,16 +485,19 @@ def build_events(
             if TYPE_CHECKING:  # type: ignore[unreachable]
                 assert_never(event.delta)
     elif event.type == "content_block_stop":
-        content_block = message_snapshot.content[event.index]
-
-        event_to_fire = build(
-            ParsedBetaContentBlockStopEvent[ResponseFormatT],
-            type="content_block_stop",
-            index=event.index,
-            content_block=content_block,
+        blocks = (
+            (message_snapshot.incomplete_content or []) if event.incomplete else [message_snapshot.content[event.index]]
         )
-
-        events_to_fire.append(event_to_fire)
+        for block in blocks:
+            events_to_fire.append(
+                build(
+                    ParsedBetaContentBlockStopEvent[ResponseFormatT],
+                    type="content_block_stop",
+                    index=event.index,
+                    content_block=block,
+                    incomplete=event.incomplete,
+                )
+            )
     else:
         events_to_fire.append(cast("ParsedBetaMessageStreamEvent[ResponseFormatT]", event))
 
@@ -552,6 +560,8 @@ def accumulate_event(
         raise RuntimeError(f'Unexpected event order, got {event.type} before "message_start"')
 
     if event.type == "content_block_start":
+        if current_snapshot.incomplete_content:
+            current_snapshot.incomplete_content = []
         current_snapshot.content.append(
             cast(
                 Any,  # Pydantic does not support generic unions at runtime
@@ -610,7 +620,13 @@ def accumulate_event(
                 assert_never(event.delta)
     elif event.type == "content_block_stop":
         content_block = current_snapshot.content[event.index]
-        if content_block.type == "text" and is_given(output_format):
+        if event.incomplete:
+            del current_snapshot.content[event.index]
+            incomplete = to_incomplete_content(content_block.to_dict(), json_bufs.pop(event.index, b"").decode())
+            current_snapshot.incomplete_content = construct_type_unchecked(
+                type_=list[BetaIncompleteContentBlock], value=incomplete
+            )
+        elif content_block.type == "text" and is_given(output_format):
             content_block.parsed_output = parse_text(content_block.text, output_format)
     elif event.type == "message_delta":
         current_snapshot.stop_reason = event.delta.stop_reason
