@@ -28,19 +28,18 @@ def main() -> None:
     )
     print("Created session:", session.id)
 
-    # Send a prompt and stream events until the session goes idle
+    # Open the stream first: it only delivers events emitted after it opens.
     print("Streaming events:")
-    anthropic.beta.sessions.events.send(
-        session.id,
-        events=[
-            {
-                "type": "user.message",
-                "content": [{"type": "text", "text": "Hello Claude!"}],
-            }
-        ],
-    )
-
     with anthropic.beta.sessions.events.stream(session.id) as stream:
+        anthropic.beta.sessions.events.send(
+            session.id,
+            events=[
+                {
+                    "type": "user.message",
+                    "content": [{"type": "text", "text": "Hello Claude!"}],
+                }
+            ],
+        )
         for event in stream:
             print(event.to_json(indent=2))
             if event.type == "session.status_idle":
