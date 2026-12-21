@@ -390,27 +390,28 @@ class BetaLocalFilesystemMemoryTool(BetaAbstractMemoryTool):
     def str_replace(self, command: BetaMemoryTool20250818StrReplaceCommand) -> str:
         content = self._read(command.path)
 
-        count = content.count(command.old_str)
-        if count == 0:
+        matching_positions: List[int] = []
+        start = 0
+        while True:
+            pos = content.find(command.old_str, start)
+            if pos == -1:
+                break
+            matching_positions.append(pos)
+            start = pos + 1
+
+        if not matching_positions:
             raise ToolError(
                 f"No replacement was performed, old_str `{command.old_str}` did not appear verbatim in {command.path}."
             )
-        elif count > 1:
-            matching_lines: List[int] = []
-            start = 0
-            while True:
-                pos = content.find(command.old_str, start)
-                if pos == -1:
-                    break
-                matching_lines.append(content[:pos].count("\n") + 1)
-                start = pos + 1
+        if len(matching_positions) > 1:
+            matching_lines = [content[:p].count("\n") + 1 for p in matching_positions]
             raise ToolError(
                 f"No replacement was performed. Multiple occurrences of old_str `{command.old_str}` in lines: {', '.join(map(str, matching_lines))}. Please ensure it is unique"
             )
 
-        pos = content.find(command.old_str)
+        pos = matching_positions[0]
         changed_line_index = content[:pos].count("\n")
-        new_content = content.replace(command.old_str, command.new_str)
+        new_content = content.replace(command.old_str, command.new_str, 1)
         self._write(command.path, new_content)
 
         new_lines = new_content.split("\n")
