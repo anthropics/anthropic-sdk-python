@@ -54,6 +54,7 @@ from ...types.beta import (
     BetaRequestToolAdditionBlockParam,
 )
 from ._tool_params import to_tool_params
+from ..._exceptions import AnthropicError
 from ..._base_client import merge_headers
 from ._tool_dispatch import (
     tool_family,
@@ -764,7 +765,8 @@ class BaseSyncToolRunner(
         """
         consume_sync_iterator(self)
         last_message = self._get_last_message()
-        assert last_message is not None
+        if last_message is None:
+            raise AnthropicError("The tool runner finished without receiving a message.")
         return last_message
 
     def generate_tool_call_response(self) -> BetaUserMessageParam | None:
@@ -1308,7 +1310,8 @@ class BaseAsyncToolRunner(
         """
         await consume_async_iterator(self)
         last_message = await self._get_last_message()
-        assert last_message is not None
+        if last_message is None:
+            raise AnthropicError("The tool runner finished without receiving a message.")
         return last_message
 
     async def generate_tool_call_response(self) -> BetaUserMessageParam | None:
