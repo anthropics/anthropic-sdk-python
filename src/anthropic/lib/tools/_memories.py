@@ -334,7 +334,21 @@ class SessionMemoryStores:
             return Path(resource.mount_path)
         # No mount_path at all: nothing points the agent anywhere, so the
         # workdir is as good a home as any.
-        return Path(self._workdir) / "memory" / (resource.name or resource.memory_store_id)
+        folder_name = resource.name or resource.memory_store_id
+        if (
+            not folder_name
+            or folder_name in {".", ".."}
+            or "/" in folder_name
+            or "\\" in folder_name
+            or "\x00" in folder_name
+            or Path(folder_name).is_absolute()
+            or Path(folder_name).parts != (folder_name,)
+        ):
+            raise SessionMemoryError(
+                f"memory store name is not a safe directory name: {folder_name!r} "
+                f"(memory_store_id={resource.memory_store_id})"
+            )
+        return Path(self._workdir) / "memory" / folder_name
 
     def _parent_of(self, folder: Path) -> Root:
         """The directory that holds `folder`, created if it is missing."""

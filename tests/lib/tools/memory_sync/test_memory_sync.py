@@ -378,6 +378,58 @@ async def test_an_unclean_mount_path_fails_the_download(tmp_path: Path, bad: str
     assert stores.read_only_roots == []
 
 
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "../../escaped_rel",
+        "/tmp/escaped_abs",
+        "..",
+        ".",
+        "sub/dir",
+        "..\\..\\escaped_win",
+        "notes\x00evil",
+    ],
+)
+@pytest.mark.asyncio()
+async def test_an_unsafe_fallback_store_name_fails_the_download(tmp_path: Path, bad_name: str) -> None:
+    """When `mount_path` is omitted, `resource.name` must be a single safe
+    directory name under `{workdir}/memory/` — never a traversal or absolute
+    path that escapes the working directory."""
+    client, server = fake_anthropic({"note.md": "v1"}, mount_path=None)
+    session = await client.beta.sessions.retrieve("s1")
+    session.resources[0].name = bad_name
+    stores = SessionMemoryStores(client, workdir=tmp_path / "wd")
+
+    with pytest.raises(SessionMemoryError, match="not a safe directory name"):
+        await stores.download(session)
+
+    assert not (tmp_path / "wd").exists()
+    assert not (tmp_path / "escaped_rel").exists()
+    assert server.received == []
+    assert stores.roots == []
+    assert stores.read_only_roots == []
+
+
+@pytest.mark.parametrize("bad_id", ["../../escaped_id", "/tmp/escaped_id", "", ".."])
+@pytest.mark.asyncio()
+async def test_an_unsafe_fallback_store_id_fails_the_download(tmp_path: Path, bad_id: str) -> None:
+    """When both `mount_path` and `name` are omitted, `memory_store_id` is
+    validated with the same single-segment confinement rule."""
+    client, server = fake_anthropic({"note.md": "v1"}, mount_path=None)
+    session = await client.beta.sessions.retrieve("s1")
+    session.resources[0].name = None
+    session.resources[0].memory_store_id = bad_id
+    stores = SessionMemoryStores(client, workdir=tmp_path / "wd")
+
+    with pytest.raises(SessionMemoryError, match="not a safe directory name"):
+        await stores.download(session)
+
+    assert not (tmp_path / "wd").exists()
+    assert server.received == []
+    assert stores.roots == []
+    assert stores.read_only_roots == []
+
+
 @pytest.mark.asyncio()
 async def test_prefix_items_and_foreign_resources_leave_no_trace(tmp_path: Path) -> None:
     """Only `memory_store` resources are downloaded and only `memory`
