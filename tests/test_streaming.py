@@ -14,6 +14,7 @@ from anthropic import (
     APITimeoutError,
     APIConnectionError,
 )
+from anthropic._streaming import SSEDecoder
 from anthropic._response import (
     APIResponse,
     AsyncAPIResponse,
@@ -597,3 +598,18 @@ def make_stream_iterator(
         client=async_client,
         response=httpx2.Response(200, content=to_aiter(content), request=httpx2.Request("GET", "https://example.com")),
     ).__stream__()
+
+
+def test_iter_chunks_terminator_split_across_lines() -> None:
+    # The boundary can straddle two lines, so the check cannot be per-line only.
+    decoder = SSEDecoder()
+    assert list(decoder._iter_chunks(iter([b"data: a\n", b"\n"]))) == [b"data: a\n\n"]
+    assert list(decoder._iter_chunks(iter([b"data: a\r\n", b"\r\n"]))) == [b"data: a\r\n\r\n"]
+
+
+def test_iter_chunks_large_event_is_linear() -> None:
+    line = b"a" * 1023 + b"\n"
+    chunks = [b"data: " + line] + [line] * 4095 + [b"\n"]
+    out = list(SSEDecoder()._iter_chunks(iter(chunks)))
+    assert len(out) == 1
+    assert len(out[0]) == len(b'data: ') + 1024 * 4096 + 1
