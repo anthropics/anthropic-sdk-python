@@ -144,6 +144,15 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        if (
+            self.project_id is None
+            and _requires_project_id(options)
+            and not self.credentials
+            and self.access_token is None
+        ):
+            self.credentials, project_id = load_auth(project_id=self.project_id)
+            if not self.project_id:
+                self.project_id = project_id
         return _prepare_options(options, project_id=self.project_id, region=self.region)
 
     @override
@@ -311,6 +320,15 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        if (
+            self.project_id is None
+            and _requires_project_id(options)
+            and not self.credentials
+            and self.access_token is None
+        ):
+            self.credentials, project_id = await asyncify(load_auth)(project_id=self.project_id)
+            if not self.project_id:
+                self.project_id = project_id
         return _prepare_options(options, project_id=self.project_id, region=self.region)
 
     @override
@@ -394,6 +412,15 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         ```
         """
         return self.copy(middleware=[*self._middleware, *middleware])
+
+
+def _requires_project_id(options: FinalRequestOptions) -> bool:
+    return options.method == "post" and options.url in {
+        "/v1/messages",
+        "/v1/messages?beta=true",
+        "/v1/messages/count_tokens",
+        "/v1/messages/count_tokens?beta=true",
+    }
 
 
 def _prepare_options(input_options: FinalRequestOptions, *, project_id: str | None, region: str) -> FinalRequestOptions:

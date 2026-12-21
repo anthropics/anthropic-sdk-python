@@ -307,3 +307,186 @@ class TestAsyncAnthropicVertex:
     def test_beta_messages_helpers_are_bound(self) -> None:
         for name in ("create", "parse", "stream", "tool_runner", "count_tokens"):
             assert callable(getattr(self.client.beta.messages, name))
+
+
+def _adc_stub(calls: list[str | None], *, default_project_id: str = "adc-project-123", token: str = "adc-token") -> Any:
+    def _load_auth(*, project_id: str | None) -> tuple[Any, str]:
+        calls.append(project_id)
+        return Credentials(token=token), default_project_id if project_id is None else project_id
+
+    return _load_auth
+
+
+def test_sync_resolves_project_id_from_adc_on_messages_create(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return _vertex_message([{"type": "text", "text": "hello"}], "end_turn")
+
+    client = AnthropicVertex(
+        region="us-east5",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    for _ in range(2):
+        msg = client.messages.create(
+            max_tokens=16,
+            model="claude-haiku-4-5@20251001",
+            messages=[{"role": "user", "content": "hi"}],
+        )
+        assert msg.stop_reason == "end_turn"
+
+    assert client.project_id == "adc-project-123"
+    assert load_calls == [None]
+    assert len(seen) == 2
+    for req in seen:
+        assert (
+            str(req.url)
+            == "https://us-east5-aiplatform.googleapis.com/v1/projects/adc-project-123/locations/us-east5/publishers/anthropic/models/claude-haiku-4-5@20251001:rawPredict"
+        )
+        assert req.headers["Authorization"] == "Bearer adc-token"
+
+
+def test_sync_resolves_project_id_from_adc_on_count_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"input_tokens": 42})
+
+    client = AnthropicVertex(
+        region="us-east5",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    result = client.messages.count_tokens(
+        model="claude-haiku-4-5@20251001",
+        messages=[{"role": "user", "content": "hi"}],
+    )
+
+    assert result.input_tokens == 42
+    assert client.project_id == "adc-project-123"
+    assert load_calls == [None]
+    assert len(seen) == 1
+    assert (
+        str(seen[0].url)
+        == "https://us-east5-aiplatform.googleapis.com/v1/projects/adc-project-123/locations/us-east5/publishers/anthropic/models/count-tokens:rawPredict"
+    )
+    assert seen[0].headers["Authorization"] == "Bearer adc-token"
+
+
+@pytest.mark.asyncio()
+async def test_async_resolves_project_id_from_adc_on_messages_create(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return _vertex_message([{"type": "text", "text": "hello"}], "end_turn")
+
+    client = AsyncAnthropicVertex(
+        region="us-east5",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+    for _ in range(2):
+        msg = await client.messages.create(
+            max_tokens=16,
+            model="claude-haiku-4-5@20251001",
+            messages=[{"role": "user", "content": "hi"}],
+        )
+        assert msg.stop_reason == "end_turn"
+
+    assert client.project_id == "adc-project-123"
+    assert load_calls == [None]
+    assert len(seen) == 2
+    for req in seen:
+        assert (
+            str(req.url)
+            == "https://us-east5-aiplatform.googleapis.com/v1/projects/adc-project-123/locations/us-east5/publishers/anthropic/models/claude-haiku-4-5@20251001:rawPredict"
+        )
+        assert req.headers["Authorization"] == "Bearer adc-token"
+
+
+@pytest.mark.asyncio()
+async def test_async_resolves_project_id_from_adc_on_count_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"input_tokens": 42})
+
+    client = AsyncAnthropicVertex(
+        region="us-east5",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+    result = await client.messages.count_tokens(
+        model="claude-haiku-4-5@20251001",
+        messages=[{"role": "user", "content": "hi"}],
+    )
+
+    assert result.input_tokens == 42
+    assert client.project_id == "adc-project-123"
+    assert load_calls == [None]
+    assert len(seen) == 1
+    assert (
+        str(seen[0].url)
+        == "https://us-east5-aiplatform.googleapis.com/v1/projects/adc-project-123/locations/us-east5/publishers/anthropic/models/count-tokens:rawPredict"
+    )
+    assert seen[0].headers["Authorization"] == "Bearer adc-token"
+
+
+def test_sync_access_token_without_project_id_does_not_load_adc(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    client = AnthropicVertex(region="us-east5", access_token="manual-token")
+    with pytest.raises(RuntimeError, match="No project_id was given"):
+        client.messages.create(
+            max_tokens=16,
+            model="claude-haiku-4-5@20251001",
+            messages=[{"role": "user", "content": "hi"}],
+        )
+
+    assert load_calls == []
+
+
+def test_sync_resolves_project_id_from_adc_with_custom_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
+    load_calls: list[str | None] = []
+    monkeypatch.setattr("anthropic._cloud_clients.vertex._client.load_auth", _adc_stub(load_calls))
+
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return _vertex_message([{"type": "text", "text": "hello"}], "end_turn")
+
+    client = AnthropicVertex(
+        region="us-east5",
+        default_headers={"Authorization": "Bearer caller-token"},
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    client.messages.create(
+        max_tokens=16,
+        model="claude-haiku-4-5@20251001",
+        messages=[{"role": "user", "content": "hi"}],
+    )
+
+    assert client.project_id == "adc-project-123"
+    assert load_calls == [None]
+    assert seen[0].headers["Authorization"] == "Bearer caller-token"
