@@ -27,8 +27,9 @@ from contextlib import (
     contextmanager,
     asynccontextmanager,
 )
-from collections.abc import Iterable, Sequence, Generator, AsyncGenerator
-from typing_extensions import Literal, TypedDict, override
+from dataclasses import dataclass
+from collections.abc import Iterable, Sequence, Awaitable, Generator, AsyncGenerator
+from typing_extensions import Literal, TypeAlias, TypedDict, override
 
 import httpx2
 from opentelemetry.trace import Span
@@ -81,11 +82,14 @@ from ._toolsets._sanitize import quoted_name
 from ..threads._beta_threads import BetaMessageThread, BetaAsyncMessageThread
 from ..threads._thread_state import same_message
 from ...types.beta.beta_stop_reason import BetaStopReason
+from ...types.beta.beta_tool_use_block import Caller
 from ...types.beta.parsed_beta_message import ResponseFormatT, ParsedBetaMessage, ParsedBetaContentBlock
 from ...types.beta.message_create_params import ParseMessageCreateParamsBase
+from ...types.beta.beta_server_tool_caller import BetaServerToolCaller
 from ...types.beta.beta_output_config_param import BetaOutputConfigParam
 from ...types.beta.beta_compaction_config_param import BetaCompactionConfigParam
 from ...types.beta.beta_tool_result_block_param import BetaToolResultBlockParam
+from ...types.beta.beta_server_tool_caller_20260120 import BetaServerToolCaller20260120
 
 if TYPE_CHECKING:
     from types import AsyncGeneratorType
@@ -169,6 +173,43 @@ def _without_compaction_incompatible_params(params: ThreadFields) -> Dict[str, A
     return trimmed
 
 
+@dataclass(frozen=True)
+class BetaToolDispatchContext:
+    """Context passed to a tool runner's `tool_dispatch_hook`."""
+
+    tool_use: BetaToolUseBlock
+    """The `tool_use` block being dispatched, including `tool_use.caller`."""
+
+    container_id: str | None
+    """The active container ID for this turn (`message.container.id` or request `container`), if any."""
+
+    state: dict[str, Any]
+    """Runner-scoped mutable state shared across tool calls and turns in this run."""
+
+    @property
+    def caller(self) -> Caller | None:
+        """Shorthand for `self.tool_use.caller`."""
+        return self.tool_use.caller
+
+    @property
+    def caller_tool_id(self) -> str | None:
+        """The `caller.tool_id` for programmatic (server-tool / container) invocations, or `None` for direct calls."""
+        caller = self.tool_use.caller
+        if isinstance(caller, (BetaServerToolCaller, BetaServerToolCaller20260120)):
+            return caller.tool_id
+        return None
+
+
+BetaToolDispatchHook: TypeAlias = Callable[
+    [BetaToolDispatchContext, Callable[[], BetaToolResultBlockParam]],
+    BetaToolResultBlockParam,
+]
+BetaAsyncToolDispatchHook: TypeAlias = Callable[
+    [BetaToolDispatchContext, Callable[[], Awaitable[BetaToolResultBlockParam]]],
+    Awaitable[BetaToolResultBlockParam] | BetaToolResultBlockParam,
+]
+
+
 class RequestOptions(TypedDict, total=False):
     extra_headers: Headers | None
     extra_query: Query | None
@@ -238,6 +279,28 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         self._running_eager_tool = False
         """Whether a tool is running inside a read of a streamed reply. The loop is then suspended, and closing it
         would close the reply under that read, so a close from such a tool only stops the loop at its next step."""
+
+        self._dispatch_state: dict[str, Any] = {}
+        """Runner-scoped mutable state passed to `tool_dispatch_hook` across turns."""
+
+        self._current_container_id: str | None = self._container_id_from_params()
+        """The container ID active for the current turn, updated from request params, replies, or stream events."""
+
+    def _container_id_from_params(self) -> str | None:
+        container = self._params.get("container")
+        if isinstance(container, str):
+            return container
+        if is_mapping(container):
+            container_id = container.get("id")
+            if isinstance(container_id, str):
+                return container_id
+        return None
+
+    def _update_container_from_event(self, event: ParsedBetaMessageStreamEvent[Any]) -> None:
+        if event.type == "message_start" and event.message.container is not None:
+            self._current_container_id = event.message.container.id
+        elif event.type == "message_delta" and event.delta.container is not None:
+            self._current_container_id = event.delta.container.id
 
     @property
     def _params(self) -> ParseMessageCreateParamsBase[ResponseFormatT]:
@@ -624,6 +687,7 @@ class BaseSyncToolRunner(
         tools: Iterable[BetaRunnableTool | BetaRunnableToolset] | None,
         client: Anthropic | None,
         max_iterations: int | None,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None:
         if thread is None and params is not None and tools is not None and client is not None:
             validate_output_config_conflict(params.get("output_config", omit), params.get("output_format"))
@@ -634,6 +698,7 @@ class BaseSyncToolRunner(
             raise constructor_arguments_error(thread=thread, params=params, tools=tools, client=client)
 
         super().__init__(thread=thread, options=options, tools=tools or (), max_iterations=max_iterations)
+        self._tool_dispatch_hook = tool_dispatch_hook
         self._iterator = self.__run__()
         self._last_message: (
             Callable[[], ParsedBetaMessage[ResponseFormatT]] | ParsedBetaMessage[ResponseFormatT] | None
@@ -785,9 +850,12 @@ class BaseSyncToolRunner(
         return response
 
     def _generate_tool_call_response(self) -> BetaUserMessageParam | None:
-        content = self._get_last_assistant_message_content()
-        if not content:
+        last_message = self._get_last_assistant_message()
+        if last_message is None or not last_message.content:
             return None
+        if last_message.container is not None:
+            self._current_container_id = last_message.container.id
+        content = last_message.content
 
         tool_use_blocks = [block for block in content if block.type == "tool_use"]
         if not tool_use_blocks:
@@ -851,13 +919,20 @@ class BaseSyncToolRunner(
 
         return {"role": "user", "content": results}
 
-    def _run_tool(self, tool: BetaRunnableTool, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
+    def _dispatch_with_hook(
+        self,
+        tool_use: BetaToolUseBlock,
+        call_next: Callable[[], BetaToolResultBlockParam],
+    ) -> BetaToolResultBlockParam:
+        if self._tool_dispatch_hook is None:
+            return call_next()
+        ctx = BetaToolDispatchContext(
+            tool_use=tool_use,
+            container_id=self._current_container_id,
+            state=self._dispatch_state,
+        )
         try:
-            return {
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_result_content(tool.call(tool_use.input)),
-            }
+            return self._tool_dispatch_hook(ctx, call_next)
         except ToolError as exc:
             return {
                 "type": "tool_result",
@@ -865,21 +940,39 @@ class BaseSyncToolRunner(
                 "content": tool_error_content(exc),
                 "is_error": True,
             }
-        except Exception as exc:
-            log.exception(f"Error occurred while calling tool: {tool.name}", exc_info=exc)
-            return {
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_error_content(exc),
-                "is_error": True,
-            }
+
+    def _run_tool(self, tool: BetaRunnableTool, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
+        def _invoke() -> BetaToolResultBlockParam:
+            try:
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_result_content(tool.call(tool_use.input)),
+                }
+            except ToolError as exc:
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_error_content(exc),
+                    "is_error": True,
+                }
+            except Exception as exc:
+                log.exception(f"Error occurred while calling tool: {tool.name}", exc_info=exc)
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_error_content(exc),
+                    "is_error": True,
+                }
+
+        return self._dispatch_with_hook(tool_use, _invoke)
 
     def _run_toolset_member(self, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
         toolset = self._toolset_for(tool_use)
         if toolset is None:
             return self._toolset_not_found_result(tool_use)
         with self._tool_use_span(self._client, toolset, tool_use) as run:
-            run.result = result = toolset.tool_result(tool_use)
+            run.result = result = self._dispatch_with_hook(tool_use, lambda: toolset.tool_result(tool_use))
         return result
 
     def _get_last_message(self) -> ParsedBetaMessage[ResponseFormatT] | None:
@@ -910,6 +1003,7 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
         thread: BetaMessageThread[ResponseFormatT],
         options: TurnOverrides,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None: ...
 
     @overload
@@ -921,6 +1015,7 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
         tools: Iterable[BetaRunnableTool | BetaRunnableToolset],
         client: Anthropic,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None: ...
 
     def __init__(
@@ -932,6 +1027,7 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
         tools: Iterable[BetaRunnableTool | BetaRunnableToolset] | None = None,
         client: Anthropic | None = None,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
         `params`. Pass either `thread`, or `params`, `tools` and `client`.
@@ -943,9 +1039,17 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
             tools: The tools and toolsets to run.
             client: The client that sends the requests.
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
+            tool_dispatch_hook: Optional hook invoked around each tool or toolset dispatch with `BetaToolDispatchContext`
+                (exposing `tool_use.caller`, `container_id`, and runner-scoped `state`) and `call_next`.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
 
     @override
@@ -953,7 +1057,10 @@ class BetaToolRunner(BaseSyncToolRunner[ParsedBetaMessage[ResponseFormatT], Resp
     def _handle_request(
         self, thread: BetaMessageThread[ResponseFormatT]
     ) -> Iterator[ParsedBetaMessage[ResponseFormatT]]:
+        self._current_container_id = self._container_id_from_params()
         message = thread.parse(**self._turn_options(thread))
+        if message.container is not None:
+            self._current_container_id = message.container.id
         self._last_message = message
         yield message
 
@@ -967,6 +1074,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         options: TurnOverrides,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None: ...
 
     @overload
@@ -979,6 +1087,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         client: Anthropic,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None: ...
 
     def __init__(
@@ -991,6 +1100,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         client: Anthropic | None = None,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
         `params`. Pass either `thread`, or `params`, `tools` and `client`.
@@ -1004,9 +1114,17 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
             run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes. See
                 `client.beta.messages.tool_runner()`.
+            tool_dispatch_hook: Optional hook invoked around each tool or toolset dispatch with `BetaToolDispatchContext`
+                (exposing `tool_use.caller`, `container_id`, and runner-scoped `state`) and `call_next`.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
         self._run_tools_eagerly = run_tools_eagerly
 
@@ -1066,6 +1184,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
     def _handle_request(
         self, thread: BetaMessageThread[ResponseFormatT]
     ) -> Iterator[BetaMessageStream[ResponseFormatT]]:
+        self._current_container_id = self._container_id_from_params()
         with ExitStack() as stack:
             stream = stack.enter_context(thread.stream(**self._turn_options(thread)))
             self._last_message = stream.get_final_message
@@ -1083,6 +1202,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         moved_on_from: BetaToolUseBlock | None = None
         # The next event is read first, so that no call runs once reading the reply has failed.
         for event in events:
+            self._update_container_from_event(event)
             if moved_on_from is not None:
                 name = moved_on_from.name
                 family = moved_on_from.toolset_name
@@ -1143,6 +1263,7 @@ class BaseAsyncToolRunner(
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset] | None,
         client: AsyncAnthropic | None,
         max_iterations: int | None,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None:
         if thread is None and params is not None and tools is not None and client is not None:
             validate_output_config_conflict(params.get("output_config", omit), params.get("output_format"))
@@ -1153,6 +1274,7 @@ class BaseAsyncToolRunner(
             raise constructor_arguments_error(thread=thread, params=params, tools=tools, client=client)
 
         super().__init__(thread=thread, options=options, tools=tools or (), max_iterations=max_iterations)
+        self._tool_dispatch_hook = tool_dispatch_hook
         self._iterator = self.__run__()
         self._last_message: (
             Callable[[], Coroutine[None, None, ParsedBetaMessage[ResponseFormatT]]]
@@ -1349,9 +1471,12 @@ class BaseAsyncToolRunner(
         return last_assistant_message.content
 
     async def _generate_tool_call_response(self) -> BetaUserMessageParam | None:
-        content = await self._get_last_assistant_message_content()
-        if not content:
+        last_message = await self._get_last_assistant_message()
+        if last_message is None or not last_message.content:
             return None
+        if last_message.container is not None:
+            self._current_container_id = last_message.container.id
+        content = last_message.content
 
         tool_use_blocks = [block for block in content if block.type == "tool_use"]
         if not tool_use_blocks:
@@ -1415,13 +1540,23 @@ class BaseAsyncToolRunner(
 
         return {"role": "user", "content": results}
 
-    async def _run_tool(self, tool: BetaAsyncRunnableTool, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
+    async def _dispatch_with_hook(
+        self,
+        tool_use: BetaToolUseBlock,
+        call_next: Callable[[], Awaitable[BetaToolResultBlockParam]],
+    ) -> BetaToolResultBlockParam:
+        if self._tool_dispatch_hook is None:
+            return await call_next()
+        ctx = BetaToolDispatchContext(
+            tool_use=tool_use,
+            container_id=self._current_container_id,
+            state=self._dispatch_state,
+        )
         try:
-            return {
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_result_content(await tool.call(tool_use.input)),
-            }
+            result = self._tool_dispatch_hook(ctx, call_next)
+            if inspect.isawaitable(result):
+                return await result
+            return result
         except ToolError as exc:
             return {
                 "type": "tool_result",
@@ -1429,21 +1564,39 @@ class BaseAsyncToolRunner(
                 "content": tool_error_content(exc),
                 "is_error": True,
             }
-        except Exception as exc:
-            log.exception(f"Error occurred while calling tool: {tool.name}", exc_info=exc)
-            return {
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": tool_error_content(exc),
-                "is_error": True,
-            }
+
+    async def _run_tool(self, tool: BetaAsyncRunnableTool, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
+        async def _invoke() -> BetaToolResultBlockParam:
+            try:
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_result_content(await tool.call(tool_use.input)),
+                }
+            except ToolError as exc:
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_error_content(exc),
+                    "is_error": True,
+                }
+            except Exception as exc:
+                log.exception(f"Error occurred while calling tool: {tool.name}", exc_info=exc)
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_error_content(exc),
+                    "is_error": True,
+                }
+
+        return await self._dispatch_with_hook(tool_use, _invoke)
 
     async def _run_toolset_member(self, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
         toolset = self._toolset_for(tool_use)
         if toolset is None:
             return self._toolset_not_found_result(tool_use)
         with self._tool_use_span(self._client, toolset, tool_use) as run:
-            run.result = result = await toolset.tool_result(tool_use)
+            run.result = result = await self._dispatch_with_hook(tool_use, lambda: toolset.tool_result(tool_use))
         return result
 
 
@@ -1455,6 +1608,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         thread: BetaAsyncMessageThread[ResponseFormatT],
         options: TurnOverrides,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None: ...
 
     @overload
@@ -1466,6 +1620,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset],
         client: AsyncAnthropic,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None: ...
 
     def __init__(
@@ -1477,6 +1632,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset] | None = None,
         client: AsyncAnthropic | None = None,
         max_iterations: int | None = None,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
         `params`. Pass either `thread`, or `params`, `tools` and `client`.
@@ -1488,9 +1644,17 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
             tools: The tools and toolsets to run.
             client: The client that sends the requests.
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
+            tool_dispatch_hook: Optional hook invoked around each tool or toolset dispatch with `BetaToolDispatchContext`
+                (exposing `tool_use.caller`, `container_id`, and runner-scoped `state`) and `call_next`.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
 
     @override
@@ -1498,7 +1662,10 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
     async def _handle_request(
         self, thread: BetaAsyncMessageThread[ResponseFormatT]
     ) -> AsyncIterator[ParsedBetaMessage[ResponseFormatT]]:
+        self._current_container_id = self._container_id_from_params()
         message = await thread.parse(**self._turn_options(thread))
+        if message.container is not None:
+            self._current_container_id = message.container.id
         self._last_message = message
         yield message
 
@@ -1512,6 +1679,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         options: TurnOverrides,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None: ...
 
     @overload
@@ -1524,6 +1692,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         client: AsyncAnthropic,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None: ...
 
     def __init__(
@@ -1536,6 +1705,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         client: AsyncAnthropic | None = None,
         max_iterations: int | None = None,
         run_tools_eagerly: bool = False,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
         `params`. Pass either `thread`, or `params`, `tools` and `client`.
@@ -1549,9 +1719,17 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
             run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes. See
                 `client.beta.messages.tool_runner()`.
+            tool_dispatch_hook: Optional hook invoked around each tool or toolset dispatch with `BetaToolDispatchContext`
+                (exposing `tool_use.caller`, `container_id`, and runner-scoped `state`) and `call_next`.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
         self._run_tools_eagerly = run_tools_eagerly
 
@@ -1611,6 +1789,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
     async def _handle_request(
         self, thread: BetaAsyncMessageThread[ResponseFormatT]
     ) -> AsyncIterator[BetaAsyncMessageStream[ResponseFormatT]]:
+        self._current_container_id = self._container_id_from_params()
         async with AsyncExitStack() as stack:
             stream = await stack.enter_async_context(thread.stream(**self._turn_options(thread)))
             self._last_message = stream.get_final_message
@@ -1628,6 +1807,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         moved_on_from: BetaToolUseBlock | None = None
         # The next event is read first, so that no call runs once reading the reply has failed.
         async for event in events:
+            self._update_container_from_event(event)
             if moved_on_from is not None:
                 name = moved_on_from.name
                 family = moved_on_from.toolset_name

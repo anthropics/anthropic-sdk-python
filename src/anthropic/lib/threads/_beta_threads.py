@@ -43,7 +43,9 @@ if TYPE_CHECKING:
     from ..tools._beta_runner import (
         BetaToolRunner,
         BetaAsyncToolRunner,
+        BetaToolDispatchHook,
         BetaStreamingToolRunner,
+        BetaAsyncToolDispatchHook,
         BetaAsyncStreamingToolRunner,
     )
 
@@ -253,6 +255,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
         *,
         max_iterations: int | Omit = omit,
         stream: Literal[False] | Omit = omit,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -265,6 +268,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
         *,
         max_iterations: int | Omit = omit,
         stream: Literal[True],
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -277,6 +281,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
         *,
         max_iterations: int | Omit = omit,
         stream: bool,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -288,6 +293,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
         *,
         max_iterations: int | Omit = omit,
         stream: bool | Omit = omit,
+        tool_dispatch_hook: BetaToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -304,6 +310,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
                 extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
             ),
             max_iterations=max_iterations if is_given(max_iterations) else None,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
 
     def _send(self, messages: Iterable[BetaMessageParam | BetaMessage], overrides: TurnOverrides) -> BetaMessage:
@@ -466,6 +473,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         *,
         max_iterations: int | Omit = omit,
         stream: Literal[False] | Omit = omit,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -478,6 +486,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         *,
         max_iterations: int | Omit = omit,
         stream: Literal[True],
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -490,6 +499,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         *,
         max_iterations: int | Omit = omit,
         stream: bool,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -501,6 +511,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         *,
         max_iterations: int | Omit = omit,
         stream: bool | Omit = omit,
+        tool_dispatch_hook: BetaAsyncToolDispatchHook | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
@@ -517,6 +528,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
                 extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
             ),
             max_iterations=max_iterations if is_given(max_iterations) else None,
+            tool_dispatch_hook=tool_dispatch_hook,
         )
 
     async def _send(self, messages: Iterable[BetaMessageParam | BetaMessage], overrides: TurnOverrides) -> BetaMessage:
