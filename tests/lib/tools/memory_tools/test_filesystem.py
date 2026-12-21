@@ -249,6 +249,33 @@ class TestBetaLocalFilesystemMemoryTool:
                 )
             )
 
+    def test_str_replace_error_when_overlapping_occurrences(
+        self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
+    ) -> None:
+        sync_local_filesystem_tool.create(
+            BetaMemoryTool20250818CreateCommand(
+                command="create",
+                file_text="a\na\na",
+                path="/memories/overlap_test.txt",
+            )
+        )
+
+        with pytest.raises(
+            ToolError,
+            match=r"No replacement was performed\. Multiple occurrences of old_str `a\na` in lines: 1, 2\. Please ensure it is unique",
+        ):
+            sync_local_filesystem_tool.str_replace(
+                BetaMemoryTool20250818StrReplaceCommand(
+                    command="str_replace",
+                    path="/memories/overlap_test.txt",
+                    old_str="a\na",
+                    new_str="b",
+                )
+            )
+
+        dir_snapshot = get_directory_snapshot(str(sync_local_filesystem_tool.base_path))
+        assert dir_snapshot == {"memories/overlap_test.txt": "a\na\na"}
+
     def test_str_replace_error_for_non_existent_file(
         self, sync_local_filesystem_tool: BetaLocalFilesystemMemoryTool
     ) -> None:
