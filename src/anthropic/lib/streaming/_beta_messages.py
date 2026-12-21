@@ -109,6 +109,8 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         """
         self.until_done()
         assert self.__final_message_snapshot is not None
+        if not self._message_complete and self.__final_message_snapshot.stop_reason is None:
+            raise RuntimeError("The message stream ended before a stop reason or message_stop event was received.")
         return self.__final_message_snapshot
 
     def get_final_text(self) -> str:
@@ -286,6 +288,8 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         """
         await self.until_done()
         assert self.__final_message_snapshot is not None
+        if not self._message_complete and self.__final_message_snapshot.stop_reason is None:
+            raise RuntimeError("The message stream ended before a stop reason or message_stop event was received.")
         return self.__final_message_snapshot
 
     async def get_final_text(self) -> str:
