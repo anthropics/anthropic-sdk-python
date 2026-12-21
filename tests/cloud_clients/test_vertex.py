@@ -1161,3 +1161,36 @@ class TestAsyncAnthropicVertex:
             )
 
         assert route.call_count == 0
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("base_url", "path", "expected"),
+    [
+        (
+            None,
+            "/v1/projects/p/locations/l/x?y=1",
+            "https://region-aiplatform.googleapis.com/v1/projects/p/locations/l/x?y=1",
+        ),
+        (None, "/projects/p/locations/l/x", "https://region-aiplatform.googleapis.com/v1/projects/p/locations/l/x"),
+        ("https://example.test/v1", "/v1/x", "https://example.test/v1/x"),
+        ("https://example.test", "/v1/x", "https://example.test/v1/x"),
+        (None, "https://example.test/v1/x", "https://example.test/v1/x"),
+    ],
+)
+async def test_raw_request_has_one_version_in_its_url(
+    base_url: str | None, path: str, expected: str, sync: bool, respx_mock: MockRouter
+) -> None:
+    respx_mock.get(expected).mock(return_value=httpx2.Response(200, json={"ok": True}))
+
+    if sync:
+        client = AnthropicVertex(region="region", project_id="project", access_token="token", base_url=base_url)
+        response = client.get(path, cast_to=object)
+    else:
+        async_client = AsyncAnthropicVertex(
+            region="region", project_id="project", access_token="token", base_url=base_url
+        )
+        response = await async_client.get(path, cast_to=object)
+
+    assert response == {"ok": True}

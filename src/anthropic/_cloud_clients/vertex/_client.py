@@ -61,6 +61,13 @@ class BaseVertexClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
 
         return None
 
+    @override
+    def _prepare_url(self, url: str) -> httpx2.URL:
+        # The base URL usually ends in the `/v1` with which a raw request's path starts.
+        if url.startswith("/v1/") and self.base_url.path.endswith("/v1/"):
+            url = url.removeprefix("/v1")
+        return super()._prepare_url(url)
+
 
 class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClient):
     messages: Messages
