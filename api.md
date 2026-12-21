@@ -2073,6 +2073,7 @@ from anthropic.types.beta import (
     BetaResumptionTokenRequiredErrorDetails,
     BetaResumptionTokenUnusableErrorDetails,
     BetaResumptionUnavailable,
+    BetaSchemaEnforcementFailedStopDetails,
     BetaSearchResultBlockParam,
     BetaServerTimeoutStopDetails,
     BetaServerToolCaller,

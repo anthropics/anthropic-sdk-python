@@ -1175,6 +1175,9 @@ from .beta_response_browser_scroll_tool_use_block import (
 from .beta_resumption_token_invalid_error_details import (
     BetaResumptionTokenInvalidErrorDetails as BetaResumptionTokenInvalidErrorDetails,
 )
+from .beta_schema_enforcement_failed_stop_details import (
+    BetaSchemaEnforcementFailedStopDetails as BetaSchemaEnforcementFailedStopDetails,
+)
 from .beta_user_profile_enforcement_action_reason import (
     BetaUserProfileEnforcementActionReason as BetaUserProfileEnforcementActionReason,
 )

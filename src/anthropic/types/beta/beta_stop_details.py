@@ -10,6 +10,7 @@ from .beta_compaction_stop_details import BetaCompactionStopDetails
 from .beta_max_tokens_stop_details import BetaMaxTokensStopDetails
 from .beta_stop_sequence_stop_details import BetaStopSequenceStopDetails
 from .beta_server_timeout_stop_details import BetaServerTimeoutStopDetails
+from .beta_schema_enforcement_failed_stop_details import BetaSchemaEnforcementFailedStopDetails
 from .beta_model_context_window_exceeded_stop_details import BetaModelContextWindowExceededStopDetails
 
 __all__ = ["BetaStopDetails"]
@@ -25,6 +26,7 @@ BetaStopDetails: TypeAlias = Annotated[
         BetaStopSequenceStopDetails,
         BetaCompactionStopDetails,
         BetaModelContextWindowExceededStopDetails,
+        BetaSchemaEnforcementFailedStopDetails,
     ],
     UnionDiscriminator("type"),
 ]
