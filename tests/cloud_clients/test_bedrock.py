@@ -2163,8 +2163,22 @@ async def test_count_tokens_rewrite_leaves_control_plane_requests_alone(sync: bo
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 async def test_batches_are_refused(sync: bool) -> None:
-    with pytest.raises(AnthropicError, match="The Batch API is not supported in Bedrock yet"):
+    with pytest.raises(AnthropicError, match="/v1/messages/batches"):
         if sync:
             sync_api_key_client.messages.batches.list()
         else:
             await async_api_key_client.messages.batches.list()
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_raw_batches_request_is_sent(sync: bool, respx_mock: MockRouter) -> None:
+    route = respx_mock.get("https://bedrock-runtime.us-east-1.amazonaws.com/v1/messages/batches")
+    route.mock(return_value=httpx2.Response(200, json={"data": []}))
+
+    if sync:
+        response = sync_api_key_client.get("/v1/messages/batches", cast_to=object)
+    else:
+        response = await async_api_key_client.get("/v1/messages/batches", cast_to=object)
+
+    assert response == {"data": []}

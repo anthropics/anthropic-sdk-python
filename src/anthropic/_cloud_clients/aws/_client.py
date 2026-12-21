@@ -166,7 +166,7 @@ class AnthropicAWS(Anthropic):
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        reject_unsupported_request(options)
+        reject_unsupported_endpoint(options, "AWS")
         return super()._prepare_options(options)
 
     @override
@@ -405,7 +405,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        reject_unsupported_request(options)
+        reject_unsupported_endpoint(options, "AWS")
         return await super()._prepare_options(options)
 
     @override
@@ -498,14 +498,3 @@ class AsyncAnthropicAWS(AsyncAnthropic):
         )
 
     with_options = copy  # type: ignore[assignment]
-
-
-def reject_unsupported_request(options: FinalRequestOptions) -> None:
-    """Raise an error for an endpoint that the platform doesn't serve."""
-    if options.url in {"/v1/organizations/academy/enrollments", "/v1/organizations/academy/enrollments?beta=true"}:
-        raise AnthropicError("This endpoint is not supported in the AWS client.")
-
-    if options.url.startswith("/v1/user_profiles/") and options.url.partition("?")[0].endswith("/action_urls"):
-        raise AnthropicError("User profile action URLs are not supported in the AWS client.")
-
-    reject_unsupported_endpoint(options, "AWS")

@@ -35,6 +35,7 @@ from ..aws._credentials import (
     validate_credentials,
 )
 from ...resources.messages import Messages, AsyncMessages
+from .._unsupported_endpoints import reject_unsupported_endpoint
 from ...resources.beta.messages import Messages as BetaMessages, AsyncMessages as AsyncBetaMessages
 
 DEFAULT_SERVICE_NAME = "bedrock-mantle"
@@ -269,6 +270,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        reject_unsupported_endpoint(options, "Bedrock Mantle")
         return self._move_user_profile_id_to_body(options)
 
     @override
@@ -471,6 +473,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        reject_unsupported_endpoint(options, "Bedrock Mantle")
         return self._move_user_profile_id_to_body(options)
 
     @override

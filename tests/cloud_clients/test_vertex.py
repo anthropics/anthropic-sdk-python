@@ -13,6 +13,7 @@ from google.auth.exceptions import TransportError
 from google.oauth2.credentials import Credentials
 
 from anthropic import (
+    AnthropicError,
     APIStatusError,
     AnthropicVertex,
     BadRequestError,
@@ -244,6 +245,16 @@ class TestAnthropicVertex:
         for call in calls:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
+
+    @pytest.mark.respx()
+    def test_batches_are_refused_unless_the_request_is_raw(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(url__regex=r".*/v1/messages/batches$").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+        with pytest.raises(AnthropicError, match="/v1/messages/batches"):
+            self.client.messages.batches.list()
+
+        assert respx_mock.calls.call_count == 0
+        assert self.client.get("/v1/messages/batches", cast_to=object) == {"data": []}
 
     def test_missing_resources(self) -> None:
         assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
@@ -775,6 +786,16 @@ class TestAsyncAnthropicVertex:
         for call in calls:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
+
+    @pytest.mark.respx()
+    async def test_batches_are_refused_unless_the_request_is_raw(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(url__regex=r".*/v1/messages/batches$").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+        with pytest.raises(AnthropicError, match="/v1/messages/batches"):
+            await self.client.messages.batches.list()
+
+        assert respx_mock.calls.call_count == 0
+        assert await self.client.get("/v1/messages/batches", cast_to=object) == {"data": []}
 
     def test_missing_resources(self) -> None:
         assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
