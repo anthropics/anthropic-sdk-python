@@ -139,7 +139,8 @@ class BetaAnalyticsUsageUsersItem(BaseModel):
     """Start of the row's UTC time bucket (inclusive), as an RFC 3339 timestamp.
 
     Null unless `bucket_width` is set; without `bucket_width`, each row aggregates
-    the full requested range.
+    the requested range with `starting_at` and `ending_at` each rounded down to the
+    hour.
     """
 
     total_tokens: int
