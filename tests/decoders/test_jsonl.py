@@ -36,6 +36,18 @@ async def test_basic(sync: bool) -> None:
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_fragmented_large_record(sync: bool) -> None:
+    value = "a" * (1024 * 1024)
+    data = json.dumps(value).encode() + b'\n"next"'
+    chunks = (data[i : i + 4096] for i in range(0, len(data), 4096))
+    iterator = make_jsonl_iterator(content=chunks, sync=sync, line_type=str)
+
+    assert await iter_next(iterator) == value
+    assert await iter_next(iterator) == "next"
+    await assert_empty_iter(iterator)
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 async def test_new_lines_in_json(
     sync: bool,
 ) -> None:
