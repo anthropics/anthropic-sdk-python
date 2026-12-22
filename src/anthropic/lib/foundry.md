@@ -22,12 +22,14 @@ client = AnthropicFoundry(
 )
 
 message = client.messages.create(
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
 
-print(message.content[0].text)
+for block in message.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
 ### Using Azure AD Token Provider
@@ -51,12 +53,14 @@ client = AnthropicFoundry(
 )
 
 message = client.messages.create(
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
 
-print(message.content[0].text)
+for block in message.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
 ## Examples
@@ -72,7 +76,7 @@ client = AnthropicFoundry(
 )
 
 with client.messages.stream(
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Write a haiku about programming"}],
 ) as stream:
@@ -92,12 +96,14 @@ async def main():
     )
     
     message = await client.messages.create(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         messages=[{"role": "user", "content": "Hello!"}],
     )
     
-    print(message.content[0].text)
+    for block in message.content:
+        if block.type == "text":
+            print(block.text)
 
 import asyncio
 asyncio.run(main())
@@ -115,7 +121,7 @@ async def main():
     )
     
     async with client.messages.stream(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         messages=[{"role": "user", "content": "Write a haiku about programming"}],
     ) as stream:
