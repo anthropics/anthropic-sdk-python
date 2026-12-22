@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import Generic, Mapping, Iterable, Sequence, cast
-from collections.abc import Collection
+from typing import Generic, cast
+from collections.abc import Mapping, Iterable, Sequence, Collection
 from typing_extensions import Literal, get_args
 
 import pydantic

@@ -10,6 +10,14 @@ __all__ = ["RepositoryUpdateParams"]
 
 
 class RepositoryUpdateParams(TypedDict, total=False):
+    read_only_repositories: Optional[SequenceNotStr[str]]
+    """The whole list of repositories with read-only access.
+
+    Each entry the update adds has the form `owner/repo`. Order and letter case are
+    ignored. At most 1,000 distinct entries when the update adds one. Null or an
+    empty list clears it.
+    """
+
     repositories: Optional[SequenceNotStr[str]]
     """The whole list, in the forms a read returns.
 

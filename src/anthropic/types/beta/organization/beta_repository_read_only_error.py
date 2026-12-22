@@ -7,9 +7,8 @@ __all__ = ["BetaRepositoryReadOnlyError"]
 
 
 class BetaRepositoryReadOnlyError(BadRequestError):
-    """An added entry would raise read-only access that the Bundle grants.
-
-    Read-only access is changed in claude.ai.
+    """
+    An added entry of `repositories` would raise read-only access that the Bundle grants, and the request leaves `read_only_repositories` out.
     """
 
     error_code: Literal["repository_read_only"]  # pyright: ignore[reportIncompatibleVariableOverride]

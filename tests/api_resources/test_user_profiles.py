@@ -7,10 +7,7 @@ import pytest
 
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
-from anthropic.types import (
-    UserProfile,
-    DeletedUserProfile,
-)
+from anthropic.types import UserProfile, DeletedUserProfile
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
 

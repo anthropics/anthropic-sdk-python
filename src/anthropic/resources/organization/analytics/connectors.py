@@ -16,7 +16,6 @@ from ...._response import (
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import AnalyticsOrder
 from ....types.organization.analytics_order import AnalyticsOrder
 from ....types.organization.analytics_connector_activity import AnalyticsConnectorActivity
 from ....types.organization.analytics_connector_group_by import AnalyticsConnectorGroupBy

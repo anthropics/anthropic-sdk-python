@@ -6,7 +6,7 @@ Context for contributors (human or AI) on how this SDK is put together, plus the
 
 The official Python SDK for the Claude API (`anthropic` on PyPI). This is the v1 line: it is built on `httpx2` and needs Python 3.10 or later (`requires-python` in `pyproject.toml`).
 
-Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, middleware, and platform clients sit on top.
+Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, and middleware sit on top.
 
 ### Who owns which files
 
@@ -112,7 +112,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ## Platform clients
 
-- **Where they live.** Platform clients live in `lib/{aws,bedrock,vertex,google_cloud}/` and `lib/foundry.py`. A new one gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
+- **Where they live.** The generator writes the platform clients to `src/anthropic/_cloud_clients/`, and their tests to `tests/cloud_clients/`. The modules of the same names in `lib/` only re-export them. A new client gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
 - **Override `copy()`.** Each platform client overrides `copy()`, sets `with_options = copy`, and builds the copy with `self.__class__(...)`, or with `super().copy(...)`, which does the same, as `AnthropicAWS` does. This is how its own auth survives a copy. A new client or a new constructor argument needs the same treatment.
 - **`_is_base_client()`** keeps subclasses of `Anthropic` (`AnthropicAWS`, `AnthropicFoundry`, `AnthropicGoogleCloud`) off the first-party credential chain, because they have their own auth.
 
@@ -135,7 +135,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ### Layout
 
-- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, `_parse/`, and `_extras/`. The platform clients sit beside them. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
+- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, and `_parse/`. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
 - **Shared code goes in a shared module.** Code used by several tools goes in a module such as `lib/tools/_files.py`, not in a private class in one tool's file.
 - **Order a file by importance.** The classes a reader came for go at the top, and small internal helpers go at the bottom.
 
@@ -229,8 +229,7 @@ Underscore prefixes are for public modules only.
 - **Failing open on unknown values.** A permission or security decision treats an unrecognized value as a denial. Data is different: accumulators match the event types they know and return everything else unchanged, as `lib/sessions/_accumulate.py` does.
 - **Careless file I/O in tools.**
   - Read and write exact bytes.
-  - Create files with `_FILE_CREATE_MODE` and directories with `_DIR_CREATE_MODE`. Memory files hold private data, and container umasks are often permissive.
-  - Call `os.fsync(fd)`, not `os.sync()`.
+  - Go through `_secure_fs.py`.
   - In async paths, move blocking work to a thread with `run_sync`.
 
 ### Streaming accumulators

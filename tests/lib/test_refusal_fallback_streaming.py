@@ -149,6 +149,14 @@ def refusal_delta(token: str | None = "tok_abc", has_prefill_claim: bool = True)
     )
 
 
+def stream_reporting(delta: str, types: list[str]) -> str:
+    """A stream with the `message_delta` event `delta`, whose usage has one iteration of each of `types`."""
+    event = json.loads(delta.partition("data: ")[2])
+    counts = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    event["usage"]["iterations"] = [{"type": type, "model": FALLBACK_MODEL, **counts} for type in types]
+    return message_start() + ev(event) + ev({"type": "message_stop"})
+
+
 def redeemed_token(token: str) -> dict[str, str]:
     """The request-body form of a redeemed credit token — the object shape, best-effort mode."""
     return {"token": token, "mode": "best_effort"}
@@ -299,6 +307,51 @@ class TestShapeBContinuation:
             ("message", "claude-fable-5"),
             ("fallback_message", FALLBACK_MODEL),
         ]
+
+    @pytest.mark.parametrize(
+        ("declined", "serving", "expected"),
+        [
+            (["message"], ["message", "message"], ["message", "message", "fallback_message"]),
+            (["message"], ["compaction"], ["message", "compaction", "fallback_message"]),
+            (["compaction", "message"], ["message"], ["compaction", "message", "fallback_message"]),
+            (["advisor_message", "message"], ["message"], ["advisor_message", "message", "fallback_message"]),
+        ],
+        ids=["serving tool loop", "serving compaction", "declined compaction", "declined advisor"],
+    )
+    @pytest.mark.respx(base_url=base_url)
+    def test_usage_iterations_keeps_every_entry_of_each_hop(
+        self, declined: list[str], serving: list[str], expected: list[str], respx_mock: MockRouter
+    ) -> None:
+        end_turn = ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}})
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[
+                sse_response(stream_reporting(refusal_delta(), declined)),
+                sse_response(stream_reporting(end_turn, serving)),
+            ]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
+
+        events = collect(create_stream(client))
+
+        message_delta = next(e for e in events if e.type == "message_delta")
+        assert [i.type for i in message_delta.usage.iterations or []] == expected
+
+    @pytest.mark.parametrize(("reported", "input_tokens"), [([], 12), (["compaction"], 0)], ids=["none", "compaction"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_serving_entry_takes_from_message_start_unless_the_hop_only_compacted(
+        self, reported: list[str], input_tokens: int, respx_mock: MockRouter
+    ) -> None:
+        delta = ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 9}})
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[sse_response(STREAM_A), sse_response(stream_reporting(delta, reported))]
+        )
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware(FALLBACKS)])
+
+        events = collect(create_stream(client))
+
+        message_delta = next(e for e in events if e.type == "message_delta")
+        serving = (message_delta.usage.iterations or [])[-1]
+        assert (serving.input_tokens, serving.output_tokens) == (input_tokens, 9)
 
     @pytest.mark.respx(base_url=base_url)
     def test_builds_request_b_as_a_shape_b_continuation(self, respx_mock: MockRouter) -> None:

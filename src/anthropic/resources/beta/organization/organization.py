@@ -76,6 +76,14 @@ from .external_keys import (
     AsyncExternalKeysWithStreamingResponse,
 )
 from ...._base_client import make_request_options
+from .academy.academy import (
+    Academy,
+    AsyncAcademy,
+    AcademyWithRawResponse,
+    AsyncAcademyWithRawResponse,
+    AcademyWithStreamingResponse,
+    AsyncAcademyWithStreamingResponse,
+)
 from .plugins.plugins import (
     Plugins,
     AsyncPlugins,
@@ -299,6 +307,10 @@ class Organization(SyncAPIResource):
         return PluginMarketplaces(self._client)
 
     @cached_property
+    def academy(self) -> Academy:
+        return Academy(self._client)
+
+    @cached_property
     def connectors(self) -> Connectors:
         return Connectors(self._client)
 
@@ -450,6 +462,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplaces:
         return AsyncPluginMarketplaces(self._client)
+
+    @cached_property
+    def academy(self) -> AsyncAcademy:
+        return AsyncAcademy(self._client)
 
     @cached_property
     def connectors(self) -> AsyncConnectors:
@@ -612,6 +628,10 @@ class OrganizationWithRawResponse:
         return PluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AcademyWithRawResponse:
+        return AcademyWithRawResponse(self._organization.academy)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithRawResponse:
         return ConnectorsWithRawResponse(self._organization.connectors)
 
@@ -723,6 +743,10 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithRawResponse:
         return AsyncPluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def academy(self) -> AsyncAcademyWithRawResponse:
+        return AsyncAcademyWithRawResponse(self._organization.academy)
 
     @cached_property
     def connectors(self) -> AsyncConnectorsWithRawResponse:
@@ -838,6 +862,10 @@ class OrganizationWithStreamingResponse:
         return PluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AcademyWithStreamingResponse:
+        return AcademyWithStreamingResponse(self._organization.academy)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithStreamingResponse:
         return ConnectorsWithStreamingResponse(self._organization.connectors)
 
@@ -949,6 +977,10 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def plugin_marketplaces(self) -> AsyncPluginMarketplacesWithStreamingResponse:
         return AsyncPluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
+
+    @cached_property
+    def academy(self) -> AsyncAcademyWithStreamingResponse:
+        return AsyncAcademyWithStreamingResponse(self._organization.academy)
 
     @cached_property
     def connectors(self) -> AsyncConnectorsWithStreamingResponse:

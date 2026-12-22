@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 from typing_extensions import Literal
 
 import httpx2
 
-from ...._types import Body, Omit, Query, Headers, NotGiven, omit, not_given
+from ...._types import Body, Omit, Query, Headers, NotGiven, SequenceNotStr, omit, not_given
 from ...._utils import path_template
 from ...._compat import cached_property
 from ...._resource import SyncAPIResource, AsyncAPIResource
@@ -18,6 +18,7 @@ from ...._response import (
 from ....pagination import SyncPage, AsyncPage
 from ...._base_client import AsyncPaginator, make_request_options
 from ....types.beta.organization.beta_api_key import BetaAPIKey
+from ....types.beta.organization.beta_api_key_type import BetaAPIKeyType
 
 __all__ = ["APIKeys", "AsyncAPIKeys"]
 
@@ -151,7 +152,9 @@ class APIKeys(SyncAPIResource):
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
         created_by_user_id: Optional[str] | Omit = omit,
+        key_types: List[BetaAPIKeyType] | Omit = omit,
         limit: int | Omit = omit,
+        principal_ids: SequenceNotStr[str] | Omit = omit,
         status: Optional[Literal["active", "archived", "expired", "inactive"]] | Omit = omit,
         workspace_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -173,9 +176,14 @@ class APIKeys(SyncAPIResource):
 
           created_by_user_id: Filter by the ID of the User who created the object.
 
+          key_types: Filter by type of API key. Admin API keys are listed only if you ask for them.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          principal_ids: Filter by the ID of the user or service account that the API key acts as. An
+              empty value matches the API keys that act as neither.
 
           status: Filter by API key status.
 
@@ -201,7 +209,9 @@ class APIKeys(SyncAPIResource):
                     "after_id": after_id,
                     "before_id": before_id,
                     "created_by_user_id": created_by_user_id,
+                    "key_types": key_types,
                     "limit": limit,
+                    "principal_ids": principal_ids,
                     "status": status,
                     "workspace_id": workspace_id,
                 },
@@ -342,7 +352,9 @@ class AsyncAPIKeys(AsyncAPIResource):
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
         created_by_user_id: Optional[str] | Omit = omit,
+        key_types: List[BetaAPIKeyType] | Omit = omit,
         limit: int | Omit = omit,
+        principal_ids: SequenceNotStr[str] | Omit = omit,
         status: Optional[Literal["active", "archived", "expired", "inactive"]] | Omit = omit,
         workspace_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
@@ -364,9 +376,14 @@ class AsyncAPIKeys(AsyncAPIResource):
 
           created_by_user_id: Filter by the ID of the User who created the object.
 
+          key_types: Filter by type of API key. Admin API keys are listed only if you ask for them.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
+
+          principal_ids: Filter by the ID of the user or service account that the API key acts as. An
+              empty value matches the API keys that act as neither.
 
           status: Filter by API key status.
 
@@ -392,7 +409,9 @@ class AsyncAPIKeys(AsyncAPIResource):
                     "after_id": after_id,
                     "before_id": before_id,
                     "created_by_user_id": created_by_user_id,
+                    "key_types": key_types,
                     "limit": limit,
+                    "principal_ids": principal_ids,
                     "status": status,
                     "workspace_id": workspace_id,
                 },

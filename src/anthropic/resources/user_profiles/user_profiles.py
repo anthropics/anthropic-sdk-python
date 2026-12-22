@@ -4,12 +4,6 @@ from typing import Dict, List, Optional
 
 import httpx2
 
-from ...types import (
-    UserProfileListOrder,
-    UserProfileAccessType,
-    UserProfileListOrderBy,
-    UserProfileExternalUserDetailsParams,
-)
 from ..._types import Body, Omit, Query, Headers, NotGiven, omit, not_given
 from ..._utils import path_template, strip_not_given
 from ..._compat import cached_property

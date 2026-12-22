@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_OPTIONS: --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
+
 jobs:
   lint:
     timeout-minutes: 10
@@ -18,6 +21,8 @@ jobs:
     runs-on: ${{ github.repository == 'anthropics/anthropic-sdk-python' && 'ubuntu-latest' || 'sdk-ubuntu-latest-4-core' }}
     if: github.repository == 'anthropics/anthropic-sdk-python' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install uv
@@ -39,6 +44,8 @@ jobs:
       contents: read
     runs-on: ${{ github.repository == 'anthropics/anthropic-sdk-python' && 'ubuntu-latest' || 'sdk-ubuntu-latest-4-core' }}
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install uv
@@ -73,6 +80,8 @@ jobs:
             python: '>=3.14.0'
             defer_pydantic_build: 'true'
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install uv
@@ -95,10 +104,13 @@ jobs:
     name: detect-breaking-changes
     runs-on: ${{ github.repository == 'anthropics/anthropic-sdk-python' && 'ubuntu-latest' || 'sdk-ubuntu-latest-4-core' }}
     if: |-
-      (github.event_name == 'push' &&
+      github.repository == 'anthropics/anthropic-sdk-python' &&
+      ((github.event_name == 'push' &&
        !startsWith(github.ref, 'refs/heads/release-please--')) ||
-      github.event.pull_request.head.repo.fork
+      github.event.pull_request.head.repo.fork)
     steps:
+      - uses: $/.github/actions/setup-tls
+
       # fetch-depth: 0 fetches full commit history (all branches and
       # tags, so the base ref is available) so `git merge-base`
       # below can resolve the fork point. filter: blob:none keeps the

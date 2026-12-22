@@ -16,7 +16,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaAnalyticsOrder
 from .....types.beta.organization.beta_analytics_order import BetaAnalyticsOrder
 from .....types.beta.organization.beta_analytics_skill_activity import BetaAnalyticsSkillActivity
 from .....types.beta.organization.beta_analytics_skill_group_by import BetaAnalyticsSkillGroupBy
