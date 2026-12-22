@@ -344,7 +344,7 @@ def mcp_tool(
 
     def run_tools(tools):
         runner = client.beta.messages.tool_runner(
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-5-6",
             max_tokens=1024,
             tools=tools,
             messages=[{"role": "user", "content": "Use the available tools"}],
@@ -435,8 +435,8 @@ def async_mcp_tool(
     from anthropic.lib.tools.mcp import async_mcp_tool
 
     tools_result = await mcp_client.list_tools()
-    runner = await client.beta.messages.tool_runner(
-        model="claude-sonnet-4-20250514",
+    runner = client.beta.messages.tool_runner(
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         tools=[async_mcp_tool(t, mcp_client) for t in tools_result.tools],
         messages=[{"role": "user", "content": "Use the available tools"}],

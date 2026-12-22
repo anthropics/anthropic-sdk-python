@@ -19,6 +19,7 @@ Content: TypeAlias = Annotated[
     ],
     UnionDiscriminator("type"),
 ]
+"""Content block in a user message. Can be `text`, `image`, or `document`."""
 
 
 class BetaManagedAgentsUserMessageEvent(BaseModel):
@@ -33,4 +34,4 @@ class BetaManagedAgentsUserMessageEvent(BaseModel):
     type: Literal["user.message"]
 
     processed_at: Optional[datetime] = None
-    """A timestamp in RFC 3339 format"""
+    """Timestamp when the agent finished processing this message."""

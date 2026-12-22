@@ -9,10 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsDeployment,
-    BetaManagedAgentsDeploymentRun,
-)
+from anthropic.types.beta import BetaManagedAgentsDeployment, BetaManagedAgentsDeploymentRun
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -23,40 +20,49 @@ class TestDeployments:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+                "version": 0,
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -79,28 +85,33 @@ class TestDeployments:
                 "type": "cron",
             },
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -111,20 +122,24 @@ class TestDeployments:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -134,29 +149,29 @@ class TestDeployments:
 
         assert cast(Any, response.is_closed) is True
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_method_retrieve(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -164,11 +179,11 @@ class TestDeployments:
         deployment = response.parse()
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -178,7 +193,6 @@ class TestDeployments:
 
         assert cast(Any, response.is_closed) is True
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_path_params_retrieve(self, client: Anthropic) -> None:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `deployment_id` but received ''"):
@@ -190,6 +204,7 @@ class TestDeployments:
     def test_method_update(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -198,6 +213,7 @@ class TestDeployments:
         deployment = client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
             agent="string",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -233,8 +249,9 @@ class TestDeployments:
                 "type": "cron",
             },
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -242,6 +259,7 @@ class TestDeployments:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -253,6 +271,7 @@ class TestDeployments:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -269,13 +288,13 @@ class TestDeployments:
                 deployment_id="",
             )
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        deployment = client.beta.deployments.list()
+        deployment = client.beta.deployments.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.list(
@@ -286,25 +305,28 @@ class TestDeployments:
             limit=0,
             page="page",
             status="active",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.deployments.with_raw_response.list()
+        response = client.beta.deployments.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
         deployment = response.parse()
         assert_matches_type(SyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.deployments.with_streaming_response.list() as response:
+        with client.beta.deployments.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -317,6 +339,7 @@ class TestDeployments:
     def test_method_archive(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -324,8 +347,9 @@ class TestDeployments:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -333,6 +357,7 @@ class TestDeployments:
     def test_raw_response_archive(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -344,6 +369,7 @@ class TestDeployments:
     def test_streaming_response_archive(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -364,6 +390,7 @@ class TestDeployments:
     def test_method_pause(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -371,8 +398,9 @@ class TestDeployments:
     def test_method_pause_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -380,6 +408,7 @@ class TestDeployments:
     def test_raw_response_pause(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -391,6 +420,7 @@ class TestDeployments:
     def test_streaming_response_pause(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -411,6 +441,7 @@ class TestDeployments:
     def test_method_run(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeploymentRun, deployment, path=["response"])
 
@@ -418,8 +449,9 @@ class TestDeployments:
     def test_method_run_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeploymentRun, deployment, path=["response"])
 
@@ -427,6 +459,7 @@ class TestDeployments:
     def test_raw_response_run(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -438,6 +471,7 @@ class TestDeployments:
     def test_streaming_response_run(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -458,6 +492,7 @@ class TestDeployments:
     def test_method_unpause(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -465,8 +500,9 @@ class TestDeployments:
     def test_method_unpause_with_all_params(self, client: Anthropic) -> None:
         deployment = client.beta.deployments.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -474,6 +510,7 @@ class TestDeployments:
     def test_raw_response_unpause(self, client: Anthropic) -> None:
         response = client.beta.deployments.with_raw_response.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -485,6 +522,7 @@ class TestDeployments:
     def test_streaming_response_unpause(self, client: Anthropic) -> None:
         with client.beta.deployments.with_streaming_response.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -510,40 +548,49 @@ class TestAsyncDeployments:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+                "version": 0,
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -566,28 +613,33 @@ class TestAsyncDeployments:
                 "type": "cron",
             },
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -598,20 +650,24 @@ class TestAsyncDeployments:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.create(
-            agent="string",
-            environment_id="x",
+            agent={
+                "id": "agent_011CZkYpogX7uDKUyvBTophP",
+                "type": "agent",
+            },
+            environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
             initial_events=[
                 {
                     "content": [
                         {
-                            "text": "Where is my order #1234?",
+                            "text": "Compile yesterday's orders into report.md.",
                             "type": "text",
                         }
                     ],
                     "type": "user.message",
                 }
             ],
-            name="x",
+            name="Daily order report",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -621,29 +677,29 @@ class TestAsyncDeployments:
 
         assert cast(Any, response.is_closed) is True
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -651,11 +707,11 @@ class TestAsyncDeployments:
         deployment = await response.parse()
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.retrieve(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -665,7 +721,6 @@ class TestAsyncDeployments:
 
         assert cast(Any, response.is_closed) is True
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_path_params_retrieve(self, async_client: AsyncAnthropic) -> None:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `deployment_id` but received ''"):
@@ -677,6 +732,7 @@ class TestAsyncDeployments:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -685,6 +741,7 @@ class TestAsyncDeployments:
         deployment = await async_client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
             agent="string",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -720,8 +777,9 @@ class TestAsyncDeployments:
                 "type": "cron",
             },
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -729,6 +787,7 @@ class TestAsyncDeployments:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -740,6 +799,7 @@ class TestAsyncDeployments:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -756,13 +816,13 @@ class TestAsyncDeployments:
                 deployment_id="",
             )
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        deployment = await async_client.beta.deployments.list()
+        deployment = await async_client.beta.deployments.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.list(
@@ -773,25 +833,28 @@ class TestAsyncDeployments:
             limit=0,
             page="page",
             status="active",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.deployments.with_raw_response.list()
+        response = await async_client.beta.deployments.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
         deployment = await response.parse()
         assert_matches_type(AsyncPageCursor[BetaManagedAgentsDeployment], deployment, path=["response"])
 
-    @pytest.mark.skip(reason="buildURL drops path-level query params")
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.deployments.with_streaming_response.list() as response:
+        async with async_client.beta.deployments.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -804,6 +867,7 @@ class TestAsyncDeployments:
     async def test_method_archive(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -811,8 +875,9 @@ class TestAsyncDeployments:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -820,6 +885,7 @@ class TestAsyncDeployments:
     async def test_raw_response_archive(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -831,6 +897,7 @@ class TestAsyncDeployments:
     async def test_streaming_response_archive(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.archive(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -851,6 +918,7 @@ class TestAsyncDeployments:
     async def test_method_pause(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -858,8 +926,9 @@ class TestAsyncDeployments:
     async def test_method_pause_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -867,6 +936,7 @@ class TestAsyncDeployments:
     async def test_raw_response_pause(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -878,6 +948,7 @@ class TestAsyncDeployments:
     async def test_streaming_response_pause(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.pause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -898,6 +969,7 @@ class TestAsyncDeployments:
     async def test_method_run(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeploymentRun, deployment, path=["response"])
 
@@ -905,8 +977,9 @@ class TestAsyncDeployments:
     async def test_method_run_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeploymentRun, deployment, path=["response"])
 
@@ -914,6 +987,7 @@ class TestAsyncDeployments:
     async def test_raw_response_run(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -925,6 +999,7 @@ class TestAsyncDeployments:
     async def test_streaming_response_run(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.run(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -945,6 +1020,7 @@ class TestAsyncDeployments:
     async def test_method_unpause(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -952,8 +1028,9 @@ class TestAsyncDeployments:
     async def test_method_unpause_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment = await async_client.beta.deployments.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeployment, deployment, path=["response"])
 
@@ -961,6 +1038,7 @@ class TestAsyncDeployments:
     async def test_raw_response_unpause(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.deployments.with_raw_response.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -972,6 +1050,7 @@ class TestAsyncDeployments:
     async def test_streaming_response_unpause(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.deployments.with_streaming_response.unpause(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

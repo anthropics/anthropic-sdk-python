@@ -1,9 +1,12 @@
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from datetime import datetime
 from typing_extensions import Literal
 
 from ..._models import BaseModel
-from .beta_user_profile_trust_grant import BetaUserProfileTrustGrant
+from .beta_user_profile_programs import BetaUserProfilePrograms
+from .beta_user_profile_enforcement_action import BetaUserProfileEnforcementAction
+from .beta_user_profile_enforcement_status import BetaUserProfileEnforcementStatus
+from .beta_user_profile_policy_attestation import BetaUserProfilePolicyAttestation
 from .beta_user_profile_external_user_details import BetaUserProfileExternalUserDetails
 
 __all__ = ["BetaUserProfile"]
@@ -19,34 +22,10 @@ class BetaUserProfile(BaseModel):
     id: str
     """Unique identifier for this user profile, prefixed `uprof_`."""
 
-    created_at: datetime
-    """A timestamp in RFC 3339 format"""
-
-    metadata: Dict[str, str]
-    """Arbitrary key-value metadata.
-
-    Maximum 16 pairs, keys up to 64 chars, values up to 512 chars.
+    access_type: Literal["application", "passthrough"]
     """
-
-    trust_grants: Dict[str, BetaUserProfileTrustGrant]
-    """Trust grants for this profile, keyed by grant name.
-
-    Key omitted when no grant is active or in flight.
-    """
-
-    type: Literal["user_profile"]
-    """Object type. Always `user_profile`."""
-
-    updated_at: datetime
-    """A timestamp in RFC 3339 format"""
-
-    access_type: Optional[Literal["application", "passthrough"]] = None
-    """How the platform uses the API on behalf of the entity this profile represents.
-
-    `application`: the platform sells a product that uses the API behind the scenes,
-    and the profile represents an individual end-user of that product.
-    `passthrough`: the platform resells raw inference, and the profile identifies
-    the resold-to company.
+    How the platform uses the API for this entity: `application` (default) or
+    `passthrough`. Absent under the legacy `user-profiles-2026-03-24` beta header.
 
     - `application` - The user profile represents an individual end-user of a
       product that the platform builds on the API. New profiles get this value by
@@ -55,27 +34,74 @@ class BetaUserProfile(BaseModel):
       resells Claude access to.
     """
 
-    external_id: Optional[str] = None
-    """Platform's own identifier for this user.
+    created_at: datetime
+    """When this user profile was created, in RFC 3339 format."""
 
-    Not enforced unique. Present under the `user-profiles-2026-03-24` and
-    `user-profiles-2026-08-18` beta headers; under `user-profiles-2026-09-04` the
-    value is `external_user_details.reference_id`.
+    enforcement_actions: List[BetaUserProfileEnforcementAction]
+    """The enforcement actions open on this profile; empty when none is open.
+
+    Absent under the `user-profiles-2026-09-04` and earlier beta headers.
     """
 
-    external_user_details: Optional[BetaUserProfileExternalUserDetails] = None
-    """Details about the entity this profile represents, as the platform states them.
-
-    Anthropic does not verify them. Every field is present, `null` until the
-    platform supplies a value.
+    enforcement_status: BetaUserProfileEnforcementStatus
+    """
+    Anthropic's enforcement status of this profile, from its open enforcement
+    actions and any identity check under review, by the first rule that applies:
+    `banned` while any open action is a `ban`; `pending` while a restriction that an
+    identity check can clear is open, the end user has submitted that check,
+    Anthropic's review of it has not ended, and no open action's `reason` is
+    `account_compromise`; `restricted` while any action is open; `unrestricted`
+    while none is. Absent under the `user-profiles-2026-09-04` and earlier beta
+    headers.
     """
 
-    external_user_onboarded_at: Optional[datetime] = None
-    """A timestamp in RFC 3339 format"""
+    external_user_details: BetaUserProfileExternalUserDetails
+    """
+    Details about the entity this profile represents, as the platform states them;
+    not verified by Anthropic. Every field is present, `null` until the platform
+    supplies a value. Absent under the legacy `user-profiles-2026-03-24` and
+    `user-profiles-2026-08-18` beta headers, which serve `reference_id` as the
+    top-level `external_id` and, under `user-profiles-2026-08-18`, `onboarded_at` as
+    `external_user_onboarded_at`.
+    """
+
+    metadata: Dict[str, str]
+    """Arbitrary key-value metadata.
+
+    Maximum 16 pairs, keys up to 64 chars, values up to 512 chars.
+    """
 
     name: Optional[str] = None
     """Real-world name of the entity this profile represents (company or individual).
 
     For a company the platform resells Claude access to (`access_type`
-    `passthrough`) this is that company's name.
+    `passthrough`) this is that company's name. `null` until the platform supplies
+    one.
+    """
+
+    policy_attestations: Dict[str, BetaUserProfilePolicyAttestation]
+    """
+    Policy attestations recorded on this profile, keyed by attestation key (for
+    example `efs_edc_20261119`). Each value says how the platform established the
+    attestation. Send the `platform-efs-attestation-2026-11-05` beta header to read
+    these; without that header this can be `{}` whatever the profile holds.
+    """
+
+    programs: BetaUserProfilePrograms
+    """
+    The profile's standing in each Anthropic program, such as the Cyber Verification
+    Program. Present when the request sends no user-profiles beta header; absent
+    under the `user-profiles-2026-09-04` and earlier beta headers, which serve
+    `trust_grants` instead.
+    """
+
+    type: Literal["user_profile"]
+    """Object type. Always `user_profile`."""
+
+    updated_at: datetime
+    """When this user profile was last modified, in RFC 3339 format.
+
+    It normally also updates shortly after Anthropic gives the profile an approval
+    or withdraws one. Other changes to the statuses that Anthropic reports do not
+    always update it, so read the status itself rather than watching this timestamp.
     """

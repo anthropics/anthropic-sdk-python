@@ -28,11 +28,8 @@ from ._constants import (
     _user_agent,
     _require_https,
 )
-from ..._exceptions import AnthropicError
+from ..._exceptions import AnthropicError, APIConnectionError
 
-# jwt-bearer POSTs require BOTH beta headers — oauth-2025-04-20 unlocks the
-# token endpoint family, and oidc-federation-2026-04-01 routes the POST to the
-# Go userauth handler rather than the Python oauth_server.
 _JWT_BEARER_BETA_HEADER = f"{OAUTH_API_BETA_HEADER},{FEDERATION_BETA_HEADER}"
 
 # Max characters of response body kept on WorkloadIdentityError.body and in
@@ -135,6 +132,17 @@ class WorkloadIdentityError(AnthropicError):
         return base
 
 
+class TokenConnectionError(WorkloadIdentityError, APIConnectionError):
+    """Raised when the connection to the token endpoint fails."""
+
+    def __init__(self, message: str, *, url: str) -> None:
+        # The user info may hold a password.
+        request = httpx2.Request("POST", httpx2.URL(url).copy_with(userinfo=b""))
+        APIConnectionError.__init__(self, message=message, request=request)
+        self.status_code = None
+        self.request_id = None
+
+
 class WorkloadIdentityCredentials:
     """Exchanges an external OIDC JWT for an Anthropic access token via the
     RFC 7523 `jwt-bearer` grant.
@@ -176,9 +184,8 @@ class WorkloadIdentityCredentials:
         self._service_account_id = service_account_id
         self._workspace_id = workspace_id
         # Scope is informational only for federation: the server derives the
-        # effective scope from the matching federation rule and the gateway
-        # transform drops unknown body fields, so it is intentionally NOT sent
-        # on the jwt-bearer request.
+        # effective scope from the matching federation rule, so it is
+        # intentionally NOT sent on the jwt-bearer request.
         self._scope = scope
         # The client passing this object as `credentials=` calls
         # `for_base_url` to set its own endpoint, so the token exchange
@@ -286,7 +293,9 @@ class WorkloadIdentityCredentials:
                 },
             )
         except httpx2.HTTPError as err:
-            raise WorkloadIdentityError(f"Failed to reach token endpoint {url}: {err}") from _strip_traceback(err)
+            shown = "(the URL is left out because it may hold a password)" if "@" in url else url
+            message = f"Failed to reach token endpoint {shown}: {err}"
+            raise TokenConnectionError(message, url=url) from _strip_traceback(err)
 
         request_id = _request_id(resp)
 

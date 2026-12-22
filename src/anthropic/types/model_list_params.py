@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from typing import List
-from typing_extensions import TypedDict
-
-from .anthropic_beta_param import AnthropicBetaParam
+from typing_extensions import Literal, TypedDict
 
 __all__ = ["ModelListParams"]
 
@@ -21,14 +19,19 @@ class ModelListParams(TypedDict, total=False):
     When provided, returns the page of results immediately before this object.
     """
 
+    lifecycle: List[Literal["active", "deprecated", "retired"]]
+    """
+    Filter the list to models in any of the given lifecycle stages (`active`,
+    `deprecated`, or `retired`). Up to 3 values. When omitted, the list contains the
+    `active` and `deprecated` models; `retired` models appear only when `retired` is
+    requested explicitly.
+    """
+
     limit: int
     """Number of items to return per page.
 
     Defaults to `20`. Ranges from `1` to `1000`.
     """
-
-    betas: List[AnthropicBetaParam]
-    """Optional header to specify the beta version(s) you want to use."""
 
     workspace_id: str
     """Optional header to select the Workspace for this request.

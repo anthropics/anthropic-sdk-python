@@ -16,7 +16,10 @@ class CredentialUpdateParams(TypedDict, total=False):
     """Identifier of the vault containing the credential."""
 
     auth: Auth
-    """Updated authentication details for a credential."""
+    """New authentication settings for the credential.
+
+    The `type` must match the credential's current type, which can't be changed.
+    """
 
     display_name: Optional[str]
     """Updated human-readable name for the credential. 1-255 characters."""
@@ -29,7 +32,10 @@ class CredentialUpdateParams(TypedDict, total=False):
     """
 
     betas: List[AnthropicBetaParam]
-    """Optional header to specify the beta version(s) you want to use."""
+    """
+    This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+    header.
+    """
 
     workspace_id: str
     """Optional header to select the Workspace for this request.
@@ -47,3 +53,7 @@ Auth: TypeAlias = Union[
     BetaManagedAgentsStaticBearerUpdateParams,
     BetaManagedAgentsEnvironmentVariableUpdateParams,
 ]
+"""New authentication settings for the credential.
+
+The `type` must match the credential's current type, which can't be changed.
+"""

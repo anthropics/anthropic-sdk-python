@@ -12,12 +12,13 @@ __all__ = ["BetaManagedAgentsImageBlockParam", "Source"]
 Source: TypeAlias = Union[
     BetaManagedAgentsBase64ImageSourceParam, BetaManagedAgentsURLImageSourceParam, BetaManagedAgentsFileImageSourceParam
 ]
+"""The source of the image data."""
 
 
 class BetaManagedAgentsImageBlockParam(TypedDict, total=False):
     """Image content specified directly as base64 data or as a reference via a URL."""
 
     source: Required[Source]
-    """Union type for image source variants."""
+    """The source of the image data."""
 
     type: Required[Literal["image"]]

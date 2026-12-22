@@ -19,6 +19,7 @@ Content: TypeAlias = Annotated[
     ],
     UnionDiscriminator("type"),
 ]
+"""Content block in a user message. Can be `text`, `image`, or `document`."""
 
 
 class BetaManagedAgentsAgentThreadMessageReceivedEvent(BaseModel):
@@ -36,7 +37,7 @@ class BetaManagedAgentsAgentThreadMessageReceivedEvent(BaseModel):
     """Public `sthr_` ID of the thread that sent the message."""
 
     processed_at: datetime
-    """A timestamp in RFC 3339 format"""
+    """Timestamp when the message was received."""
 
     type: Literal["agent.thread_message_received"]
 

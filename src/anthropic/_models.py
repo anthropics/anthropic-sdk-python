@@ -5,13 +5,16 @@ import sys
 import types
 import inspect
 import weakref
+import threading
 from typing import (
     IO,
     TYPE_CHECKING,
     Any,
     Type,
+    Tuple,
     Union,
     Generic,
+    Mapping,
     TypeVar,
     Callable,
     Iterable,
@@ -58,6 +61,7 @@ from ._utils import (
     lru_cache,
     is_mapping,
     parse_date,
+    is_list_type,
     coerce_boolean,
     parse_datetime,
     strip_not_given,
@@ -84,6 +88,7 @@ from ._constants import RAW_RESPONSE_HEADER
 if TYPE_CHECKING:
     from pydantic import GetCoreSchemaHandler, ValidatorFunctionWrapHandler
     from pydantic_core import CoreSchema, core_schema
+    from opentelemetry.util.types import AttributeValue
     from pydantic_core.core_schema import ModelField, ModelSchema, LiteralSchema, ModelFieldsSchema
 else:
     try:
@@ -91,6 +96,9 @@ else:
     except ImportError:
         CoreSchema = None
         core_schema = None
+
+    # pydantic can't resolve the forward reference that this alias can hold, and request options are never validated.
+    AttributeValue = Any
 
 __all__ = ["BaseModel", "GenericModel"]
 
@@ -105,6 +113,41 @@ class _ConfigProtocol(Protocol):
     allow_population_by_field_name: bool
 
 
+# Deferred models build on first use, possibly on several threads at once, and pydantic's model_rebuild() isn't
+# thread-safe before 2.14. The lock is reentrant because building one model can start building another on the
+# same thread, and one lock serves every class because per-class locks taken in opposite orders would deadlock.
+_model_build_lock = threading.RLock()
+
+
+def _reset_model_build_lock() -> None:
+    # Another thread may hold the lock at fork time, and the child would wait for it forever.
+    global _model_build_lock
+    _model_build_lock = threading.RLock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_model_build_lock)
+
+
+def _pydantic_locks_model_rebuild() -> bool:
+    import pydantic.main
+
+    if hasattr(pydantic.main, "_rebuild_lock"):
+        return True
+    parts = pydantic.VERSION.split("+")[0].split(".")
+    try:
+        release = (int(parts[0]), int(parts[1]))
+    except (IndexError, ValueError):
+        return False
+    patch = ".".join(parts[2:])
+    return release > (2, 14) or (release == (2, 14) and "a" not in patch and "dev" not in patch)
+
+
+# Pydantic 2.14.0b1 added its own lock around model_rebuild(), so BaseModel overrides it only before that:
+# taking both locks could deadlock, and the override repeats pydantic's private keywords.
+_PYDANTIC_LOCKS_MODEL_REBUILD = _pydantic_locks_model_rebuild()
+
+
 class BaseModel(pydantic.BaseModel):
     if PYDANTIC_V1:
 
@@ -117,6 +160,32 @@ class BaseModel(pydantic.BaseModel):
         class Config(pydantic.BaseConfig):  # pyright: ignore[reportDeprecated]
             extra: Any = pydantic.Extra.allow  # type: ignore
     else:
+        if not _PYDANTIC_LOCKS_MODEL_REBUILD:
+
+            @classmethod
+            @override
+            def model_rebuild(
+                cls,
+                *,
+                force: bool = False,
+                raise_errors: bool = True,
+                _parent_namespace_depth: int = 2,
+                _types_namespace: Any = None,
+            ) -> bool | None:
+                if cls.__pydantic_complete__ and not force:
+                    return None
+                with _model_build_lock:
+                    if cls.__pydantic_complete__ and not force:
+                        # Another thread built cls while this one waited. Return True, not None:
+                        # before 2.5, pydantic's own first-use build call treats None as a failed build.
+                        return True
+                    return super().model_rebuild(
+                        force=force,
+                        raise_errors=raise_errors,
+                        _parent_namespace_depth=_parent_namespace_depth + 1 if _parent_namespace_depth > 0 else 0,
+                        _types_namespace=_types_namespace,
+                    )
+
         model_config: ClassVar[ConfigDict] = ConfigDict(
             extra="allow", defer_build=coerce_boolean(os.environ.get("DEFER_PYDANTIC_BUILD", "true"))
         )
@@ -221,6 +290,11 @@ class BaseModel(pydantic.BaseModel):
         # mypy complains about an invalid self arg
         return f"{self.__repr_name__()}({self.__repr_str__(', ')})"  # type: ignore[misc]
 
+    @override
+    def __repr_args__(self) -> list[tuple[str | None, Any]]:
+        sensitive = sensitive_fields(type(self))
+        return [(name, REDACTED if name in sensitive else value) for name, value in super().__repr_args__()]
+
     # Override the 'construct' method in a way that supports recursive parsing without validation.
     # Based on https://github.com/samuelcolvin/pydantic/issues/1168#issuecomment-817742836.
     @classmethod
@@ -256,10 +330,11 @@ class BaseModel(pydantic.BaseModel):
                 fields_values[name] = field_get_default(field)
 
         extra_field_type = _get_extra_fields_type(__cls)
+        aliases = {field.alias for field in model_fields.values()}
 
         _extra = {}
         for key, value in values.items():
-            if key not in model_fields:
+            if key not in model_fields and key not in aliases:
                 parsed = construct_type(value=value, type_=extra_field_type) if extra_field_type is not None else value
 
                 if PYDANTIC_V1:
@@ -429,6 +504,38 @@ class BaseModel(pydantic.BaseModel):
             )
 
 
+class Sensitive:
+    """Annotated metadata for a field that holds a secret, e.g.
+
+    ```py
+    class Webhook(BaseModel):
+        signing_secret: Annotated[str, Sensitive()]
+    ```
+
+    Printing a `Webhook` shows `signing_secret=REDACTED`, and `webhook.signing_secret` still returns the value.
+    """
+
+
+class Redacted:
+    @override
+    def __repr__(self) -> str:
+        return "REDACTED"
+
+
+REDACTED = Redacted()
+
+
+@lru_cache(maxsize=8096)
+def sensitive_fields(model: type[pydantic.BaseModel]) -> set[str]:
+    sensitive: set[str] = set()
+    for name, field in get_model_fields(model).items():
+        # pydantic v1 keeps the metadata only in the whole annotation
+        metadata = get_args(cast(type, field.annotation))[1:] if PYDANTIC_V1 else field.metadata
+        if any(isinstance(item, Sensitive) for item in metadata):
+            sensitive.add(name)
+    return sensitive
+
+
 class _EagerIterable(list[_T], Generic[_T]):
     """
     Accepts any Iterable[T] input (including generators), consumes it
@@ -516,10 +623,9 @@ def _construct_field(value: object, field: FieldInfo, key: str) -> object:
 
 def _get_extra_fields_type(cls: type[pydantic.BaseModel]) -> type | None:
     if PYDANTIC_V1:
-        # TODO
         return None
 
-    schema = cls.__pydantic_core_schema__
+    schema = _get_own_core_schema(cls)
     if schema["type"] == "model":
         fields = schema["schema"]
         if fields["type"] == "model-fields":
@@ -529,6 +635,14 @@ def _get_extra_fields_type(cls: type[pydantic.BaseModel]) -> type | None:
                 return extras["cls"]  # type: ignore[no-any-return]
 
     return None
+
+
+def _get_own_core_schema(cls: type[pydantic.BaseModel]) -> CoreSchema:
+    # Before pydantic 2.14, while another thread builds cls, pydantic has deleted cls.__pydantic_core_schema__,
+    # so reading it would return a parent class's schema. model_rebuild() waits for that build.
+    if not cls.__pydantic_complete__:
+        cls.model_rebuild(raise_errors=False, _parent_namespace_depth=0)
+    return cls.__pydantic_core_schema__
 
 
 def is_basemodel(type_: type) -> bool:
@@ -580,6 +694,14 @@ def construct_type_unchecked(*, value: object, type_: type[_T]) -> _T:
     given type.
     """
     return cast(_T, construct_type(value=value, type_=type_))
+
+
+def construct_type_or_none(*, value: object, type_: type[_T]) -> _T | None:
+    """Like `construct_type_unchecked()`, but returns `None` instead of raising."""
+    try:
+        return construct_type_unchecked(value=value, type_=type_)
+    except Exception:
+        return None
 
 
 def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]] = None) -> object:
@@ -641,6 +763,9 @@ def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]
                 if variant_type:
                     return construct_type(type_=variant_type, value=value)
 
+        if is_list(value) and any(is_list_type(variant) for variant in args):
+            args = tuple(variant for variant in args if not is_basemodel_type(variant))
+
         # if the data is not valid, use the first variant that doesn't fail while deserializing
         for variant in args:
             try:
@@ -666,9 +791,6 @@ def construct_type(*, value: object, type_: object, metadata: Optional[List[Any]
             return [cast(Any, type_).construct(**entry) if is_mapping(entry) else entry for entry in value]
 
         if is_mapping(value):
-            if issubclass(type_, BaseModel):
-                return type_.construct(**value)  # type: ignore[arg-type]
-
             return cast(Any, type_).construct(**value)
 
     if origin == list:
@@ -781,11 +903,6 @@ class DiscriminatorDetails:
 
 
 def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any, ...]) -> DiscriminatorDetails | None:
-    key = _discriminator_cache_key(union)
-    cached = DISCRIMINATOR_CACHE.get(key)
-    if cached is not None:
-        return cached
-
     discriminator_field_name: str | None = None
 
     for annotation in meta_annotations:
@@ -796,6 +913,11 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
     if not discriminator_field_name:
         return None
 
+    key = _discriminator_cache_key(union)
+    cached = DISCRIMINATOR_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     mapping: dict[str, type] = {}
     discriminator_alias: str | None = None
 
@@ -803,7 +925,7 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
         variant = strip_annotated_type(variant)
         if is_basemodel_type(variant):
             if PYDANTIC_V1:
-                field_info = cast("dict[str, FieldInfo]", variant.__fields__).get(discriminator_field_name)  # pyright: ignore[reportDeprecated, reportUnnecessaryCast]
+                field_info = get_model_fields(get_origin(variant) or variant).get(discriminator_field_name)
                 if not field_info:
                     continue
 
@@ -842,7 +964,7 @@ def _build_discriminated_union_meta(*, union: type, meta_annotations: tuple[Any,
 
 
 def _extract_field_schema_pv2(model: type[BaseModel], field_name: str) -> ModelField | None:
-    schema = model.__pydantic_core_schema__
+    schema = _get_own_core_schema(model)
     if schema["type"] == "definitions":
         schema = schema["schema"]
 
@@ -908,7 +1030,7 @@ else:
 if not PYDANTIC_V1:
     from pydantic import TypeAdapter as _TypeAdapter, computed_field as computed_field
 
-    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=None)(_TypeAdapter))
+    _CachedTypeAdapter = cast("TypeAdapter[object]", lru_cache(maxsize=512)(_TypeAdapter))
 
     if TYPE_CHECKING:
         from pydantic import TypeAdapter
@@ -918,7 +1040,8 @@ if not PYDANTIC_V1:
     def _validate_non_model_type(*, type_: type[_T], value: object) -> _T:
         return TypeAdapter(type_).validate_python(value)
 
-elif not TYPE_CHECKING:  # TODO: condition is weird
+elif not TYPE_CHECKING:
+    from pydantic.typing import display_as_type
 
     class RootModel(GenericModel, Generic[_T]):
         """Used as a placeholder to easily convert runtime types to a Pydantic format
@@ -933,12 +1056,21 @@ elif not TYPE_CHECKING:  # TODO: condition is weird
 
         __root__: _T
 
+    # Pydantic v1 lets other threads use RootModel[X] before it has set the class up. create_model() shares nothing.
+    # The key includes the arguments because Union[A, B] == Union[B, A], but v1 tries members in written order.
+    _root_models: dict[Any, Any] = {}
+
     def _validate_non_model_type(*, type_: type[_T], value: object) -> _T:
         model = _create_pydantic_model(type_).validate(value)
         return cast(_T, model.__root__)
 
     def _create_pydantic_model(type_: _T) -> Type[RootModel[_T]]:
-        return RootModel[type_]  # type: ignore
+        key = (type_, getattr(type_, "__args__", None))
+        model = _root_models.get(key)
+        if model is None:
+            name = f"RootModel[{display_as_type(type_)}]"
+            model = _root_models.setdefault(key, pydantic.create_model(name, __base__=RootModel, __root__=(type_, ...)))
+        return model
 
     def TypeAdapter(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("attempted to use TypeAdapter in pydantic v1")
@@ -983,6 +1115,17 @@ class FinalRequestOptions(pydantic.BaseModel):
     idempotency_key: Union[str, None] = None
     post_parser: Union[Callable[[Any], Any], NotGiven] = NotGiven()
     follow_redirects: Union[bool, None] = None
+    # The query pairs that tell the operation apart from the others with its path in the OpenAPI
+    # document. Set by the SDK method that makes the API call. Not a public option.
+    qualifiers: Optional[dict[str, str]] = None
+    # Set by the SDK method that makes the API call, for the call's span. Not public options.
+    span_name: Optional[str] = None
+    span_route: Optional[str] = None
+    span_query_params: Tuple[str, ...] = ()
+    # The query parameters that are content on this endpoint only.
+    span_content_query_params: Tuple[str, ...] = ()
+    span_attributes: Union[Mapping[str, AttributeValue], Callable[[object], Mapping[str, AttributeValue]], None] = None
+    span_created_id: Union[str, Tuple[str, str], None] = None
 
     content: Union[bytes, bytearray, IO[bytes], Iterable[bytes], AsyncIterable[bytes], None] = None
     # It should be noted that we cannot use `json` here as that would override

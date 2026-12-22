@@ -9,6 +9,7 @@ from .beta_managed_agents_text_rubric_params import BetaManagedAgentsTextRubricP
 __all__ = ["BetaManagedAgentsUserDefineOutcomeEventParams", "Rubric"]
 
 Rubric: TypeAlias = Union[BetaManagedAgentsFileRubricParams, BetaManagedAgentsTextRubricParams]
+"""How to grade the outcome. Text or file reference."""
 
 
 class BetaManagedAgentsUserDefineOutcomeEventParams(TypedDict, total=False):
@@ -21,7 +22,7 @@ class BetaManagedAgentsUserDefineOutcomeEventParams(TypedDict, total=False):
     """What the agent should produce. This is the task specification."""
 
     rubric: Required[Rubric]
-    """Rubric for grading the quality of an outcome."""
+    """How to grade the outcome. Text or file reference."""
 
     type: Required[Literal["user.define_outcome"]]
 

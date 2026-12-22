@@ -17,12 +17,7 @@ from ..._response import (
     async_to_streamed_response_wrapper,
 )
 from ...pagination import SyncPageCursor, AsyncPageCursor
-from ...types.beta import (
-    BetaManagedAgentsScheduleParams,
-    BetaManagedAgentsDeploymentStatus,
-    deployment_create_params,
-    deployment_update_params,
-)
+from ...types.beta import deployment_create_params, deployment_update_params
 from ..._base_client import AsyncPaginator, make_request_options
 from ...types.anthropic_beta_param import AnthropicBetaParam
 from ...types.beta.beta_managed_agents_deployment import BetaManagedAgentsDeployment
@@ -30,6 +25,7 @@ from ...types.beta.beta_managed_agents_deployment_run import BetaManagedAgentsDe
 from ...types.beta.beta_managed_agents_schedule_params import BetaManagedAgentsScheduleParams
 from ...types.beta.beta_managed_agents_deployment_status import BetaManagedAgentsDeploymentStatus
 from ...types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
+from ...types.beta.beta_managed_agents_session_async_tools_params import BetaManagedAgentsSessionAsyncToolsParams
 from ...types.beta.beta_managed_agents_deployment_initial_event_params import (
     BetaManagedAgentsDeploymentInitialEventParams,
 )
@@ -44,7 +40,7 @@ class Deployments(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return DeploymentsWithRawResponse(self)
 
@@ -53,7 +49,7 @@ class Deployments(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return DeploymentsWithStreamingResponse(self)
 
@@ -64,6 +60,7 @@ class Deployments(SyncAPIResource):
         environment_id: str,
         initial_events: Iterable[BetaManagedAgentsDeploymentInitialEventParams],
         name: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -96,8 +93,16 @@ class Deployments(SyncAPIResource):
 
           name: Human-readable name for the deployment.
 
-          budget: A hard spend ceiling. The session stops issuing new model requests once the
-              tracked list cost reaches `max_list_cost`.
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Applies to each session created from this deployment. With `enabled`, the
+              request gets a 400 if a model that the agent can use does not support async
+              tools. Defaults to `{"type": "disabled"}`.
+
+          budget: Enforced spend ceiling stamped onto each session created from this deployment,
+              copied at session-creation time. Omit to leave sessions uncapped. The deployment
+              agent's model must have a public list price, or the request is rejected; a
+              multiagent roster is re-validated in full when each fire copies the cap, which
+              fails closed the same way.
 
           description: Description of what the deployment does.
 
@@ -107,13 +112,14 @@ class Deployments(SyncAPIResource):
           resources: Resources (e.g. repositories, files) to mount into each session's container.
               Maximum 500.
 
-          schedule: 5-field POSIX cron schedule. Literal wall-clock matching in the configured
-              timezone.
+          schedule: Optional recurring cron schedule. When present, the deployment fires
+              automatically. Both expression and timezone are required when schedule is set.
 
           vault_ids: Vault IDs for stored credentials the agent can use during sessions created from
               this deployment. Maximum 50.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -143,12 +149,13 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            "/v1/deployments?beta=true",
+            "/v1/deployments",
             body={
                 "agent": agent,
                 "environment_id": environment_id,
                 "initial_events": initial_events,
                 "name": name,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "metadata": metadata,
@@ -157,7 +164,14 @@ class Deployments(SyncAPIResource):
                 "vault_ids": vault_ids,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.create",
+                span_route="/v1/deployments",
+                span_created_id="anthropic.deployment.id",
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -181,7 +195,8 @@ class Deployments(SyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -213,9 +228,16 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
-            path_template("/v1/deployments/{deployment_id}?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.retrieve",
+                span_route="/v1/deployments/{deployment_id}",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -225,6 +247,7 @@ class Deployments(SyncAPIResource):
         deployment_id: str,
         *,
         agent: deployment_update_params.Agent | Omit = omit,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         environment_id: str | Omit = omit,
@@ -253,8 +276,16 @@ class Deployments(SyncAPIResource):
               version, or an `agent` object with both id and version specified. Omit to
               preserve. Cannot be cleared.
 
-          budget: A hard spend ceiling. The session stops issuing new model requests once the
-              tracked list cost reaches `max_list_cost`.
+          async_tools: Whether the agent in future sessions can keep working and respond to messages
+              while its tool calls run. With `enabled`, the request gets a 400 if a model that
+              the agent can use does not support async tools. Omit to preserve; cannot be
+              null. Applies from the next run.
+
+          budget: Spend ceiling for future sessions. Full replacement. Omit to preserve; send null
+              to clear (sessions created afterwards are uncapped). The deployment agent's
+              model must have a public list price, or the request is rejected; a multiagent
+              roster is re-validated in full when each fire copies the cap, which fails closed
+              the same way.
 
           description: Description. Omit to preserve; send empty string or null to clear.
 
@@ -272,13 +303,14 @@ class Deployments(SyncAPIResource):
           resources: Session resources. Full replacement. Omit to preserve; send empty array or null
               to clear. Maximum 500.
 
-          schedule: 5-field POSIX cron schedule. Literal wall-clock matching in the configured
-              timezone.
+          schedule: Cron schedule. Full replacement. Omit to preserve; send null to clear (revert to
+              manual-only).
 
           vault_ids: Vault IDs. Full replacement. Omit to preserve; send empty array or null to
               clear. Maximum 50.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -310,9 +342,10 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/deployments/{deployment_id}?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             body={
                 "agent": agent,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "environment_id": environment_id,
@@ -324,7 +357,14 @@ class Deployments(SyncAPIResource):
                 "vault_ids": vault_ids,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.update",
+                span_route="/v1/deployments/{deployment_id}",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -367,7 +407,8 @@ class Deployments(SyncAPIResource):
           status: Filter by status: `active` or `paused`. Omit for both. To include archived
               deployments, use `include_archived` instead; the two cannot be combined.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -397,7 +438,7 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/deployments?beta=true",
+            "/v1/deployments",
             page=SyncPageCursor[BetaManagedAgentsDeployment],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -413,6 +454,9 @@ class Deployments(SyncAPIResource):
                     "page": page,
                     "status": status,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.list",
+                span_route="/v1/deployments",
             ),
             model=BetaManagedAgentsDeployment,
         )
@@ -436,7 +480,8 @@ class Deployments(SyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to archive.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -468,9 +513,16 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/deployments/{deployment_id}/archive?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/archive", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.archive",
+                span_route="/v1/deployments/{deployment_id}/archive",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -494,7 +546,8 @@ class Deployments(SyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to pause.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -526,9 +579,16 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/deployments/{deployment_id}/pause?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/pause", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.pause",
+                span_route="/v1/deployments/{deployment_id}/pause",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -552,7 +612,8 @@ class Deployments(SyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to run.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -584,9 +645,16 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/deployments/{deployment_id}/run?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/run", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.run",
+                span_route="/v1/deployments/{deployment_id}/run",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeploymentRun,
         )
@@ -610,7 +678,8 @@ class Deployments(SyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to unpause.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -642,9 +711,16 @@ class Deployments(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/deployments/{deployment_id}/unpause?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/unpause", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.unpause",
+                span_route="/v1/deployments/{deployment_id}/unpause",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -657,7 +733,7 @@ class AsyncDeployments(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncDeploymentsWithRawResponse(self)
 
@@ -666,7 +742,7 @@ class AsyncDeployments(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncDeploymentsWithStreamingResponse(self)
 
@@ -677,6 +753,7 @@ class AsyncDeployments(AsyncAPIResource):
         environment_id: str,
         initial_events: Iterable[BetaManagedAgentsDeploymentInitialEventParams],
         name: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -709,8 +786,16 @@ class AsyncDeployments(AsyncAPIResource):
 
           name: Human-readable name for the deployment.
 
-          budget: A hard spend ceiling. The session stops issuing new model requests once the
-              tracked list cost reaches `max_list_cost`.
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Applies to each session created from this deployment. With `enabled`, the
+              request gets a 400 if a model that the agent can use does not support async
+              tools. Defaults to `{"type": "disabled"}`.
+
+          budget: Enforced spend ceiling stamped onto each session created from this deployment,
+              copied at session-creation time. Omit to leave sessions uncapped. The deployment
+              agent's model must have a public list price, or the request is rejected; a
+              multiagent roster is re-validated in full when each fire copies the cap, which
+              fails closed the same way.
 
           description: Description of what the deployment does.
 
@@ -720,13 +805,14 @@ class AsyncDeployments(AsyncAPIResource):
           resources: Resources (e.g. repositories, files) to mount into each session's container.
               Maximum 500.
 
-          schedule: 5-field POSIX cron schedule. Literal wall-clock matching in the configured
-              timezone.
+          schedule: Optional recurring cron schedule. When present, the deployment fires
+              automatically. Both expression and timezone are required when schedule is set.
 
           vault_ids: Vault IDs for stored credentials the agent can use during sessions created from
               this deployment. Maximum 50.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -756,12 +842,13 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            "/v1/deployments?beta=true",
+            "/v1/deployments",
             body={
                 "agent": agent,
                 "environment_id": environment_id,
                 "initial_events": initial_events,
                 "name": name,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "metadata": metadata,
@@ -770,7 +857,14 @@ class AsyncDeployments(AsyncAPIResource):
                 "vault_ids": vault_ids,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.create",
+                span_route="/v1/deployments",
+                span_created_id="anthropic.deployment.id",
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -794,7 +888,8 @@ class AsyncDeployments(AsyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -826,9 +921,16 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
-            path_template("/v1/deployments/{deployment_id}?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.retrieve",
+                span_route="/v1/deployments/{deployment_id}",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -838,6 +940,7 @@ class AsyncDeployments(AsyncAPIResource):
         deployment_id: str,
         *,
         agent: deployment_update_params.Agent | Omit = omit,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         environment_id: str | Omit = omit,
@@ -866,8 +969,16 @@ class AsyncDeployments(AsyncAPIResource):
               version, or an `agent` object with both id and version specified. Omit to
               preserve. Cannot be cleared.
 
-          budget: A hard spend ceiling. The session stops issuing new model requests once the
-              tracked list cost reaches `max_list_cost`.
+          async_tools: Whether the agent in future sessions can keep working and respond to messages
+              while its tool calls run. With `enabled`, the request gets a 400 if a model that
+              the agent can use does not support async tools. Omit to preserve; cannot be
+              null. Applies from the next run.
+
+          budget: Spend ceiling for future sessions. Full replacement. Omit to preserve; send null
+              to clear (sessions created afterwards are uncapped). The deployment agent's
+              model must have a public list price, or the request is rejected; a multiagent
+              roster is re-validated in full when each fire copies the cap, which fails closed
+              the same way.
 
           description: Description. Omit to preserve; send empty string or null to clear.
 
@@ -885,13 +996,14 @@ class AsyncDeployments(AsyncAPIResource):
           resources: Session resources. Full replacement. Omit to preserve; send empty array or null
               to clear. Maximum 500.
 
-          schedule: 5-field POSIX cron schedule. Literal wall-clock matching in the configured
-              timezone.
+          schedule: Cron schedule. Full replacement. Omit to preserve; send null to clear (revert to
+              manual-only).
 
           vault_ids: Vault IDs. Full replacement. Omit to preserve; send empty array or null to
               clear. Maximum 50.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -923,9 +1035,10 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/deployments/{deployment_id}?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             body={
                 "agent": agent,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "environment_id": environment_id,
@@ -937,7 +1050,14 @@ class AsyncDeployments(AsyncAPIResource):
                 "vault_ids": vault_ids,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.update",
+                span_route="/v1/deployments/{deployment_id}",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -980,7 +1100,8 @@ class AsyncDeployments(AsyncAPIResource):
           status: Filter by status: `active` or `paused`. Omit for both. To include archived
               deployments, use `include_archived` instead; the two cannot be combined.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -1010,7 +1131,7 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/deployments?beta=true",
+            "/v1/deployments",
             page=AsyncPageCursor[BetaManagedAgentsDeployment],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -1026,6 +1147,9 @@ class AsyncDeployments(AsyncAPIResource):
                     "page": page,
                     "status": status,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.list",
+                span_route="/v1/deployments",
             ),
             model=BetaManagedAgentsDeployment,
         )
@@ -1049,7 +1173,8 @@ class AsyncDeployments(AsyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to archive.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -1081,9 +1206,16 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/deployments/{deployment_id}/archive?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/archive", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.archive",
+                span_route="/v1/deployments/{deployment_id}/archive",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -1107,7 +1239,8 @@ class AsyncDeployments(AsyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to pause.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -1139,9 +1272,16 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/deployments/{deployment_id}/pause?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/pause", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.pause",
+                span_route="/v1/deployments/{deployment_id}/pause",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )
@@ -1165,7 +1305,8 @@ class AsyncDeployments(AsyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to run.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -1197,9 +1338,16 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/deployments/{deployment_id}/run?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/run", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.run",
+                span_route="/v1/deployments/{deployment_id}/run",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeploymentRun,
         )
@@ -1223,7 +1371,8 @@ class AsyncDeployments(AsyncAPIResource):
         Args:
           deployment_id: Unique identifier of the deployment to unpause.
 
-          betas: Optional header to specify the beta version(s) you want to use.
+          betas: This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this
+              header.
 
           workspace_id: Optional header to select the Workspace for this request. The value is a
               Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
@@ -1255,9 +1404,16 @@ class AsyncDeployments(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/deployments/{deployment_id}/unpause?beta=true", deployment_id=deployment_id),
+            path_template("/v1/deployments/{deployment_id}/unpause", deployment_id=deployment_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.deployments.unpause",
+                span_route="/v1/deployments/{deployment_id}/unpause",
+                span_attributes={"anthropic.deployment.id": deployment_id},
             ),
             cast_to=BetaManagedAgentsDeployment,
         )

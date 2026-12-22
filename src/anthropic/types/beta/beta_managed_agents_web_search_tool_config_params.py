@@ -14,6 +14,10 @@ __all__ = ["BetaManagedAgentsWebSearchToolConfigParams", "PermissionPolicy"]
 PermissionPolicy: TypeAlias = Union[
     BetaManagedAgentsAlwaysAllowPolicyParam, BetaManagedAgentsAlwaysAskPolicyParam, BetaManagedAgentsAutoPolicyParam
 ]
+"""Permission policy for this tool.
+
+Controls whether tool calls are auto-approved or require confirmation.
+"""
 
 
 class BetaManagedAgentsWebSearchToolConfigParams(TypedDict, total=False):
@@ -45,7 +49,10 @@ class BetaManagedAgentsWebSearchToolConfigParams(TypedDict, total=False):
     """
 
     permission_policy: Optional[PermissionPolicy]
-    """Permission policy for tool execution."""
+    """Permission policy for this tool.
+
+    Controls whether tool calls are auto-approved or require confirmation.
+    """
 
     type: Literal["web_search"]
 

@@ -7,10 +7,17 @@ __all__ = ["BetaWebhookVaultCreatedEventData"]
 
 class BetaWebhookVaultCreatedEventData(BaseModel):
     id: str
-    """ID of the vault that triggered the event."""
+    """
+    Deprecated: Use the field named for the event's resource instead, such as
+    `session_id` on a session event. ID of the resource named by the prefix of
+    `type`.
+    """
 
     organization_id: str
 
     type: Literal["vault.created"]
+
+    vault_id: str
+    """ID of the vault that triggered the event."""
 
     workspace_id: str

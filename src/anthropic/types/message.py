@@ -5,10 +5,11 @@ from .model import Model
 from .usage import Usage
 from .._models import BaseModel
 from .container import Container
+from .diagnostics import Diagnostics
 from .stop_reason import StopReason
-from .content_block import ContentBlock, ContentBlock as ContentBlock
-from .message_param import MessageParam
+from .content_block import ContentBlock
 from .refusal_stop_details import RefusalStopDetails
+from .assistant_message_param import AssistantMessageParam
 
 __all__ = ["Message"]
 
@@ -21,9 +22,9 @@ class Message(BaseModel):
     """
 
     container: Optional[Container] = None
-    """
-    Information about the container used in the request (for the code execution
-    tool)
+    """Information about the container used in this request.
+
+    This will be non-null if a container tool (e.g. code execution) was used.
     """
 
     content: List[ContentBlock]
@@ -61,6 +62,13 @@ class Message(BaseModel):
     ```
     """
 
+    diagnostics: Optional[Diagnostics] = None
+    """Request-level diagnostics.
+
+    `null` when the request did not supply `diagnostics`, or when it did and no
+    prompt-cache divergence was detected.
+    """
+
     model: Model
     """The model that will complete your prompt.
 
@@ -75,25 +83,31 @@ class Message(BaseModel):
     """
 
     stop_details: Optional[RefusalStopDetails] = None
-    """Structured information about a refusal."""
+    """Structured information about why model output stopped.
+
+    This is `null` when the `stop_reason` has no additional detail to report.
+    """
 
     stop_reason: Optional[StopReason] = None
-    """The reason that we stopped.
+    """The reason the response stopped.
 
-    This may be one the following values:
+    Possible values:
 
-    - `"end_turn"`: the model reached a natural stopping point
-    - `"max_tokens"`: we exceeded the requested `max_tokens` or the model's maximum
-    - `"stop_sequence"`: one of your provided custom `stop_sequences` was generated
-    - `"tool_use"`: the model invoked one or more tools
-    - `"pause_turn"`: we paused a long-running turn. You may provide the response
-      back as-is in a subsequent request to let the model continue.
-    - `"refusal"`: when streaming classifiers intervene to handle potential policy
-      violations
-    - `"model_context_window_exceeded"`: we exceeded the model's context window
+    - `"end_turn"`: The model reached a natural stopping point.
+    - `"max_tokens"`: The response reached your `max_tokens` limit or the model's
+      maximum.
+    - `"stop_sequence"`: The model generated one of your `stop_sequences`.
+    - `"tool_use"`: The model called one or more tools.
+    - `"pause_turn"`: The API paused a long-running turn. To continue, send the
+      response back as-is in another request.
+    - `"refusal"`: Streaming classifiers intervened to handle a possible policy
+      violation.
+    - `"model_context_window_exceeded"`: The model reached its context window limit.
+    - `"schema_enforcement_failed"`: The model's output didn't match the schema of
+      your output format or strict tool. Discard the response, and don't run its
+      tool calls.
 
-    In non-streaming mode this value is always non-null. In streaming mode, it is
-    null in the `message_start` event and non-null otherwise.
+    This value is null only in the `message_start` event of a streaming response.
     """
 
     stop_sequence: Optional[str] = None
@@ -127,8 +141,8 @@ class Message(BaseModel):
     `cache_creation_input_tokens`, and `cache_read_input_tokens`.
     """
 
-    def to_param(self) -> MessageParam:
+    def to_param(self) -> AssistantMessageParam:
         """Convert this response Message to a MessageParam so it can be passed back
         to the API as an input message, e.g. in the `messages` param.
         """
-        return MessageParam(role=self.role, content=list(self.content))
+        return AssistantMessageParam(role=self.role, content=list(self.content))

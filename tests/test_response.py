@@ -1,12 +1,14 @@
 import json
 from typing import Any, List, Union, cast
-from typing_extensions import Annotated
+from pathlib import Path
+from typing_extensions import Literal, Annotated
 
 import httpx2
 import pytest
 import pydantic
 
 from anthropic import Anthropic, BaseModel, AsyncAnthropic
+from anthropic._models import UnionDiscriminator
 from anthropic._response import (
     APIResponse,
     BaseAPIResponse,
@@ -351,6 +353,49 @@ async def test_async_response_parse_pep604_union(async_client: AsyncAnthropic) -
     assert obj.a == "hello!"
 
 
+class Cat(BaseModel):
+    type: Literal["cat"]
+
+
+class Dog(BaseModel):
+    type: Literal["dog"]
+    age: int
+
+
+Pet = cast(Any, Annotated[Union[Cat, Dog], UnionDiscriminator("type")])
+
+
+@pytest.mark.parametrize("client", [False], indirect=True)
+def test_response_parse_discriminated_union_invalid_data(client: Anthropic) -> None:
+    response = APIResponse(
+        raw=httpx2.Response(200, json={"type": "dog", "age": "unknown"}),
+        client=client,
+        stream=False,
+        stream_cls=None,
+        cast_to=Pet,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = response.parse()
+    assert isinstance(obj, Dog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_client", [False], indirect=True)
+async def test_async_response_parse_discriminated_union_invalid_data(async_client: AsyncAnthropic) -> None:
+    response = AsyncAPIResponse(
+        raw=httpx2.Response(200, json={"type": "dog", "age": "unknown"}),
+        client=async_client,
+        stream=False,
+        stream_cls=None,
+        cast_to=Pet,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = await response.parse()
+    assert isinstance(obj, Dog)
+
+
 def test_response_parse_json_content_type_case_insensitive(client: Anthropic) -> None:
     response = APIResponse(
         raw=httpx2.Response(
@@ -388,3 +433,44 @@ async def test_async_response_parse_json_content_type_case_insensitive(async_cli
 
     obj = await response.parse(to=object)
     assert obj == {"foo": "bar"}
+
+
+def test_binary_response_replaces_the_file_at_a_relative_path(
+    client: Anthropic, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("saved").symlink_to("target")
+    Path("target").write_bytes(b"old, and longer")
+    response = BinaryAPIResponse(
+        raw=httpx2.Response(200, content=b"new"),
+        client=client,
+        stream=False,
+        stream_cls=None,
+        cast_to=bytes,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    response.write_to_file("saved")
+
+    assert Path("target").read_bytes() == b"new"
+
+
+@pytest.mark.asyncio
+async def test_async_binary_response_replaces_the_file_at_a_relative_path(
+    async_client: AsyncAnthropic, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("saved").symlink_to("target")
+    Path("target").write_bytes(b"old, and longer")
+    response = AsyncBinaryAPIResponse(
+        raw=httpx2.Response(200, content=b"new"),
+        client=async_client,
+        stream=False,
+        stream_cls=None,
+        cast_to=bytes,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    await response.write_to_file("saved")
+
+    assert Path("target").read_bytes() == b"new"

@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator, AsyncIterator
 import pytest
 
 import anthropic.lib.tools._memories as memories_mod
+from anthropic._secure_fs import Root, Stat
 from anthropic.lib.tools._memories import SessionMemoryStores
 from anthropic.types.beta.memory_stores import BetaManagedAgentsMemory
 
@@ -28,6 +29,17 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     c = Clock()
     monkeypatch.setattr(memories_mod, "monotonic", c)
     return c
+
+
+@pytest.fixture()
+def lenient_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let memory files, whose names are lowercase, be found in any letter case."""
+    stat = Root.stat
+
+    def lenient(root: Root, path: str) -> Stat | None:
+        return stat(root, path.lower())
+
+    monkeypatch.setattr(Root, "stat", lenient)
 
 
 async def run_sync(stores: SessionMemoryStores) -> None:
