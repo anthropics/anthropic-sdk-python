@@ -54,6 +54,7 @@ class MessageStream(Generic[ResponseFormatT]):
     ) -> None:
         self._raw_stream = raw_stream
         self._iterator = self.__stream__()
+        self._message_complete = False
         self.__final_message_snapshot: ParsedMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
@@ -103,6 +104,8 @@ class MessageStream(Generic[ResponseFormatT]):
         """
         self.until_done()
         assert self.__final_message_snapshot is not None
+        if not self._message_complete and self.__final_message_snapshot.stop_reason is None:
+            raise RuntimeError("The message stream ended before a stop reason or message_stop event was received.")
         return self.__final_message_snapshot
 
     def get_final_text(self) -> str:
@@ -154,6 +157,8 @@ class MessageStream(Generic[ResponseFormatT]):
             except Exception:
                 withhold_message_snapshot(self._raw_stream)
                 raise
+            if sse_event.type == "message_stop":
+                self._message_complete = True
 
             events_to_fire = build_events(event=sse_event, message_snapshot=self.current_message_snapshot)
             for event in events_to_fire:
@@ -221,6 +226,7 @@ class AsyncMessageStream(Generic[ResponseFormatT]):
     ) -> None:
         self._raw_stream = raw_stream
         self._iterator = self.__stream__()
+        self._message_complete = False
         self.__final_message_snapshot: ParsedMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
@@ -270,6 +276,8 @@ class AsyncMessageStream(Generic[ResponseFormatT]):
         """
         await self.until_done()
         assert self.__final_message_snapshot is not None
+        if not self._message_complete and self.__final_message_snapshot.stop_reason is None:
+            raise RuntimeError("The message stream ended before a stop reason or message_stop event was received.")
         return self.__final_message_snapshot
 
     async def get_final_text(self) -> str:
@@ -321,6 +329,8 @@ class AsyncMessageStream(Generic[ResponseFormatT]):
             except Exception:
                 withhold_message_snapshot(self._raw_stream)
                 raise
+            if sse_event.type == "message_stop":
+                self._message_complete = True
 
             events_to_fire = build_events(event=sse_event, message_snapshot=self.current_message_snapshot)
             for event in events_to_fire:

@@ -25,7 +25,7 @@ from anthropic.lib.streaming._messages import TRACKS_TOOL_INPUT
 from anthropic.types.message_delta_usage import MessageDeltaUsage
 from anthropic.types.raw_message_delta_event import Delta as RawMessageDelta, RawMessageDeltaEvent
 
-from .helpers import get_response, to_async_iter
+from .helpers import get_response, load_fixture, to_async_iter
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 api_key = "my-anthropic-api-key"
@@ -275,6 +275,20 @@ def gc_disabled() -> Iterator[None]:
 
 
 class TestSyncMessages:
+    @pytest.mark.parametrize("beta", [False, True])
+    def test_final_message_rejects_truncated_stream(self, respx_mock: MockRouter, beta: bool) -> None:
+        prefix, _, _ = load_fixture("basic_response.txt").partition("event: content_block_stop")
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, text=prefix)
+        )
+        messages = sync_client.beta.messages if beta else sync_client.messages
+        with messages.stream(
+            model="claude-sonnet-4-5", max_tokens=1024, messages=[{"role": "user", "content": "hello"}]
+        ) as stream:
+            with pytest.raises(RuntimeError, match="message stream ended"):
+                stream.get_final_message()
+            assert stream.current_message_snapshot.content[0].type == "text"
+
     @pytest.mark.respx(base_url=base_url)
     def test_basic_response(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(
@@ -583,6 +597,20 @@ class TestSyncMessages:
 
 
 class TestAsyncMessages:
+    @pytest.mark.parametrize("beta", [False, True])
+    async def test_final_text_rejects_truncated_stream(self, respx_mock: MockRouter, beta: bool) -> None:
+        prefix, _, _ = load_fixture("basic_response.txt").partition("event: content_block_stop")
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, text=prefix)
+        )
+        messages = async_client.beta.messages if beta else async_client.messages
+        async with messages.stream(
+            model="claude-sonnet-4-5", max_tokens=1024, messages=[{"role": "user", "content": "hello"}]
+        ) as stream:
+            with pytest.raises(RuntimeError, match="message stream ended"):
+                await stream.get_final_text()
+            assert stream.current_message_snapshot.content[0].type == "text"
+
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_file_input_is_read_when_the_stream_is_entered(
