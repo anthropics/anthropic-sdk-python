@@ -1,1 +1,0 @@
-feat(middleware): add BetaAutoResumeMiddleware
