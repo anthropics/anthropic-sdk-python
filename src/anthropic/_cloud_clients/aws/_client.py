@@ -9,6 +9,7 @@ from ..._types import Omit, Timeout, NotGiven, OpenTelemetryClientOption, not_gi
 from ..._utils import asyncify
 from ..._client import Anthropic, AsyncAnthropic
 from ._credentials import (
+    AuthMode,
     resolve_region,
     resolve_api_key,
     resolve_base_url,
@@ -27,6 +28,7 @@ class AnthropicAWS(Anthropic):
     aws_secret_key: str | None
     aws_region: str | None
     aws_profile: str | None
+    auth_mode: AuthMode
     aws_session_token: str | None
     workspace_id: str | None
     _use_sigv4: bool
@@ -41,6 +43,7 @@ class AnthropicAWS(Anthropic):
         aws_secret_key: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode = "auto",
         aws_session_token: str | None = None,
         workspace_id: str | None = None,
         skip_auth: bool = False,
@@ -79,6 +82,7 @@ class AnthropicAWS(Anthropic):
             resolved_api_key = None
         else:
             self._use_sigv4 = resolve_auth_mode(
+                auth_mode=auth_mode,
                 api_key=api_key,
                 aws_access_key=aws_access_key,
                 aws_secret_key=aws_secret_key,
@@ -103,6 +107,7 @@ class AnthropicAWS(Anthropic):
         self.aws_secret_key = aws_secret_key
         self.aws_region = resolved_region
         self.aws_profile = aws_profile
+        self.auth_mode = auth_mode
         self.aws_session_token = aws_session_token
 
         if skip_auth:
@@ -201,6 +206,7 @@ class AnthropicAWS(Anthropic):
         aws_secret_key: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode | None = None,
         aws_session_token: str | None = None,
         workspace_id: str | None = None,
         skip_auth: bool | None = None,
@@ -251,6 +257,7 @@ class AnthropicAWS(Anthropic):
                 "aws_secret_key": aws_secret_key or self.aws_secret_key,
                 "aws_region": aws_region or self.aws_region,
                 "aws_profile": aws_profile or self.aws_profile,
+                "auth_mode": self.auth_mode if auth_mode is None else auth_mode,
                 "aws_session_token": aws_session_token or self.aws_session_token,
                 "workspace_id": workspace_id or self.workspace_id,
                 "skip_auth": skip_auth if skip_auth is not None else self._skip_auth,
@@ -266,6 +273,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
     aws_secret_key: str | None
     aws_region: str | None
     aws_profile: str | None
+    auth_mode: AuthMode
     aws_session_token: str | None
     workspace_id: str | None
     _use_sigv4: bool
@@ -280,6 +288,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
         aws_secret_key: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode = "auto",
         aws_session_token: str | None = None,
         workspace_id: str | None = None,
         skip_auth: bool = False,
@@ -318,6 +327,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
             resolved_api_key = None
         else:
             self._use_sigv4 = resolve_auth_mode(
+                auth_mode=auth_mode,
                 api_key=api_key,
                 aws_access_key=aws_access_key,
                 aws_secret_key=aws_secret_key,
@@ -342,6 +352,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
         self.aws_secret_key = aws_secret_key
         self.aws_region = resolved_region
         self.aws_profile = aws_profile
+        self.auth_mode = auth_mode
         self.aws_session_token = aws_session_token
 
         if skip_auth:
@@ -440,6 +451,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
         aws_secret_key: str | None = None,
         aws_region: str | None = None,
         aws_profile: str | None = None,
+        auth_mode: AuthMode | None = None,
         aws_session_token: str | None = None,
         workspace_id: str | None = None,
         skip_auth: bool | None = None,
@@ -490,6 +502,7 @@ class AsyncAnthropicAWS(AsyncAnthropic):
                 "aws_secret_key": aws_secret_key or self.aws_secret_key,
                 "aws_region": aws_region or self.aws_region,
                 "aws_profile": aws_profile or self.aws_profile,
+                "auth_mode": self.auth_mode if auth_mode is None else auth_mode,
                 "aws_session_token": aws_session_token or self.aws_session_token,
                 "workspace_id": workspace_id or self.workspace_id,
                 "skip_auth": skip_auth if skip_auth is not None else self._skip_auth,

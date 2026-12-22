@@ -213,6 +213,47 @@ class TestRegionFromProfile:
         assert moved.base_url == "https://bedrock-mantle.ap-northeast-1.api.aws/anthropic/"
 
 
+@pytest.mark.parametrize("client_class", [AnthropicBedrockMantle, AsyncAnthropicBedrockMantle])
+class TestAuthMode:
+    def test_sigv4_overrides_bearer_env(
+        self,
+        client_class: type[AnthropicBedrockMantle] | type[AsyncAnthropicBedrockMantle],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "env-bearer-token")
+        client = client_class(auth_mode="sigv4", aws_region="us-east-1")
+        assert client.auth_mode == "sigv4"
+        assert client._use_sigv4 is True
+
+    def test_api_key_overrides_credentials(
+        self,
+        client_class: type[AnthropicBedrockMantle] | type[AsyncAnthropicBedrockMantle],
+    ) -> None:
+        client = client_class(
+            auth_mode="api_key",
+            api_key="my-bearer-key",
+            aws_access_key="AKID",
+            aws_secret_key="secret",
+            aws_region="us-east-1",
+        )
+        assert client.auth_mode == "api_key"
+        assert client._use_sigv4 is False
+
+    def test_copy_preserves_and_forwards(
+        self,
+        client_class: type[AnthropicBedrockMantle] | type[AsyncAnthropicBedrockMantle],
+    ) -> None:
+        client = client_class(auth_mode="sigv4", aws_region="us-east-1")
+
+        preserved = client.copy()
+        assert preserved.auth_mode == "sigv4"
+        assert preserved._use_sigv4 is True
+
+        forced = client.copy(auth_mode="api_key")
+        assert forced.auth_mode == "api_key"
+        assert forced._use_sigv4 is False
+
+
 class TestSigV4ServiceName:
     def test_uses_bedrock_mantle_service_name(self, get_auth_headers_recorder: GetAuthHeadersRecorder) -> None:
         client = AnthropicBedrockMantle(
