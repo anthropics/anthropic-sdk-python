@@ -677,6 +677,17 @@ async def test_grep_finds_match(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
+async def test_grep_walk_uses_native_path_separators(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    (nested / "x.txt").write_text("needle\n")
+    monkeypatch.setenv("PATH", "")
+    env = AgentToolContext(workdir=str(tmp_path))
+    res = await beta_grep_tool(env).call({"pattern": "needle", "path": "."})
+    assert res == f"{tmp_path / 'sub' / 'x.txt'}:1:needle"
+
+
+@needs_pydantic_v2
 async def test_grep_single_file_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fallback walker must handle a file path, not just directories."""
     (tmp_path / "x.txt").write_text("alpha\nbeta\n")

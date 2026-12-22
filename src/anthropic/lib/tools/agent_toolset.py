@@ -987,7 +987,7 @@ def _walk_grep(rx: re.Pattern[str], root: Root, rel: str, search: str) -> str:
         if entry.kind != "file":
             return "skip" if PurePosixPath(entry.path).name in (".git", "node_modules") else None
         seen += 1
-        shown = os.path.join(search, PurePosixPath(entry.path).relative_to(rel))
+        shown = os.path.join(search, *PurePosixPath(entry.path).relative_to(rel).parts)
         return None if seen <= WALK_MAX_ENTRIES and scan(entry.path, shown) else "stop"
 
     stat = root.stat(rel)
