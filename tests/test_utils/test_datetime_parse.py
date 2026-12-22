@@ -88,10 +88,18 @@ def test_date_parsing(value: Union[str, bytes, int, float], result: Union[date, 
         ("2012-04-23T11:05:00-25:00", ValueError),
         (19_999_999_999, datetime(2603, 10, 11, 11, 33, 19, tzinfo=timezone.utc)),  # just before watershed
         (20_000_000_001, datetime(1970, 8, 20, 11, 33, 20, 1000, tzinfo=timezone.utc)),  # just after watershed
+        # Adjacent integers must remain distinct when selecting the timestamp unit.
+        (20_000_000_000_000_000_000, datetime(2603, 10, 11, 11, 33, 20, tzinfo=timezone.utc)),
+        (20_000_000_000_000_000_001, datetime(1970, 8, 20, 11, 33, 20, tzinfo=timezone.utc)),
         (1_549_316_052, datetime(2019, 2, 4, 21, 34, 12, 0, tzinfo=timezone.utc)),  # nowish in s
         (1_549_316_052_104, datetime(2019, 2, 4, 21, 34, 12, 104_000, tzinfo=timezone.utc)),  # nowish in ms
         (1_549_316_052_104_324, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),  # nowish in μs
         (1_549_316_052_104_324_096, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),  # nowish in ns
+        # Adjacent nanoseconds on opposite sides of a microsecond rounding boundary.
+        (1_549_316_052_104_324_499, datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),
+        (1_549_316_052_104_324_501, datetime(2019, 2, 4, 21, 34, 12, 104_325, tzinfo=timezone.utc)),
+        ("1549316052104324499", datetime(2019, 2, 4, 21, 34, 12, 104_324, tzinfo=timezone.utc)),
+        (b"-1549316052104324499", datetime(1920, 11, 27, 2, 25, 47, 895_676, tzinfo=timezone.utc)),
         ("infinity", datetime(9999, 12, 31, 23, 59, 59, 999999)),
         ("inf", datetime(9999, 12, 31, 23, 59, 59, 999999)),
         ("inf ", datetime(9999, 12, 31, 23, 59, 59, 999999)),
