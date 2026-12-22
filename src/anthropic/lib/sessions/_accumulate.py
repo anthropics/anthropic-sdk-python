@@ -8,6 +8,7 @@ from ..._compat import model_copy
 from ..._models import build
 from ..._exceptions import AnthropicError
 from ...types.beta.sessions import BetaManagedAgentsAgentMessageEvent, BetaManagedAgentsStreamSessionEvents
+from ...types.beta.bedrock.sessions import BetaManagedAgentsStreamBedrockSessionEvents
 
 __all__ = ["AccumulatedEvent", "accumulate_managed_agents_event"]
 
@@ -28,16 +29,17 @@ def accumulate_managed_agents_event(
 @overload
 def accumulate_managed_agents_event(
     accumulated: AccumulatedEvent | None,
-    event: BetaManagedAgentsStreamSessionEvents,
+    event: BetaManagedAgentsStreamSessionEvents | BetaManagedAgentsStreamBedrockSessionEvents,
 ) -> AccumulatedEvent | None: ...
 
 
 def accumulate_managed_agents_event(
     accumulated: AccumulatedEvent | None,
-    event: BetaManagedAgentsStreamSessionEvents,
+    event: BetaManagedAgentsStreamSessionEvents | BetaManagedAgentsStreamBedrockSessionEvents,
 ) -> AccumulatedEvent | None:
     """Fold one preview event into an `agent.message` snapshot. Returns a fresh
-    snapshot — the `accumulated` argument is never mutated.
+    snapshot — the `accumulated` argument is never mutated. Takes the events of a
+    session or thread stream, from the Claude API or from Amazon Bedrock.
 
     - `event_start` opens the preview: a new snapshot with empty content is
       returned (so `accumulated` may be `None`). Its `processed_at` is an

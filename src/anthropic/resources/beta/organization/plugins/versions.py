@@ -1,22 +1,11 @@
 from __future__ import annotations
 
 from typing import List, Mapping, Optional, cast
-from itertools import chain
 
 import httpx2
 
 from ....._files import deepcopy_with_paths
-from ....._types import (
-    Body,
-    Omit,
-    Query,
-    Headers,
-    NotGiven,
-    FileTypes,
-    SequenceNotStr,
-    omit,
-    not_given,
-)
+from ....._types import Body, Omit, Query, Headers, NotGiven, FileTypes, SequenceNotStr, omit, not_given
 from ....._utils import is_given, extract_files, path_template, strip_not_given
 from ....._compat import cached_property
 from ....._resource import SyncAPIResource, AsyncAPIResource
@@ -49,7 +38,7 @@ class Versions(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return VersionsWithRawResponse(self)
 
@@ -58,7 +47,7 @@ class Versions(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return VersionsWithStreamingResponse(self)
 
@@ -89,11 +78,10 @@ class Versions(SyncAPIResource):
         Only a Plugin in a `manual` marketplace takes uploads; a Plugin synchronized
         from a repository gets its versions from the repository. When the Plugin is in
         the organization's library marketplace, a version that adds a skill with the
-        name of an organization skill (a skill an administrator uploaded for the whole
-        organization in claude.ai) is refused with a 409: `error_code`
-        `skill_name_taken`, with that name in `details.skill_name`. A 503 with
-        `error_code` `registration_pending` means the version was stored but is not yet
-        usable; a later version create on the Plugin completes it.
+        name of an organization skill that this API does not list is refused with a 409:
+        `error_code` `skill_name_taken`, with that name in `details.skill_name`. A 503
+        with `error_code` `registration_pending` means the version was stored but is not
+        yet usable; a later version create on the Plugin completes it.
 
         For a worked example, see
         [Create a version](/docs/en/manage-claude/plugins-api#create-a-version) in the
@@ -101,12 +89,14 @@ class Versions(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -121,8 +111,7 @@ class Versions(SyncAPIResource):
           release_notes: Release notes stored with the version and shown in its version history in
               claude.ai; up to 5,000 characters.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -131,20 +120,26 @@ class Versions(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          UnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
+
+          SkillNameTakenError:
+
+          RegistrationPendingError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths(
             {
                 "files": files,
@@ -156,9 +151,9 @@ class Versions(SyncAPIResource):
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/organizations/plugins/{plugin_id}/versions?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/versions", plugin_id=plugin_id),
             body=body,
             files=extracted_files,
             options=make_request_options(
@@ -166,6 +161,7 @@ class Versions(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.create",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},
@@ -193,14 +189,18 @@ class Versions(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -214,10 +214,10 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -232,21 +232,12 @@ class Versions(SyncAPIResource):
         if not version:
             raise ValueError(f"Expected a non-empty value for `version` but received {version!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get(
             path_template(
-                "/v1/organizations/plugins/{plugin_id}/versions/{version}?beta=true",
-                plugin_id=plugin_id,
-                version=version,
+                "/v1/organizations/plugins/{plugin_id}/versions/{version}", plugin_id=plugin_id, version=version
             ),
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -254,6 +245,7 @@ class Versions(SyncAPIResource):
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.retrieve",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions/{version}",
                 span_attributes={
@@ -287,14 +279,18 @@ class Versions(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -309,12 +305,12 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -327,18 +323,11 @@ class Versions(SyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/organizations/plugins/{plugin_id}/versions?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/versions", plugin_id=plugin_id),
             page=SyncPageCursor[BetaPluginVersion],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -350,6 +339,7 @@ class Versions(SyncAPIResource):
                     "organization_id": organization_id,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.list",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},
@@ -373,9 +363,9 @@ class Versions(SyncAPIResource):
     ) -> BinaryAPIResponse:
         """Download one version's `.zip` archive, exactly as stored.
 
-        Each download of a
-        Plugin from a member's personal plugin marketplace is recorded on the Compliance
-        API activity feed.
+        Downloads of Plugins
+        from members' personal plugin marketplaces can be recorded on the Compliance API
+        activity feed.
 
         The response body is the archive (`Content-Type: application/zip`), sent as an
         attachment whose filename is derived from the Plugin's name; name saved files
@@ -383,7 +373,8 @@ class Versions(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
         Every read scope above (`read:plugins`, `read:org_audit`, and
         `read:compliance_org_data`) can download the files of plugins in members'
@@ -391,16 +382,22 @@ class Versions(SyncAPIResource):
         show, and a `read:org_audit` or `read:compliance_org_data` key created for all
         of your parent organization's linked organizations can do this in any
         organization under it that has access to this API, by passing `organization_id`.
-        Each such download records a `claude_plugin_archive_accessed` event on the
-        Compliance API activity feed, identifying the key, the plugin, the version, and
-        the member. Downloads of organization-owned plugins are not recorded.
+        The Compliance API activity feed can record such a download as a
+        `claude_plugin_archive_accessed` event, which identifies the key, the plugin,
+        the version, and the member. It does so only while activity events are captured
+        for the plugin's organization, and a record is not guaranteed even then. The
+        files are served whether or not the download is recorded. Downloads of
+        organization-owned plugins are not recorded.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -413,10 +410,10 @@ class Versions(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -425,6 +422,13 @@ class Versions(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
@@ -432,21 +436,12 @@ class Versions(SyncAPIResource):
             raise ValueError(f"Expected a non-empty value for `version` but received {version!r}")
         extra_headers = {"Accept": "application/binary", **(extra_headers or {})}
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get(
             path_template(
-                "/v1/organizations/plugins/{plugin_id}/versions/{version}/content?beta=true",
-                plugin_id=plugin_id,
-                version=version,
+                "/v1/organizations/plugins/{plugin_id}/versions/{version}/content", plugin_id=plugin_id, version=version
             ),
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -454,6 +449,7 @@ class Versions(SyncAPIResource):
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.download",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions/{version}/content",
                 span_attributes={
@@ -472,7 +468,7 @@ class AsyncVersions(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncVersionsWithRawResponse(self)
 
@@ -481,7 +477,7 @@ class AsyncVersions(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncVersionsWithStreamingResponse(self)
 
@@ -512,11 +508,10 @@ class AsyncVersions(AsyncAPIResource):
         Only a Plugin in a `manual` marketplace takes uploads; a Plugin synchronized
         from a repository gets its versions from the repository. When the Plugin is in
         the organization's library marketplace, a version that adds a skill with the
-        name of an organization skill (a skill an administrator uploaded for the whole
-        organization in claude.ai) is refused with a 409: `error_code`
-        `skill_name_taken`, with that name in `details.skill_name`. A 503 with
-        `error_code` `registration_pending` means the version was stored but is not yet
-        usable; a later version create on the Plugin completes it.
+        name of an organization skill that this API does not list is refused with a 409:
+        `error_code` `skill_name_taken`, with that name in `details.skill_name`. A 503
+        with `error_code` `registration_pending` means the version was stored but is not
+        yet usable; a later version create on the Plugin completes it.
 
         For a worked example, see
         [Create a version](/docs/en/manage-claude/plugins-api#create-a-version) in the
@@ -524,12 +519,14 @@ class AsyncVersions(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -544,8 +541,7 @@ class AsyncVersions(AsyncAPIResource):
           release_notes: Release notes stored with the version and shown in its version history in
               claude.ai; up to 5,000 characters.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -554,20 +550,26 @@ class AsyncVersions(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          UnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
+
+          SkillNameTakenError:
+
+          RegistrationPendingError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths(
             {
                 "files": files,
@@ -579,9 +581,9 @@ class AsyncVersions(AsyncAPIResource):
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/organizations/plugins/{plugin_id}/versions?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/versions", plugin_id=plugin_id),
             body=body,
             files=extracted_files,
             options=make_request_options(
@@ -589,6 +591,7 @@ class AsyncVersions(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.create",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},
@@ -616,14 +619,18 @@ class AsyncVersions(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -637,10 +644,10 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -655,21 +662,12 @@ class AsyncVersions(AsyncAPIResource):
         if not version:
             raise ValueError(f"Expected a non-empty value for `version` but received {version!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._get(
             path_template(
-                "/v1/organizations/plugins/{plugin_id}/versions/{version}?beta=true",
-                plugin_id=plugin_id,
-                version=version,
+                "/v1/organizations/plugins/{plugin_id}/versions/{version}", plugin_id=plugin_id, version=version
             ),
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -677,6 +675,7 @@ class AsyncVersions(AsyncAPIResource):
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.retrieve",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions/{version}",
                 span_attributes={
@@ -710,14 +709,18 @@ class AsyncVersions(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -732,12 +735,12 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -750,18 +753,11 @@ class AsyncVersions(AsyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/organizations/plugins/{plugin_id}/versions?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/versions", plugin_id=plugin_id),
             page=AsyncPageCursor[BetaPluginVersion],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -773,6 +769,7 @@ class AsyncVersions(AsyncAPIResource):
                     "organization_id": organization_id,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.list",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},
@@ -796,9 +793,9 @@ class AsyncVersions(AsyncAPIResource):
     ) -> AsyncBinaryAPIResponse:
         """Download one version's `.zip` archive, exactly as stored.
 
-        Each download of a
-        Plugin from a member's personal plugin marketplace is recorded on the Compliance
-        API activity feed.
+        Downloads of Plugins
+        from members' personal plugin marketplaces can be recorded on the Compliance API
+        activity feed.
 
         The response body is the archive (`Content-Type: application/zip`), sent as an
         attachment whose filename is derived from the Plugin's name; name saved files
@@ -806,7 +803,8 @@ class AsyncVersions(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
         Every read scope above (`read:plugins`, `read:org_audit`, and
         `read:compliance_org_data`) can download the files of plugins in members'
@@ -814,16 +812,22 @@ class AsyncVersions(AsyncAPIResource):
         show, and a `read:org_audit` or `read:compliance_org_data` key created for all
         of your parent organization's linked organizations can do this in any
         organization under it that has access to this API, by passing `organization_id`.
-        Each such download records a `claude_plugin_archive_accessed` event on the
-        Compliance API activity feed, identifying the key, the plugin, the version, and
-        the member. Downloads of organization-owned plugins are not recorded.
+        The Compliance API activity feed can record such a download as a
+        `claude_plugin_archive_accessed` event, which identifies the key, the plugin,
+        the version, and the member. It does so only while activity events are captured
+        for the plugin's organization, and a record is not guaranteed even then. The
+        files are served whether or not the download is recorded. Downloads of
+        organization-owned plugins are not recorded.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -836,10 +840,10 @@ class AsyncVersions(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -848,6 +852,13 @@ class AsyncVersions(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          CMEKKeyDisabledError:
+
+          CMEKKeyNetworkBlockedError:
+
+          SandboxEgressRestrictedError:
         """
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
@@ -855,21 +866,12 @@ class AsyncVersions(AsyncAPIResource):
             raise ValueError(f"Expected a non-empty value for `version` but received {version!r}")
         extra_headers = {"Accept": "application/binary", **(extra_headers or {})}
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._get(
             path_template(
-                "/v1/organizations/plugins/{plugin_id}/versions/{version}/content?beta=true",
-                plugin_id=plugin_id,
-                version=version,
+                "/v1/organizations/plugins/{plugin_id}/versions/{version}/content", plugin_id=plugin_id, version=version
             ),
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -877,6 +879,7 @@ class AsyncVersions(AsyncAPIResource):
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.versions.download",
                 span_route="/v1/organizations/plugins/{plugin_id}/versions/{version}/content",
                 span_attributes={

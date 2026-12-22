@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaEnvironment,
-    BetaEnvironmentDeleteResponse,
-)
+from anthropic.types.beta import BetaEnvironment, BetaEnvironmentDeleteResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -23,6 +20,7 @@ class TestEnvironments:
     def test_method_create(self, client: Anthropic) -> None:
         environment = client.beta.environments.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -51,8 +49,9 @@ class TestEnvironments:
             description="Python environment with data-analysis packages.",
             metadata={"foo": "string"},
             scope="organization",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -60,6 +59,7 @@ class TestEnvironments:
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.environments.with_raw_response.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -71,6 +71,7 @@ class TestEnvironments:
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.environments.with_streaming_response.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -84,6 +85,7 @@ class TestEnvironments:
     def test_method_retrieve(self, client: Anthropic) -> None:
         environment = client.beta.environments.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -91,8 +93,9 @@ class TestEnvironments:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         environment = client.beta.environments.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -100,6 +103,7 @@ class TestEnvironments:
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.environments.with_raw_response.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -111,6 +115,7 @@ class TestEnvironments:
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.environments.with_streaming_response.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -131,6 +136,7 @@ class TestEnvironments:
     def test_method_update(self, client: Anthropic) -> None:
         environment = client.beta.environments.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -160,8 +166,9 @@ class TestEnvironments:
             metadata={"foo": "string"},
             name="x",
             scope="organization",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -169,6 +176,7 @@ class TestEnvironments:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.environments.with_raw_response.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -180,6 +188,7 @@ class TestEnvironments:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.environments.with_streaming_response.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -198,7 +207,9 @@ class TestEnvironments:
 
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        environment = client.beta.environments.list()
+        environment = client.beta.environments.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncPageCursor[BetaEnvironment], environment, path=["response"])
 
     @parametrize
@@ -207,14 +218,17 @@ class TestEnvironments:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaEnvironment], environment, path=["response"])
 
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.environments.with_raw_response.list()
+        response = client.beta.environments.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -223,7 +237,9 @@ class TestEnvironments:
 
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.environments.with_streaming_response.list() as response:
+        with client.beta.environments.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -236,6 +252,7 @@ class TestEnvironments:
     def test_method_delete(self, client: Anthropic) -> None:
         environment = client.beta.environments.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironmentDeleteResponse, environment, path=["response"])
 
@@ -243,8 +260,9 @@ class TestEnvironments:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         environment = client.beta.environments.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironmentDeleteResponse, environment, path=["response"])
 
@@ -252,6 +270,7 @@ class TestEnvironments:
     def test_raw_response_delete(self, client: Anthropic) -> None:
         response = client.beta.environments.with_raw_response.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -263,6 +282,7 @@ class TestEnvironments:
     def test_streaming_response_delete(self, client: Anthropic) -> None:
         with client.beta.environments.with_streaming_response.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -283,6 +303,7 @@ class TestEnvironments:
     def test_method_archive(self, client: Anthropic) -> None:
         environment = client.beta.environments.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -290,8 +311,9 @@ class TestEnvironments:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         environment = client.beta.environments.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -299,6 +321,7 @@ class TestEnvironments:
     def test_raw_response_archive(self, client: Anthropic) -> None:
         response = client.beta.environments.with_raw_response.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -310,6 +333,7 @@ class TestEnvironments:
     def test_streaming_response_archive(self, client: Anthropic) -> None:
         with client.beta.environments.with_streaming_response.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -336,6 +360,7 @@ class TestAsyncEnvironments:
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -364,8 +389,9 @@ class TestAsyncEnvironments:
             description="Python environment with data-analysis packages.",
             metadata={"foo": "string"},
             scope="organization",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -373,6 +399,7 @@ class TestAsyncEnvironments:
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.environments.with_raw_response.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -384,6 +411,7 @@ class TestAsyncEnvironments:
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.environments.with_streaming_response.create(
             name="python-data-analysis",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -397,6 +425,7 @@ class TestAsyncEnvironments:
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -404,8 +433,9 @@ class TestAsyncEnvironments:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -413,6 +443,7 @@ class TestAsyncEnvironments:
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.environments.with_raw_response.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -424,6 +455,7 @@ class TestAsyncEnvironments:
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.environments.with_streaming_response.retrieve(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -444,6 +476,7 @@ class TestAsyncEnvironments:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -473,8 +506,9 @@ class TestAsyncEnvironments:
             metadata={"foo": "string"},
             name="x",
             scope="organization",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -482,6 +516,7 @@ class TestAsyncEnvironments:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.environments.with_raw_response.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -493,6 +528,7 @@ class TestAsyncEnvironments:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.environments.with_streaming_response.update(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -511,7 +547,9 @@ class TestAsyncEnvironments:
 
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        environment = await async_client.beta.environments.list()
+        environment = await async_client.beta.environments.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncPageCursor[BetaEnvironment], environment, path=["response"])
 
     @parametrize
@@ -520,14 +558,17 @@ class TestAsyncEnvironments:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaEnvironment], environment, path=["response"])
 
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.environments.with_raw_response.list()
+        response = await async_client.beta.environments.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -536,7 +577,9 @@ class TestAsyncEnvironments:
 
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.environments.with_streaming_response.list() as response:
+        async with async_client.beta.environments.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -549,6 +592,7 @@ class TestAsyncEnvironments:
     async def test_method_delete(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironmentDeleteResponse, environment, path=["response"])
 
@@ -556,8 +600,9 @@ class TestAsyncEnvironments:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironmentDeleteResponse, environment, path=["response"])
 
@@ -565,6 +610,7 @@ class TestAsyncEnvironments:
     async def test_raw_response_delete(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.environments.with_raw_response.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -576,6 +622,7 @@ class TestAsyncEnvironments:
     async def test_streaming_response_delete(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.environments.with_streaming_response.delete(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -596,6 +643,7 @@ class TestAsyncEnvironments:
     async def test_method_archive(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -603,8 +651,9 @@ class TestAsyncEnvironments:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         environment = await async_client.beta.environments.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaEnvironment, environment, path=["response"])
 
@@ -612,6 +661,7 @@ class TestAsyncEnvironments:
     async def test_raw_response_archive(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.environments.with_raw_response.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -623,6 +673,7 @@ class TestAsyncEnvironments:
     async def test_streaming_response_archive(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.environments.with_streaming_response.archive(
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import List, Union, Optional
 from datetime import date
-from typing_extensions import Literal
 
 import httpx2
 
@@ -17,7 +16,9 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
+from .....types.beta.organization.beta_analytics_order import BetaAnalyticsOrder
 from .....types.beta.organization.beta_analytics_connector_activity import BetaAnalyticsConnectorActivity
+from .....types.beta.organization.beta_analytics_connector_group_by import BetaAnalyticsConnectorGroupBy
 
 __all__ = ["Connectors", "AsyncConnectors"]
 
@@ -29,7 +30,7 @@ class Connectors(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ConnectorsWithRawResponse(self)
 
@@ -38,7 +39,7 @@ class Connectors(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ConnectorsWithStreamingResponse(self)
 
@@ -48,9 +49,9 @@ class Connectors(SyncAPIResource):
         date: Union[str, date, None] | Omit = omit,
         ending_date: Union[str, date, None] | Omit = omit,
         filter: Optional[SequenceNotStr[str]] | Omit = omit,
-        group_by: Optional[List[Literal["product", "rbac_group_id", "user_id"]]] | Omit = omit,
+        group_by: Optional[List[BetaAnalyticsConnectorGroupBy]] | Omit = omit,
         limit: Optional[int] | Omit = omit,
-        order: Optional[Literal["asc", "desc"]] | Omit = omit,
+        order: Optional[BetaAnalyticsOrder] | Omit = omit,
         order_by: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         starting_date: Union[str, date, None] | Omit = omit,
@@ -98,8 +99,7 @@ class Connectors(SyncAPIResource):
               the group at any point during each covered UTC day (time-of-usage attribution);
               `user_id` takes a tagged user id (`user_...`), as emitted in responses. An
               unsupported dimension returns 400. At most 100 entries. `chat_cowork_unified` is
-              accepted as a `product` value only on deployments that offer Chat and Cowork
-              unified.
+              accepted as a `product` value only where Chat and Cowork unified is available.
 
           group_by: Dimensions to break results out by (e.g. `group_by[]=user_id`). Supported on
               this endpoint: `product`, `rbac_group_id`, `user_id`. Grouped rows carry the
@@ -116,9 +116,13 @@ class Connectors(SyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `connector_name`, `distinct_user_count`,
+              `read_call_count`, `unclassified_call_count`, `write_call_count`. An unsupported
+              value returns 400. The default is `connector_name`. Sending it, or `order`
+              without `order_by`, returns 400 if the request also has `group_by[]` or a filter
+              on `product`, `rbac_group_id`, or `user_id`. `read_call_count`,
+              `write_call_count`, and `unclassified_call_count` return 400 when the requested
+              dates include a day before 2026-05-29.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -126,9 +130,9 @@ class Connectors(SyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -143,7 +147,7 @@ class Connectors(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/connectors?beta=true",
+            "/v1/organizations/analytics/connectors",
             page=SyncPageCursor[BetaAnalyticsConnectorActivity],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -161,6 +165,7 @@ class Connectors(SyncAPIResource):
                     "page": page,
                     "starting_date": starting_date,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.connectors.list",
                 span_route="/v1/organizations/analytics/connectors",
                 span_content_query_params=("filter",),
@@ -176,7 +181,7 @@ class AsyncConnectors(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncConnectorsWithRawResponse(self)
 
@@ -185,7 +190,7 @@ class AsyncConnectors(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncConnectorsWithStreamingResponse(self)
 
@@ -195,9 +200,9 @@ class AsyncConnectors(AsyncAPIResource):
         date: Union[str, date, None] | Omit = omit,
         ending_date: Union[str, date, None] | Omit = omit,
         filter: Optional[SequenceNotStr[str]] | Omit = omit,
-        group_by: Optional[List[Literal["product", "rbac_group_id", "user_id"]]] | Omit = omit,
+        group_by: Optional[List[BetaAnalyticsConnectorGroupBy]] | Omit = omit,
         limit: Optional[int] | Omit = omit,
-        order: Optional[Literal["asc", "desc"]] | Omit = omit,
+        order: Optional[BetaAnalyticsOrder] | Omit = omit,
         order_by: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         starting_date: Union[str, date, None] | Omit = omit,
@@ -245,8 +250,7 @@ class AsyncConnectors(AsyncAPIResource):
               the group at any point during each covered UTC day (time-of-usage attribution);
               `user_id` takes a tagged user id (`user_...`), as emitted in responses. An
               unsupported dimension returns 400. At most 100 entries. `chat_cowork_unified` is
-              accepted as a `product` value only on deployments that offer Chat and Cowork
-              unified.
+              accepted as a `product` value only where Chat and Cowork unified is available.
 
           group_by: Dimensions to break results out by (e.g. `group_by[]=user_id`). Supported on
               this endpoint: `product`, `rbac_group_id`, `user_id`. Grouped rows carry the
@@ -263,9 +267,13 @@ class AsyncConnectors(AsyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `connector_name`, `distinct_user_count`,
+              `read_call_count`, `unclassified_call_count`, `write_call_count`. An unsupported
+              value returns 400. The default is `connector_name`. Sending it, or `order`
+              without `order_by`, returns 400 if the request also has `group_by[]` or a filter
+              on `product`, `rbac_group_id`, or `user_id`. `read_call_count`,
+              `write_call_count`, and `unclassified_call_count` return 400 when the requested
+              dates include a day before 2026-05-29.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -273,9 +281,9 @@ class AsyncConnectors(AsyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -290,7 +298,7 @@ class AsyncConnectors(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/connectors?beta=true",
+            "/v1/organizations/analytics/connectors",
             page=AsyncPageCursor[BetaAnalyticsConnectorActivity],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -308,6 +316,7 @@ class AsyncConnectors(AsyncAPIResource):
                     "page": page,
                     "starting_date": starting_date,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.connectors.list",
                 span_route="/v1/organizations/analytics/connectors",
                 span_content_query_params=("filter",),

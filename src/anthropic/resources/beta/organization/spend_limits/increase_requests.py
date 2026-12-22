@@ -16,7 +16,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaSpendLimitPeriod
 from .....types.beta.organization.beta_spend_limit_period import BetaSpendLimitPeriod
 from .....types.beta.organization.spend_limits.beta_spend_limit_increase_request import BetaSpendLimitIncreaseRequest
 from .....types.beta.organization.spend_limits.increase_request_approve_response import IncreaseRequestApproveResponse
@@ -34,7 +33,7 @@ class IncreaseRequests(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return IncreaseRequestsWithRawResponse(self)
 
@@ -43,7 +42,7 @@ class IncreaseRequests(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return IncreaseRequestsWithStreamingResponse(self)
 
@@ -81,7 +80,7 @@ class IncreaseRequests(SyncAPIResource):
             )
         return self._get(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             options=make_request_options(
@@ -89,6 +88,7 @@ class IncreaseRequests(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.retrieve",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}",
                 span_attributes={
@@ -134,7 +134,7 @@ class IncreaseRequests(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/spend_limit_increase_requests?beta=true",
+            "/v1/organizations/spend_limit_increase_requests",
             page=SyncPageCursor[BetaSpendLimitIncreaseRequest],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -147,6 +147,7 @@ class IncreaseRequests(SyncAPIResource):
                     "page": page,
                     "status": status,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.list",
                 span_route="/v1/organizations/spend_limit_increase_requests",
             ),
@@ -186,6 +187,9 @@ class IncreaseRequests(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not spend_limit_increase_request_id:
             raise ValueError(
@@ -193,7 +197,7 @@ class IncreaseRequests(SyncAPIResource):
             )
         return self._post(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             body={
@@ -206,6 +210,7 @@ class IncreaseRequests(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.approve",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve",
                 span_attributes={
@@ -243,6 +248,9 @@ class IncreaseRequests(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not spend_limit_increase_request_id:
             raise ValueError(
@@ -250,7 +258,7 @@ class IncreaseRequests(SyncAPIResource):
             )
         return self._post(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             body={"suppress_notification": suppress_notification},
@@ -259,6 +267,7 @@ class IncreaseRequests(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.deny",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny",
                 span_attributes={
@@ -276,7 +285,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncIncreaseRequestsWithRawResponse(self)
 
@@ -285,7 +294,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncIncreaseRequestsWithStreamingResponse(self)
 
@@ -323,7 +332,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
             )
         return await self._get(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             options=make_request_options(
@@ -331,6 +340,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.retrieve",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}",
                 span_attributes={
@@ -376,7 +386,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/spend_limit_increase_requests?beta=true",
+            "/v1/organizations/spend_limit_increase_requests",
             page=AsyncPageCursor[BetaSpendLimitIncreaseRequest],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -389,6 +399,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
                     "page": page,
                     "status": status,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.list",
                 span_route="/v1/organizations/spend_limit_increase_requests",
             ),
@@ -428,6 +439,9 @@ class AsyncIncreaseRequests(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not spend_limit_increase_request_id:
             raise ValueError(
@@ -435,7 +449,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
             )
         return await self._post(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             body={
@@ -448,6 +462,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.approve",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve",
                 span_attributes={
@@ -485,6 +500,9 @@ class AsyncIncreaseRequests(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not spend_limit_increase_request_id:
             raise ValueError(
@@ -492,7 +510,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
             )
         return await self._post(
             path_template(
-                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny?beta=true",
+                "/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny",
                 spend_limit_increase_request_id=spend_limit_increase_request_id,
             ),
             body={"suppress_notification": suppress_notification},
@@ -501,6 +519,7 @@ class AsyncIncreaseRequests(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.spend_limits.increase_requests.deny",
                 span_route="/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny",
                 span_attributes={

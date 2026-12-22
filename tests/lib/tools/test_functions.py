@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from typing import Any, cast
 from contextlib import contextmanager, asynccontextmanager
 from collections.abc import Callable, Iterator, Awaitable, AsyncIterator
@@ -7,7 +8,7 @@ from collections.abc import Callable, Iterator, Awaitable, AsyncIterator
 import pytest
 from pydantic import BaseModel
 
-from anthropic import beta_tool
+from anthropic import beta_tool, beta_async_tool
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools._beta_functions import BaseFunctionTool
 from anthropic.types.beta.beta_tool_param import InputSchema
@@ -85,20 +86,29 @@ class TestFunctionTool:
 
         assert result == "8"
 
+    @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
     @pytest.mark.parametrize(
         "input_data, expected_error_type, expected_error_msg",
         [
             pytest.param(
                 {"a": "not a number", "b": 3},
                 ValueError,
-                "Invalid arguments for function add_numbers",
+                "Invalid arguments for function add_numbers: "
+                "a: Input should be a valid integer, unable to parse string as an integer",
                 id="invalid_argument_type",
             ),
             pytest.param(
                 {"b": 3},
                 ValueError,
-                "Invalid arguments for function add_numbers",
+                "Invalid arguments for function add_numbers: a: Missing required argument",
                 id="missing_required_argument",
+            ),
+            pytest.param(
+                {"a": 5, "c": 3},
+                ValueError,
+                "Invalid arguments for function add_numbers: "
+                "b: Missing required argument; c: Unexpected keyword argument",
+                id="several_invalid_arguments",
             ),
             pytest.param(
                 None,
@@ -108,16 +118,58 @@ class TestFunctionTool:
             ),
         ],
     )
-    def test_function_call_with_invalid_input(
-        self, input_data: dict[str, Any], expected_error_type: type[BaseException], expected_error_msg: str
+    async def test_function_call_with_invalid_input(
+        self, sync: bool, input_data: dict[str, Any], expected_error_type: type[BaseException], expected_error_msg: str
     ) -> None:
         def add_numbers(a: int, b: int) -> str:
             return str(a + b)
 
-        function_tool = beta_tool(add_numbers)
+        async def add_numbers_async(a: int, b: int) -> str:
+            return add_numbers(a, b)
 
-        with pytest.raises(expected_error_type, match=expected_error_msg):
-            function_tool.call(input_data)
+        with pytest.raises(expected_error_type) as exc_info:
+            if sync:
+                beta_tool(add_numbers).call(input_data)
+            else:
+                await beta_async_tool(add_numbers_async, name="add_numbers").call(input_data)
+
+        assert str(exc_info.value) == expected_error_msg
+
+    @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+    async def test_validation_error_raised_by_the_function_is_not_described(self, sync: bool) -> None:
+        class Forecast(BaseModel):
+            temperature: int
+
+        def get_forecast(city: str) -> str:
+            return str(Forecast.model_validate({"temperature": f"unknown in {city}"}).temperature)
+
+        async def get_forecast_async(city: str) -> str:
+            return get_forecast(city)
+
+        with pytest.raises(ValueError) as exc_info:
+            if sync:
+                beta_tool(get_forecast).call({"city": "SF"})
+            else:
+                await beta_async_tool(get_forecast_async, name="get_forecast").call({"city": "SF"})
+
+        assert str(exc_info.value) == "Invalid arguments for function get_forecast"
+
+    def test_invalid_input_to_a_callable_without_code_is_not_described(self) -> None:
+        def add_numbers(a: int, b: int) -> str:
+            return str(a + b)
+
+        function_tool = beta_tool(
+            functools.partial(add_numbers, b=3),
+            name="add_three",
+            description="Add three.",
+            input_schema={"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+        )
+        assert function_tool.call({"a": 5}) == "8"
+
+        with pytest.raises(ValueError) as exc_info:
+            function_tool.call({"a": "not a number"})
+
+        assert str(exc_info.value) == "Invalid arguments for function add_three"
 
     def test_custom_name_and_description(self) -> None:
         def some_function(x: int) -> str:

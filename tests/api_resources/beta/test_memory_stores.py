@@ -9,10 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsMemoryStore,
-    BetaManagedAgentsDeletedMemoryStore,
-)
+from anthropic.types.beta import BetaManagedAgentsMemoryStore, BetaManagedAgentsDeletedMemoryStore
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -24,6 +21,7 @@ class TestMemoryStores:
     def test_method_create(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.create(
             name="x",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -33,8 +31,9 @@ class TestMemoryStores:
             name="x",
             description="description",
             metadata={"foo": "string"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -42,6 +41,7 @@ class TestMemoryStores:
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.memory_stores.with_raw_response.create(
             name="x",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -53,6 +53,7 @@ class TestMemoryStores:
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.memory_stores.with_streaming_response.create(
             name="x",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -66,6 +67,7 @@ class TestMemoryStores:
     def test_method_retrieve(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -73,8 +75,9 @@ class TestMemoryStores:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.retrieve(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -82,6 +85,7 @@ class TestMemoryStores:
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.memory_stores.with_raw_response.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -93,6 +97,7 @@ class TestMemoryStores:
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.memory_stores.with_streaming_response.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -113,6 +118,7 @@ class TestMemoryStores:
     def test_method_update(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -123,8 +129,9 @@ class TestMemoryStores:
             description="description",
             metadata={"foo": "string"},
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -132,6 +139,7 @@ class TestMemoryStores:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.memory_stores.with_raw_response.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -143,6 +151,7 @@ class TestMemoryStores:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.memory_stores.with_streaming_response.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -161,7 +170,9 @@ class TestMemoryStores:
 
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        memory_store = client.beta.memory_stores.list()
+        memory_store = client.beta.memory_stores.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncPageCursor[BetaManagedAgentsMemoryStore], memory_store, path=["response"])
 
     @parametrize
@@ -172,14 +183,17 @@ class TestMemoryStores:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaManagedAgentsMemoryStore], memory_store, path=["response"])
 
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.memory_stores.with_raw_response.list()
+        response = client.beta.memory_stores.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -188,7 +202,9 @@ class TestMemoryStores:
 
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.memory_stores.with_streaming_response.list() as response:
+        with client.beta.memory_stores.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -201,6 +217,7 @@ class TestMemoryStores:
     def test_method_delete(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedMemoryStore, memory_store, path=["response"])
 
@@ -208,8 +225,9 @@ class TestMemoryStores:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.delete(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedMemoryStore, memory_store, path=["response"])
 
@@ -217,6 +235,7 @@ class TestMemoryStores:
     def test_raw_response_delete(self, client: Anthropic) -> None:
         response = client.beta.memory_stores.with_raw_response.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -228,6 +247,7 @@ class TestMemoryStores:
     def test_streaming_response_delete(self, client: Anthropic) -> None:
         with client.beta.memory_stores.with_streaming_response.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -248,6 +268,7 @@ class TestMemoryStores:
     def test_method_archive(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -255,8 +276,9 @@ class TestMemoryStores:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         memory_store = client.beta.memory_stores.archive(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -264,6 +286,7 @@ class TestMemoryStores:
     def test_raw_response_archive(self, client: Anthropic) -> None:
         response = client.beta.memory_stores.with_raw_response.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -275,6 +298,7 @@ class TestMemoryStores:
     def test_streaming_response_archive(self, client: Anthropic) -> None:
         with client.beta.memory_stores.with_streaming_response.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -301,6 +325,7 @@ class TestAsyncMemoryStores:
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.create(
             name="x",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -310,8 +335,9 @@ class TestAsyncMemoryStores:
             name="x",
             description="description",
             metadata={"foo": "string"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -319,6 +345,7 @@ class TestAsyncMemoryStores:
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.memory_stores.with_raw_response.create(
             name="x",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -330,6 +357,7 @@ class TestAsyncMemoryStores:
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.memory_stores.with_streaming_response.create(
             name="x",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -343,6 +371,7 @@ class TestAsyncMemoryStores:
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -350,8 +379,9 @@ class TestAsyncMemoryStores:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.retrieve(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -359,6 +389,7 @@ class TestAsyncMemoryStores:
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.memory_stores.with_raw_response.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -370,6 +401,7 @@ class TestAsyncMemoryStores:
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.memory_stores.with_streaming_response.retrieve(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -390,6 +422,7 @@ class TestAsyncMemoryStores:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -400,8 +433,9 @@ class TestAsyncMemoryStores:
             description="description",
             metadata={"foo": "string"},
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -409,6 +443,7 @@ class TestAsyncMemoryStores:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.memory_stores.with_raw_response.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -420,6 +455,7 @@ class TestAsyncMemoryStores:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.memory_stores.with_streaming_response.update(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -438,7 +474,9 @@ class TestAsyncMemoryStores:
 
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        memory_store = await async_client.beta.memory_stores.list()
+        memory_store = await async_client.beta.memory_stores.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncPageCursor[BetaManagedAgentsMemoryStore], memory_store, path=["response"])
 
     @parametrize
@@ -449,14 +487,17 @@ class TestAsyncMemoryStores:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaManagedAgentsMemoryStore], memory_store, path=["response"])
 
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.memory_stores.with_raw_response.list()
+        response = await async_client.beta.memory_stores.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -465,7 +506,9 @@ class TestAsyncMemoryStores:
 
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.memory_stores.with_streaming_response.list() as response:
+        async with async_client.beta.memory_stores.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -478,6 +521,7 @@ class TestAsyncMemoryStores:
     async def test_method_delete(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedMemoryStore, memory_store, path=["response"])
 
@@ -485,8 +529,9 @@ class TestAsyncMemoryStores:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.delete(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsDeletedMemoryStore, memory_store, path=["response"])
 
@@ -494,6 +539,7 @@ class TestAsyncMemoryStores:
     async def test_raw_response_delete(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.memory_stores.with_raw_response.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -505,6 +551,7 @@ class TestAsyncMemoryStores:
     async def test_streaming_response_delete(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.memory_stores.with_streaming_response.delete(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -525,6 +572,7 @@ class TestAsyncMemoryStores:
     async def test_method_archive(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -532,8 +580,9 @@ class TestAsyncMemoryStores:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         memory_store = await async_client.beta.memory_stores.archive(
             memory_store_id="memory_store_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaManagedAgentsMemoryStore, memory_store, path=["response"])
 
@@ -541,6 +590,7 @@ class TestAsyncMemoryStores:
     async def test_raw_response_archive(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.memory_stores.with_raw_response.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -552,6 +602,7 @@ class TestAsyncMemoryStores:
     async def test_streaming_response_archive(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.memory_stores.with_streaming_response.archive(
             memory_store_id="memory_store_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from typing import List, Mapping, Optional, cast
-from itertools import chain
-from typing_extensions import Literal
 
 import httpx2
 
@@ -20,7 +18,10 @@ from ...._response import (
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
 from ....types.anthropic_beta_param import AnthropicBetaParam
+from ....types.beta.organization.beta_plugin_owner_type import BetaPluginOwnerType
 from ....types.beta.organization.beta_plugin_marketplace import BetaPluginMarketplace
+from ....types.beta.organization.beta_plugin_marketplace_source import BetaPluginMarketplaceSource
+from ....types.beta.organization.beta_plugin_installation_preference import BetaPluginInstallationPreference
 from ....types.beta.organization.beta_plugin_marketplace_validation_report import BetaPluginMarketplaceValidationReport
 
 __all__ = ["PluginMarketplaces", "AsyncPluginMarketplaces"]
@@ -33,7 +34,7 @@ class PluginMarketplaces(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return PluginMarketplacesWithRawResponse(self)
 
@@ -42,7 +43,7 @@ class PluginMarketplaces(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return PluginMarketplacesWithStreamingResponse(self)
 
@@ -64,14 +65,18 @@ class PluginMarketplaces(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           marketplace_id: ID of the plugin marketplace (prefixed `marketplace_`).
@@ -82,10 +87,10 @@ class PluginMarketplaces(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -98,26 +103,18 @@ class PluginMarketplaces(SyncAPIResource):
         if not marketplace_id:
             raise ValueError(f"Expected a non-empty value for `marketplace_id` but received {marketplace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get(
-            path_template(
-                "/v1/organizations/plugin_marketplaces/{marketplace_id}?beta=true", marketplace_id=marketplace_id
-            ),
+            path_template("/v1/organizations/plugin_marketplaces/{marketplace_id}", marketplace_id=marketplace_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.retrieve",
                 span_route="/v1/organizations/plugin_marketplaces/{marketplace_id}",
                 span_attributes={"anthropic.organization.plugin_marketplace.id": marketplace_id},
@@ -129,7 +126,7 @@ class PluginMarketplaces(SyncAPIResource):
         self,
         marketplace_id: str,
         *,
-        default_installation_preference: Literal["auto_install", "available", "not_available", "required"],
+        default_installation_preference: BetaPluginInstallationPreference,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -148,12 +145,14 @@ class PluginMarketplaces(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           marketplace_id: ID of the plugin marketplace (prefixed `marketplace_`).
@@ -162,8 +161,7 @@ class PluginMarketplaces(SyncAPIResource):
               without one of its own gets: one of `required`, `auto_install`, `available`,
               `not_available`. Once set it can be changed but not removed.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -172,30 +170,25 @@ class PluginMarketplaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not marketplace_id:
             raise ValueError(f"Expected a non-empty value for `marketplace_id` but received {marketplace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._post(
-            path_template(
-                "/v1/organizations/plugin_marketplaces/{marketplace_id}?beta=true", marketplace_id=marketplace_id
-            ),
+            path_template("/v1/organizations/plugin_marketplaces/{marketplace_id}", marketplace_id=marketplace_id),
             body={"default_installation_preference": default_installation_preference},
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.update",
                 span_route="/v1/organizations/plugin_marketplaces/{marketplace_id}",
                 span_attributes={"anthropic.organization.plugin_marketplace.id": marketplace_id},
@@ -208,9 +201,9 @@ class PluginMarketplaces(SyncAPIResource):
         *,
         limit: int | Omit = omit,
         organization_id: Optional[str] | Omit = omit,
-        owner_type: Optional[Literal["organization", "user"]] | Omit = omit,
+        owner_type: Optional[BetaPluginOwnerType] | Omit = omit,
         page: Optional[str] | Omit = omit,
-        source: Optional[Literal["directory", "github", "gitlab", "manual", "public_git"]] | Omit = omit,
+        source: Optional[BetaPluginMarketplaceSource] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -231,14 +224,18 @@ class PluginMarketplaces(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           limit: Number of items to return per page.
@@ -251,7 +248,8 @@ class PluginMarketplaces(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           owner_type: `organization` for the organization's plugin marketplaces, `user` for members'
               personal plugin marketplaces.
@@ -262,8 +260,7 @@ class PluginMarketplaces(SyncAPIResource):
               are uploaded; `github`, `gitlab` or `public_git` for those synchronized from a
               Git repository. `directory` (Anthropic's catalog) is never listed here.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -274,18 +271,11 @@ class PluginMarketplaces(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/organizations/plugin_marketplaces?beta=true",
+            "/v1/organizations/plugin_marketplaces",
             page=SyncPageCursor[BetaPluginMarketplace],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -299,6 +289,7 @@ class PluginMarketplaces(SyncAPIResource):
                     "page": page,
                     "source": source,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.list",
                 span_route="/v1/organizations/plugin_marketplaces",
             ),
@@ -325,13 +316,12 @@ class PluginMarketplaces(SyncAPIResource):
         Repository.
 
         The report says whether `marketplace.json` is well-formed, which plugins a
-        synchronization would skip and why, and which plugins would synchronize only in
-        part, with some files left out. An archive that cannot be read as a marketplace
-        is reported, not refused: the response is a report with `valid: false`. Plugin
-        sources outside the marketplace are fetched anonymously from GitHub, so a
-        private one is reported as not found; a source on any other host is not fetched
-        here, and the report notes that it will be checked when the marketplace actually
-        synchronizes.
+        synchronization would skip and why, and which plugins have warnings. An archive
+        that cannot be read as a marketplace is reported, not refused: the response is a
+        report with `valid: false`. Plugin sources outside the marketplace are fetched
+        anonymously from GitHub, so a private one is reported as not found or as needing
+        a GitHub sign-in; a source on any other host is not fetched here, and the report
+        notes that it will be checked when the marketplace actually synchronizes.
 
         Nothing is recorded on the Compliance API activity feed.
 
@@ -343,12 +333,15 @@ class PluginMarketplaces(SyncAPIResource):
         `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
         grant it.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 10 requests per minute per organization, shared by both
+        validation endpoints. Each request also counts toward the 300 per minute that
+        Plugins API `GET` requests share.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           archive: A .zip of the marketplace directory (its contents at the root, or wrapped in one
@@ -357,8 +350,7 @@ class PluginMarketplaces(SyncAPIResource):
               second archive part, or any other form field is a 400; a larger archive is
               a 413.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -367,26 +359,24 @@ class PluginMarketplaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          UnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths({"archive": archive}, [["archive"]])
         files = extract_files(cast(Mapping[str, object], body), paths=[["archive"]])
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return self._post(
-            "/v1/organizations/plugin_marketplaces/validate_archive?beta=true",
+            "/v1/organizations/plugin_marketplaces/validate_archive",
             body=body,
             files=files,
             options=make_request_options(
@@ -394,6 +384,7 @@ class PluginMarketplaces(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.validate_archive",
                 span_route="/v1/organizations/plugin_marketplaces/validate_archive",
             ),
@@ -421,13 +412,13 @@ class PluginMarketplaces(SyncAPIResource):
         Marketplace Archive.
 
         The report says whether `marketplace.json` is well-formed, which plugins a
-        synchronization would skip and why, and which plugins would synchronize only in
-        part, with some files left out. A repository that is missing, private, or has no
-        such branch or commit is reported, not refused: the response is a report with
-        `valid: false`. Plugin sources outside the marketplace are fetched anonymously
-        from GitHub, so a private one is reported as not found; a source on any other
-        host is not fetched here, and the report notes that it will be checked when the
-        marketplace actually synchronizes.
+        synchronization would skip and why, and which plugins have warnings. A
+        repository that is missing, private, or has no such branch or commit is
+        reported, not refused: the response is a report with `valid: false`. Plugin
+        sources outside the marketplace are fetched anonymously from GitHub, so a
+        private one is reported as not found or as needing a GitHub sign-in; a source on
+        any other host is not fetched here, and the report notes that it will be checked
+        when the marketplace actually synchronizes.
 
         Nothing is recorded on the Compliance API activity feed.
 
@@ -439,26 +430,33 @@ class PluginMarketplaces(SyncAPIResource):
         `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
         grant it.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 10 requests per minute per organization, shared by both
+        validation endpoints. Each request also counts toward the 300 per minute that
+        Plugins API `GET` requests share.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           repository_url: The `https://` URL of a public repository on github.com that holds the
-              marketplace. Any other host, a URL with credentials in it, or one that does not
-              name a repository is a 400.
+              marketplace. A URL longer than 2,048 characters, on any other host or scheme,
+              with a port other than 443 or 80, with credentials in it, or that does not name
+              exactly `owner/repo` (a trailing `.git` or `/` is accepted) is a 400. A private
+              or missing repository is reported in the response, not refused.
 
           ref: The branch to validate the tip of, or the full 40-character SHA of the commit to
               validate. When omitted, the branch a synchronization would read (usually the
               repository's default branch); if that is not the default branch, the report's
-              `ref` says which branch was read. An empty string, or a value that is neither a
-              branch name nor a 40-character SHA, is a 400.
+              `ref` says which branch was read. An empty string, a value longer than 255
+              characters, or one that contains `..` or a character other than ASCII letters,
+              digits, `.`, `_`, `-`, `+`, and `/`, is a 400. Any other value that is not a
+              40-character SHA is read as a branch name; if the repository has no such branch,
+              the response is a report with `valid: false`, not a 400.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -467,20 +465,16 @@ class PluginMarketplaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._post(
-            "/v1/organizations/plugin_marketplaces/validate_repository?beta=true",
+            "/v1/organizations/plugin_marketplaces/validate_repository",
             body={
                 "repository_url": repository_url,
                 "ref": ref,
@@ -490,6 +484,7 @@ class PluginMarketplaces(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.validate_repository",
                 span_route="/v1/organizations/plugin_marketplaces/validate_repository",
             ),
@@ -504,7 +499,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncPluginMarketplacesWithRawResponse(self)
 
@@ -513,7 +508,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncPluginMarketplacesWithStreamingResponse(self)
 
@@ -535,14 +530,18 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           marketplace_id: ID of the plugin marketplace (prefixed `marketplace_`).
@@ -553,10 +552,10 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -569,26 +568,18 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         if not marketplace_id:
             raise ValueError(f"Expected a non-empty value for `marketplace_id` but received {marketplace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._get(
-            path_template(
-                "/v1/organizations/plugin_marketplaces/{marketplace_id}?beta=true", marketplace_id=marketplace_id
-            ),
+            path_template("/v1/organizations/plugin_marketplaces/{marketplace_id}", marketplace_id=marketplace_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"organization_id": organization_id},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.retrieve",
                 span_route="/v1/organizations/plugin_marketplaces/{marketplace_id}",
                 span_attributes={"anthropic.organization.plugin_marketplace.id": marketplace_id},
@@ -600,7 +591,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         self,
         marketplace_id: str,
         *,
-        default_installation_preference: Literal["auto_install", "available", "not_available", "required"],
+        default_installation_preference: BetaPluginInstallationPreference,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -619,12 +610,14 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           marketplace_id: ID of the plugin marketplace (prefixed `marketplace_`).
@@ -633,8 +626,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
               without one of its own gets: one of `required`, `auto_install`, `available`,
               `not_available`. Once set it can be changed but not removed.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -643,30 +635,25 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not marketplace_id:
             raise ValueError(f"Expected a non-empty value for `marketplace_id` but received {marketplace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._post(
-            path_template(
-                "/v1/organizations/plugin_marketplaces/{marketplace_id}?beta=true", marketplace_id=marketplace_id
-            ),
+            path_template("/v1/organizations/plugin_marketplaces/{marketplace_id}", marketplace_id=marketplace_id),
             body={"default_installation_preference": default_installation_preference},
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.update",
                 span_route="/v1/organizations/plugin_marketplaces/{marketplace_id}",
                 span_attributes={"anthropic.organization.plugin_marketplace.id": marketplace_id},
@@ -679,9 +666,9 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         *,
         limit: int | Omit = omit,
         organization_id: Optional[str] | Omit = omit,
-        owner_type: Optional[Literal["organization", "user"]] | Omit = omit,
+        owner_type: Optional[BetaPluginOwnerType] | Omit = omit,
         page: Optional[str] | Omit = omit,
-        source: Optional[Literal["directory", "github", "gitlab", "manual", "public_git"]] | Omit = omit,
+        source: Optional[BetaPluginMarketplaceSource] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -702,14 +689,18 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           limit: Number of items to return per page.
@@ -722,7 +713,8 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           owner_type: `organization` for the organization's plugin marketplaces, `user` for members'
               personal plugin marketplaces.
@@ -733,8 +725,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
               are uploaded; `github`, `gitlab` or `public_git` for those synchronized from a
               Git repository. `directory` (Anthropic's catalog) is never listed here.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -745,18 +736,11 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/organizations/plugin_marketplaces?beta=true",
+            "/v1/organizations/plugin_marketplaces",
             page=AsyncPageCursor[BetaPluginMarketplace],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -770,6 +754,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
                     "page": page,
                     "source": source,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.list",
                 span_route="/v1/organizations/plugin_marketplaces",
             ),
@@ -796,13 +781,12 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         Repository.
 
         The report says whether `marketplace.json` is well-formed, which plugins a
-        synchronization would skip and why, and which plugins would synchronize only in
-        part, with some files left out. An archive that cannot be read as a marketplace
-        is reported, not refused: the response is a report with `valid: false`. Plugin
-        sources outside the marketplace are fetched anonymously from GitHub, so a
-        private one is reported as not found; a source on any other host is not fetched
-        here, and the report notes that it will be checked when the marketplace actually
-        synchronizes.
+        synchronization would skip and why, and which plugins have warnings. An archive
+        that cannot be read as a marketplace is reported, not refused: the response is a
+        report with `valid: false`. Plugin sources outside the marketplace are fetched
+        anonymously from GitHub, so a private one is reported as not found or as needing
+        a GitHub sign-in; a source on any other host is not fetched here, and the report
+        notes that it will be checked when the marketplace actually synchronizes.
 
         Nothing is recorded on the Compliance API activity feed.
 
@@ -814,12 +798,15 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
         grant it.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 10 requests per minute per organization, shared by both
+        validation endpoints. Each request also counts toward the 300 per minute that
+        Plugins API `GET` requests share.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           archive: A .zip of the marketplace directory (its contents at the root, or wrapped in one
@@ -828,8 +815,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
               second archive part, or any other form field is a 400; a larger archive is
               a 413.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -838,26 +824,24 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          UnsupportedCharsetError:
+
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         body = deepcopy_with_paths({"archive": archive}, [["archive"]])
         files = extract_files(cast(Mapping[str, object], body), paths=[["archive"]])
         # It should be noted that the actual Content-Type header that will be
         # sent to the server will contain a `boundary` parameter, e.g.
         # multipart/form-data; boundary=---abc--
-        extra_headers["Content-Type"] = "multipart/form-data"
+        extra_headers = {"Content-Type": "multipart/form-data", **(extra_headers or {})}
         return await self._post(
-            "/v1/organizations/plugin_marketplaces/validate_archive?beta=true",
+            "/v1/organizations/plugin_marketplaces/validate_archive",
             body=body,
             files=files,
             options=make_request_options(
@@ -865,6 +849,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.validate_archive",
                 span_route="/v1/organizations/plugin_marketplaces/validate_archive",
             ),
@@ -892,13 +877,13 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         Marketplace Archive.
 
         The report says whether `marketplace.json` is well-formed, which plugins a
-        synchronization would skip and why, and which plugins would synchronize only in
-        part, with some files left out. A repository that is missing, private, or has no
-        such branch or commit is reported, not refused: the response is a report with
-        `valid: false`. Plugin sources outside the marketplace are fetched anonymously
-        from GitHub, so a private one is reported as not found; a source on any other
-        host is not fetched here, and the report notes that it will be checked when the
-        marketplace actually synchronizes.
+        synchronization would skip and why, and which plugins have warnings. A
+        repository that is missing, private, or has no such branch or commit is
+        reported, not refused: the response is a report with `valid: false`. Plugin
+        sources outside the marketplace are fetched anonymously from GitHub, so a
+        private one is reported as not found or as needing a GitHub sign-in; a source on
+        any other host is not fetched here, and the report notes that it will be checked
+        when the marketplace actually synchronizes.
 
         Nothing is recorded on the Compliance API activity feed.
 
@@ -910,26 +895,33 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
         `write:plugins` scope; `read:org_audit` and `read:compliance_org_data` do not
         grant it.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 10 requests per minute per organization, shared by both
+        validation endpoints. Each request also counts toward the 300 per minute that
+        Plugins API `GET` requests share.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           repository_url: The `https://` URL of a public repository on github.com that holds the
-              marketplace. Any other host, a URL with credentials in it, or one that does not
-              name a repository is a 400.
+              marketplace. A URL longer than 2,048 characters, on any other host or scheme,
+              with a port other than 443 or 80, with credentials in it, or that does not name
+              exactly `owner/repo` (a trailing `.git` or `/` is accepted) is a 400. A private
+              or missing repository is reported in the response, not refused.
 
           ref: The branch to validate the tip of, or the full 40-character SHA of the commit to
               validate. When omitted, the branch a synchronization would read (usually the
               repository's default branch); if that is not the default branch, the report's
-              `ref` says which branch was read. An empty string, or a value that is neither a
-              branch name nor a 40-character SHA, is a 400.
+              `ref` says which branch was read. An empty string, a value longer than 255
+              characters, or one that contains `..` or a character other than ASCII letters,
+              digits, `.`, `_`, `-`, `+`, and `/`, is a 400. Any other value that is not a
+              40-character SHA is read as a branch name; if the repository has no such branch,
+              the response is a report with `valid: false`, not a 400.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -938,20 +930,16 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._post(
-            "/v1/organizations/plugin_marketplaces/validate_repository?beta=true",
+            "/v1/organizations/plugin_marketplaces/validate_repository",
             body={
                 "repository_url": repository_url,
                 "ref": ref,
@@ -961,6 +949,7 @@ class AsyncPluginMarketplaces(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugin_marketplaces.validate_repository",
                 span_route="/v1/organizations/plugin_marketplaces/validate_repository",
             ),

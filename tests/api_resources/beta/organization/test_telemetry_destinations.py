@@ -23,15 +23,16 @@ class TestTelemetryDestinations:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
             display_name="display_name",
             headers={"foo": "string"},
@@ -41,15 +42,17 @@ class TestTelemetryDestinations:
                 "endpoint_url": "endpoint_url",
                 "max_content_bytes": 0,
             },
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.organization.telemetry_destinations.with_raw_response.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -60,8 +63,9 @@ class TestTelemetryDestinations:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.organization.telemetry_destinations.with_streaming_response.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -75,6 +79,7 @@ class TestTelemetryDestinations:
     def test_method_retrieve(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -82,7 +87,8 @@ class TestTelemetryDestinations:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.retrieve(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -90,6 +96,7 @@ class TestTelemetryDestinations:
     def test_raw_response_retrieve(self, client: Anthropic) -> None:
         response = client.beta.organization.telemetry_destinations.with_raw_response.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -101,6 +108,7 @@ class TestTelemetryDestinations:
     def test_streaming_response_retrieve(self, client: Anthropic) -> None:
         with client.beta.organization.telemetry_destinations.with_streaming_response.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -121,6 +129,7 @@ class TestTelemetryDestinations:
     def test_method_update(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -139,7 +148,8 @@ class TestTelemetryDestinations:
                 "max_content_bytes": 0,
             },
             workspaces={"type": "all"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -147,6 +157,7 @@ class TestTelemetryDestinations:
     def test_raw_response_update(self, client: Anthropic) -> None:
         response = client.beta.organization.telemetry_destinations.with_raw_response.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -158,6 +169,7 @@ class TestTelemetryDestinations:
     def test_streaming_response_update(self, client: Anthropic) -> None:
         with client.beta.organization.telemetry_destinations.with_streaming_response.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -176,7 +188,9 @@ class TestTelemetryDestinations:
 
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
-        telemetry_destination = client.beta.organization.telemetry_destinations.list()
+        telemetry_destination = client.beta.organization.telemetry_destinations.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(SyncPageCursor[BetaTelemetryDestination], telemetry_destination, path=["response"])
 
     @parametrize
@@ -185,13 +199,16 @@ class TestTelemetryDestinations:
             limit=0,
             page="page",
             workspace_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaTelemetryDestination], telemetry_destination, path=["response"])
 
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
-        response = client.beta.organization.telemetry_destinations.with_raw_response.list()
+        response = client.beta.organization.telemetry_destinations.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -200,7 +217,9 @@ class TestTelemetryDestinations:
 
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
-        with client.beta.organization.telemetry_destinations.with_streaming_response.list() as response:
+        with client.beta.organization.telemetry_destinations.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -213,6 +232,7 @@ class TestTelemetryDestinations:
     def test_method_delete(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaDeletedTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -220,7 +240,8 @@ class TestTelemetryDestinations:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.delete(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaDeletedTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -228,6 +249,7 @@ class TestTelemetryDestinations:
     def test_raw_response_delete(self, client: Anthropic) -> None:
         response = client.beta.organization.telemetry_destinations.with_raw_response.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -239,6 +261,7 @@ class TestTelemetryDestinations:
     def test_streaming_response_delete(self, client: Anthropic) -> None:
         with client.beta.organization.telemetry_destinations.with_streaming_response.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -259,6 +282,7 @@ class TestTelemetryDestinations:
     def test_method_test(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestinationTestResponse, telemetry_destination, path=["response"])
 
@@ -266,7 +290,8 @@ class TestTelemetryDestinations:
     def test_method_test_with_all_params(self, client: Anthropic) -> None:
         telemetry_destination = client.beta.organization.telemetry_destinations.test(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestinationTestResponse, telemetry_destination, path=["response"])
 
@@ -274,6 +299,7 @@ class TestTelemetryDestinations:
     def test_raw_response_test(self, client: Anthropic) -> None:
         response = client.beta.organization.telemetry_destinations.with_raw_response.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -285,6 +311,7 @@ class TestTelemetryDestinations:
     def test_streaming_response_test(self, client: Anthropic) -> None:
         with client.beta.organization.telemetry_destinations.with_streaming_response.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -310,15 +337,16 @@ class TestAsyncTelemetryDestinations:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
             display_name="display_name",
             headers={"foo": "string"},
@@ -328,15 +356,17 @@ class TestAsyncTelemetryDestinations:
                 "endpoint_url": "endpoint_url",
                 "max_content_bytes": 0,
             },
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.telemetry_destinations.with_raw_response.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -347,8 +377,9 @@ class TestAsyncTelemetryDestinations:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.telemetry_destinations.with_streaming_response.create(
-            endpoint_url="x",
+            endpoint_url="https://gateway.example.com",
             workspaces={"type": "all"},
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -362,6 +393,7 @@ class TestAsyncTelemetryDestinations:
     async def test_method_retrieve(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -369,7 +401,8 @@ class TestAsyncTelemetryDestinations:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.retrieve(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -377,6 +410,7 @@ class TestAsyncTelemetryDestinations:
     async def test_raw_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.telemetry_destinations.with_raw_response.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -388,6 +422,7 @@ class TestAsyncTelemetryDestinations:
     async def test_streaming_response_retrieve(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.telemetry_destinations.with_streaming_response.retrieve(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -408,6 +443,7 @@ class TestAsyncTelemetryDestinations:
     async def test_method_update(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -426,7 +462,8 @@ class TestAsyncTelemetryDestinations:
                 "max_content_bytes": 0,
             },
             workspaces={"type": "all"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -434,6 +471,7 @@ class TestAsyncTelemetryDestinations:
     async def test_raw_response_update(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.telemetry_destinations.with_raw_response.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -445,6 +483,7 @@ class TestAsyncTelemetryDestinations:
     async def test_streaming_response_update(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.telemetry_destinations.with_streaming_response.update(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -463,7 +502,9 @@ class TestAsyncTelemetryDestinations:
 
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
-        telemetry_destination = await async_client.beta.organization.telemetry_destinations.list()
+        telemetry_destination = await async_client.beta.organization.telemetry_destinations.list(
+            extra_query={"beta": "true"},
+        )
         assert_matches_type(AsyncPageCursor[BetaTelemetryDestination], telemetry_destination, path=["response"])
 
     @parametrize
@@ -472,13 +513,16 @@ class TestAsyncTelemetryDestinations:
             limit=0,
             page="page",
             workspace_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaTelemetryDestination], telemetry_destination, path=["response"])
 
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
-        response = await async_client.beta.organization.telemetry_destinations.with_raw_response.list()
+        response = await async_client.beta.organization.telemetry_destinations.with_raw_response.list(
+            extra_query={"beta": "true"},
+        )
 
         assert response.is_closed is True
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -487,7 +531,9 @@ class TestAsyncTelemetryDestinations:
 
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
-        async with async_client.beta.organization.telemetry_destinations.with_streaming_response.list() as response:
+        async with async_client.beta.organization.telemetry_destinations.with_streaming_response.list(
+            extra_query={"beta": "true"},
+        ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
 
@@ -500,6 +546,7 @@ class TestAsyncTelemetryDestinations:
     async def test_method_delete(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaDeletedTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -507,7 +554,8 @@ class TestAsyncTelemetryDestinations:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.delete(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaDeletedTelemetryDestination, telemetry_destination, path=["response"])
 
@@ -515,6 +563,7 @@ class TestAsyncTelemetryDestinations:
     async def test_raw_response_delete(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.telemetry_destinations.with_raw_response.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -526,6 +575,7 @@ class TestAsyncTelemetryDestinations:
     async def test_streaming_response_delete(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.telemetry_destinations.with_streaming_response.delete(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -546,6 +596,7 @@ class TestAsyncTelemetryDestinations:
     async def test_method_test(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestinationTestResponse, telemetry_destination, path=["response"])
 
@@ -553,7 +604,8 @@ class TestAsyncTelemetryDestinations:
     async def test_method_test_with_all_params(self, async_client: AsyncAnthropic) -> None:
         telemetry_destination = await async_client.beta.organization.telemetry_destinations.test(
             destination_id="destination_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaTelemetryDestinationTestResponse, telemetry_destination, path=["response"])
 
@@ -561,6 +613,7 @@ class TestAsyncTelemetryDestinations:
     async def test_raw_response_test(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.telemetry_destinations.with_raw_response.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -572,6 +625,7 @@ class TestAsyncTelemetryDestinations:
     async def test_streaming_response_test(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.telemetry_destinations.with_streaming_response.test(
             destination_id="destination_id",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

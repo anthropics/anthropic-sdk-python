@@ -182,7 +182,7 @@ _T = TypeVar("_T")
 _RequestedT = TypeVar("_RequestedT")
 _KeptT = TypeVar("_KeptT")
 
-EVENT = "event: completion\ndata: {}\n\n".encode()
+EVENT = "event: unhandled\ndata: {}\n\n".encode()
 
 
 class Body(httpx2.SyncByteStream, httpx2.AsyncByteStream):
@@ -217,6 +217,24 @@ class Body(httpx2.SyncByteStream, httpx2.AsyncByteStream):
         with anyio.fail_after(10):
             while not self.closes:
                 await anyio.sleep(0)
+
+
+class FailingBody(Body):
+    """A response body that fails with `error` after its first chunk."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield self.chunks[0]
+        raise self.error
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.chunks[0]
+        raise self.error
 
 
 Request = Callable[..., Stream[object]]

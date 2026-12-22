@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List, Optional
-from itertools import chain
 from typing_extensions import Literal
 
 import httpx2
@@ -31,7 +30,7 @@ class Shares(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return SharesWithRawResponse(self)
 
@@ -40,7 +39,7 @@ class Shares(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return SharesWithStreamingResponse(self)
 
@@ -65,21 +64,24 @@ class Shares(SyncAPIResource):
         of the organization, to an RBAC Group, or to one member — most recently granted
         first.
 
-        Shares are read-only in this API: members give and withdraw them in claude.ai,
-        and who gave a share is recorded on the Compliance API activity feed rather than
-        on the share. An organization-owned Plugin has installation settings instead, so
-        this path returns 404 for one.
+        Shares are read-only in this API: members give and withdraw them in claude.ai.
+        The Plugin's `owner` gave each share listed. An organization-owned Plugin has
+        installation settings instead of shares, so this path returns 404 for one.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -94,15 +96,15 @@ class Shares(SyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
           target_type: Only shares with this kind of target: `organization` (every member),
               `rbac_group` (one RBAC Group), or `organization_member` (one member).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -115,18 +117,11 @@ class Shares(SyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/organizations/plugins/{plugin_id}/shares?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/shares", plugin_id=plugin_id),
             page=SyncPageCursor[BetaPluginShare],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -139,6 +134,7 @@ class Shares(SyncAPIResource):
                     "page": page,
                     "target_type": target_type,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.shares.list",
                 span_route="/v1/organizations/plugins/{plugin_id}/shares",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},
@@ -154,7 +150,7 @@ class AsyncShares(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncSharesWithRawResponse(self)
 
@@ -163,7 +159,7 @@ class AsyncShares(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncSharesWithStreamingResponse(self)
 
@@ -188,21 +184,24 @@ class AsyncShares(AsyncAPIResource):
         of the organization, to an RBAC Group, or to one member — most recently granted
         first.
 
-        Shares are read-only in this API: members give and withdraw them in claude.ai,
-        and who gave a share is recorded on the Compliance API activity feed rather than
-        on the share. An organization-owned Plugin has installation settings instead, so
-        this path returns 404 for one.
+        Shares are read-only in this API: members give and withdraw them in claude.ai.
+        The Plugin's `owner` gave each share listed. An organization-owned Plugin has
+        installation settings instead of shares, so this path returns 404 for one.
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -217,15 +216,15 @@ class AsyncShares(AsyncAPIResource):
               organization's UUID or its `org_`-prefixed ID. A value that is neither returns a
               400; an organization that is not a child of the key's parent, or where the
               Plugins API is not available, returns a 404. Any other key may pass only its own
-              organization's ID here; another organization returns a 404.
+              organization's ID here; another organization returns a 404. A key with no
+              organization of its own must always pass `organization_id`.
 
           page: Optionally set to the `next_page` token from the previous response.
 
           target_type: Only shares with this kind of target: `organization` (every member),
               `rbac_group` (one RBAC Group), or `organization_member` (one member).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -238,18 +237,11 @@ class AsyncShares(AsyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
-            path_template("/v1/organizations/plugins/{plugin_id}/shares?beta=true", plugin_id=plugin_id),
+            path_template("/v1/organizations/plugins/{plugin_id}/shares", plugin_id=plugin_id),
             page=AsyncPageCursor[BetaPluginShare],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -262,6 +254,7 @@ class AsyncShares(AsyncAPIResource):
                     "page": page,
                     "target_type": target_type,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.plugins.shares.list",
                 span_route="/v1/organizations/plugins/{plugin_id}/shares",
                 span_attributes={"anthropic.organization.plugin.id": plugin_id},

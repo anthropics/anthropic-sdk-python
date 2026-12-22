@@ -35,8 +35,9 @@ class MessageCreateParamsBase(TypedDict, total=False):
     max_tokens: Required[int]
     """The maximum number of tokens to generate before stopping.
 
-    Note that our models may stop _before_ reaching this maximum. This parameter
-    only specifies the absolute maximum number of tokens to generate.
+    Note that our models may stop _before_ reaching this maximum. The limit applies
+    to each call to the requested model. A request that uses server tools can call
+    the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
     Set to `0` to populate the
     [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -114,8 +115,7 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     Note that if you want to include a
     [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-    you can use the top-level `system` parameter — there is no `"system"` role for
-    input messages in the Messages API.
+    you can use the top-level `system` parameter.
 
     There is a limit of 100,000 messages in a single request.
     """
@@ -171,8 +171,8 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """
@@ -300,8 +300,7 @@ class MessageCreateParamsBase(TypedDict, total=False):
     user_profile_id: str
     """The user profile ID to attribute this request to.
 
-    Use when acting on behalf of a party other than your organization. Requires the
-    `user-profiles` beta header.
+    Use when acting on behalf of a party other than your organization.
     """
 
     workspace_id: str

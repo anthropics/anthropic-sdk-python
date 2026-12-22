@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List
-from itertools import chain
 
 import httpx2
 
@@ -35,7 +34,7 @@ class Workspaces(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkspacesWithRawResponse(self)
 
@@ -44,7 +43,7 @@ class Workspaces(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkspacesWithStreamingResponse(self)
 
@@ -69,7 +68,7 @@ class Workspaces(SyncAPIResource):
         is empty. The list includes archived workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -80,8 +79,7 @@ class Workspaces(SyncAPIResource):
           page: Opaque cursor from a previous response's `next_page`. Leave it out to get the
               first page.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -94,20 +92,12 @@ class Workspaces(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces?beta=true",
-                destination_id=destination_id,
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces", destination_id=destination_id
             ),
             page=SyncPageCursor[BetaTelemetryDestinationWorkspace],
             options=make_request_options(
@@ -119,6 +109,7 @@ class Workspaces(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.list",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces",
                 span_attributes={"anthropic.organization.telemetry_destination.id": destination_id},
@@ -152,7 +143,7 @@ class Workspaces(SyncAPIResource):
         `workspaces`.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -160,8 +151,7 @@ class Workspaces(SyncAPIResource):
 
           workspace_id: ID of the workspace to add (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -176,19 +166,12 @@ class Workspaces(SyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 destination_id=destination_id,
                 workspace_id=workspace_id,
             ),
@@ -197,6 +180,7 @@ class Workspaces(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.add",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 span_attributes={
@@ -230,7 +214,7 @@ class Workspaces(SyncAPIResource):
         `workspaces.type` is `all` doesn't have a list, so the API returns 400.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -238,8 +222,7 @@ class Workspaces(SyncAPIResource):
 
           workspace_id: ID of the workspace to remove (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -254,19 +237,12 @@ class Workspaces(SyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._delete(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 destination_id=destination_id,
                 workspace_id=workspace_id,
             ),
@@ -275,6 +251,7 @@ class Workspaces(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.remove",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 span_attributes={
@@ -293,7 +270,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkspacesWithRawResponse(self)
 
@@ -302,7 +279,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkspacesWithStreamingResponse(self)
 
@@ -327,7 +304,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         is empty. The list includes archived workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -338,8 +315,7 @@ class AsyncWorkspaces(AsyncAPIResource):
           page: Opaque cursor from a previous response's `next_page`. Leave it out to get the
               first page.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -352,20 +328,12 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces?beta=true",
-                destination_id=destination_id,
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces", destination_id=destination_id
             ),
             page=AsyncPageCursor[BetaTelemetryDestinationWorkspace],
             options=make_request_options(
@@ -377,6 +345,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.list",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces",
                 span_attributes={"anthropic.organization.telemetry_destination.id": destination_id},
@@ -410,7 +379,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         `workspaces`.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -418,8 +387,7 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           workspace_id: ID of the workspace to add (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -434,19 +402,12 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 destination_id=destination_id,
                 workspace_id=workspace_id,
             ),
@@ -455,6 +416,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.add",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 span_attributes={
@@ -488,7 +450,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         `workspaces.type` is `all` doesn't have a list, so the API returns 400.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-workspaces-for-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination)
         to learn more about choosing the workspaces of a destination.
 
         Args:
@@ -496,8 +458,7 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           workspace_id: ID of the workspace to remove (`wrkspc_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -512,19 +473,12 @@ class AsyncWorkspaces(AsyncAPIResource):
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._delete(
             path_template(
-                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 destination_id=destination_id,
                 workspace_id=workspace_id,
             ),
@@ -533,6 +487,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.telemetry_destinations.workspaces.remove",
                 span_route="/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}",
                 span_attributes={

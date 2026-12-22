@@ -20,6 +20,10 @@ Effort: TypeAlias = Union[
     BetaManagedAgentsEffortXhighParam,
     BetaManagedAgentsEffortMaxParam,
 ]
+"""How hard Claude works on each inference call.
+
+Accepts a bare level string (`"high"`) or `{"type": "high"}`. On create, omitting it resolves the per-model default; on update, omitting it leaves the stored value unchanged.
+"""
 
 
 class BetaManagedAgentsModelConfigParams(TypedDict, total=False):
@@ -48,4 +52,9 @@ class BetaManagedAgentsModelConfigParams(TypedDict, total=False):
     """
 
     speed: Optional[Literal["standard", "fast"]]
-    """Inference speed mode. Defaults to `standard`."""
+    """Inference speed mode.
+
+    `fast` provides significantly faster output token generation at premium pricing.
+    Defaults to `standard`. Not all models support `fast`; invalid combinations are
+    rejected at create time.
+    """

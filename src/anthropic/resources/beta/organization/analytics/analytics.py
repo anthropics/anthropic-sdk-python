@@ -1,5 +1,21 @@
 from __future__ import annotations
 
+from .cost import (
+    Cost,
+    AsyncCost,
+    CostWithRawResponse,
+    AsyncCostWithRawResponse,
+    CostWithStreamingResponse,
+    AsyncCostWithStreamingResponse,
+)
+from .usage import (
+    Usage,
+    AsyncUsage,
+    UsageWithRawResponse,
+    AsyncUsageWithRawResponse,
+    UsageWithStreamingResponse,
+    AsyncUsageWithStreamingResponse,
+)
 from .users import (
     Users,
     AsyncUsers,
@@ -23,6 +39,14 @@ from .plugins import (
     AsyncPluginsWithRawResponse,
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
+)
+from .projects import (
+    Projects,
+    AsyncProjects,
+    ProjectsWithRawResponse,
+    AsyncProjectsWithRawResponse,
+    ProjectsWithStreamingResponse,
+    AsyncProjectsWithStreamingResponse,
 )
 from .apps.apps import (
     Apps,
@@ -108,6 +132,10 @@ class Analytics(SyncAPIResource):
         return Apps(self._client)
 
     @cached_property
+    def projects(self) -> Projects:
+        return Projects(self._client)
+
+    @cached_property
     def connectors(self) -> Connectors:
         return Connectors(self._client)
 
@@ -122,6 +150,14 @@ class Analytics(SyncAPIResource):
     @cached_property
     def artifacts(self) -> Artifacts:
         return Artifacts(self._client)
+
+    @cached_property
+    def usage(self) -> Usage:
+        return Usage(self._client)
+
+    @cached_property
+    def cost(self) -> Cost:
+        return Cost(self._client)
 
     @cached_property
     def usage_report(self) -> UsageReport:
@@ -145,7 +181,7 @@ class Analytics(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AnalyticsWithRawResponse(self)
 
@@ -154,7 +190,7 @@ class Analytics(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AnalyticsWithStreamingResponse(self)
 
@@ -173,6 +209,10 @@ class AsyncAnalytics(AsyncAPIResource):
         return AsyncApps(self._client)
 
     @cached_property
+    def projects(self) -> AsyncProjects:
+        return AsyncProjects(self._client)
+
+    @cached_property
     def connectors(self) -> AsyncConnectors:
         return AsyncConnectors(self._client)
 
@@ -187,6 +227,14 @@ class AsyncAnalytics(AsyncAPIResource):
     @cached_property
     def artifacts(self) -> AsyncArtifacts:
         return AsyncArtifacts(self._client)
+
+    @cached_property
+    def usage(self) -> AsyncUsage:
+        return AsyncUsage(self._client)
+
+    @cached_property
+    def cost(self) -> AsyncCost:
+        return AsyncCost(self._client)
 
     @cached_property
     def usage_report(self) -> AsyncUsageReport:
@@ -210,7 +258,7 @@ class AsyncAnalytics(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncAnalyticsWithRawResponse(self)
 
@@ -219,7 +267,7 @@ class AsyncAnalytics(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncAnalyticsWithStreamingResponse(self)
 
@@ -241,6 +289,10 @@ class AnalyticsWithRawResponse:
         return AppsWithRawResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> ProjectsWithRawResponse:
+        return ProjectsWithRawResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithRawResponse:
         return ConnectorsWithRawResponse(self._analytics.connectors)
 
@@ -255,6 +307,14 @@ class AnalyticsWithRawResponse:
     @cached_property
     def artifacts(self) -> ArtifactsWithRawResponse:
         return ArtifactsWithRawResponse(self._analytics.artifacts)
+
+    @cached_property
+    def usage(self) -> UsageWithRawResponse:
+        return UsageWithRawResponse(self._analytics.usage)
+
+    @cached_property
+    def cost(self) -> CostWithRawResponse:
+        return CostWithRawResponse(self._analytics.cost)
 
     @cached_property
     def usage_report(self) -> UsageReportWithRawResponse:
@@ -290,6 +350,10 @@ class AsyncAnalyticsWithRawResponse:
         return AsyncAppsWithRawResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> AsyncProjectsWithRawResponse:
+        return AsyncProjectsWithRawResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> AsyncConnectorsWithRawResponse:
         return AsyncConnectorsWithRawResponse(self._analytics.connectors)
 
@@ -304,6 +368,14 @@ class AsyncAnalyticsWithRawResponse:
     @cached_property
     def artifacts(self) -> AsyncArtifactsWithRawResponse:
         return AsyncArtifactsWithRawResponse(self._analytics.artifacts)
+
+    @cached_property
+    def usage(self) -> AsyncUsageWithRawResponse:
+        return AsyncUsageWithRawResponse(self._analytics.usage)
+
+    @cached_property
+    def cost(self) -> AsyncCostWithRawResponse:
+        return AsyncCostWithRawResponse(self._analytics.cost)
 
     @cached_property
     def usage_report(self) -> AsyncUsageReportWithRawResponse:
@@ -339,6 +411,10 @@ class AnalyticsWithStreamingResponse:
         return AppsWithStreamingResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> ProjectsWithStreamingResponse:
+        return ProjectsWithStreamingResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithStreamingResponse:
         return ConnectorsWithStreamingResponse(self._analytics.connectors)
 
@@ -353,6 +429,14 @@ class AnalyticsWithStreamingResponse:
     @cached_property
     def artifacts(self) -> ArtifactsWithStreamingResponse:
         return ArtifactsWithStreamingResponse(self._analytics.artifacts)
+
+    @cached_property
+    def usage(self) -> UsageWithStreamingResponse:
+        return UsageWithStreamingResponse(self._analytics.usage)
+
+    @cached_property
+    def cost(self) -> CostWithStreamingResponse:
+        return CostWithStreamingResponse(self._analytics.cost)
 
     @cached_property
     def usage_report(self) -> UsageReportWithStreamingResponse:
@@ -388,6 +472,10 @@ class AsyncAnalyticsWithStreamingResponse:
         return AsyncAppsWithStreamingResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> AsyncProjectsWithStreamingResponse:
+        return AsyncProjectsWithStreamingResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> AsyncConnectorsWithStreamingResponse:
         return AsyncConnectorsWithStreamingResponse(self._analytics.connectors)
 
@@ -402,6 +490,14 @@ class AsyncAnalyticsWithStreamingResponse:
     @cached_property
     def artifacts(self) -> AsyncArtifactsWithStreamingResponse:
         return AsyncArtifactsWithStreamingResponse(self._analytics.artifacts)
+
+    @cached_property
+    def usage(self) -> AsyncUsageWithStreamingResponse:
+        return AsyncUsageWithStreamingResponse(self._analytics.usage)
+
+    @cached_property
+    def cost(self) -> AsyncCostWithStreamingResponse:
+        return AsyncCostWithStreamingResponse(self._analytics.cost)
 
     @cached_property
     def usage_report(self) -> AsyncUsageReportWithStreamingResponse:

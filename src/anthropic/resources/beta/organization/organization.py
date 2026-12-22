@@ -26,7 +26,23 @@ from .api_keys import (
     APIKeysWithStreamingResponse,
     AsyncAPIKeysWithStreamingResponse,
 )
+from .webhooks import (
+    Webhooks,
+    AsyncWebhooks,
+    WebhooksWithRawResponse,
+    AsyncWebhooksWithRawResponse,
+    WebhooksWithStreamingResponse,
+    AsyncWebhooksWithStreamingResponse,
+)
 from ...._types import Body, Query, Headers, NotGiven, not_given
+from .apps.apps import (
+    Apps,
+    AsyncApps,
+    AppsWithRawResponse,
+    AsyncAppsWithRawResponse,
+    AppsWithStreamingResponse,
+    AsyncAppsWithStreamingResponse,
+)
 from ...._compat import cached_property
 from .rate_limits import (
     RateLimits,
@@ -43,6 +59,14 @@ from ...._response import (
     async_to_raw_response_wrapper,
     async_to_streamed_response_wrapper,
 )
+from .ip_allowlist import (
+    IPAllowlist,
+    AsyncIPAllowlist,
+    IPAllowlistWithRawResponse,
+    AsyncIPAllowlistWithRawResponse,
+    IPAllowlistWithStreamingResponse,
+    AsyncIPAllowlistWithStreamingResponse,
+)
 from .external_keys import (
     ExternalKeys,
     AsyncExternalKeys,
@@ -52,6 +76,14 @@ from .external_keys import (
     AsyncExternalKeysWithStreamingResponse,
 )
 from ...._base_client import make_request_options
+from .academy.academy import (
+    Academy,
+    AsyncAcademy,
+    AcademyWithRawResponse,
+    AsyncAcademyWithRawResponse,
+    AcademyWithStreamingResponse,
+    AsyncAcademyWithStreamingResponse,
+)
 from .plugins.plugins import (
     Plugins,
     AsyncPlugins,
@@ -59,6 +91,14 @@ from .plugins.plugins import (
     AsyncPluginsWithRawResponse,
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
+)
+from .external_storage import (
+    ExternalStorage,
+    AsyncExternalStorage,
+    ExternalStorageWithRawResponse,
+    AsyncExternalStorageWithRawResponse,
+    ExternalStorageWithStreamingResponse,
+    AsyncExternalStorageWithStreamingResponse,
 )
 from .analytics.analytics import (
     Analytics,
@@ -84,6 +124,30 @@ from .plugin_marketplaces import (
     PluginMarketplacesWithStreamingResponse,
     AsyncPluginMarketplacesWithStreamingResponse,
 )
+from .providers.providers import (
+    Providers,
+    AsyncProviders,
+    ProvidersWithRawResponse,
+    AsyncProvidersWithRawResponse,
+    ProvidersWithStreamingResponse,
+    AsyncProvidersWithStreamingResponse,
+)
+from .claude_tag.claude_tag import (
+    ClaudeTag,
+    AsyncClaudeTag,
+    ClaudeTagWithRawResponse,
+    AsyncClaudeTagWithRawResponse,
+    ClaudeTagWithStreamingResponse,
+    AsyncClaudeTagWithStreamingResponse,
+)
+from .connectors.connectors import (
+    Connectors,
+    AsyncConnectors,
+    ConnectorsWithRawResponse,
+    AsyncConnectorsWithRawResponse,
+    ConnectorsWithStreamingResponse,
+    AsyncConnectorsWithStreamingResponse,
+)
 from .federation.federation import (
     Federation,
     AsyncFederation,
@@ -108,6 +172,14 @@ from .workspaces.workspaces import (
     WorkspacesWithStreamingResponse,
     AsyncWorkspacesWithStreamingResponse,
 )
+from .claude_code.claude_code import (
+    ClaudeCode,
+    AsyncClaudeCode,
+    ClaudeCodeWithRawResponse,
+    AsyncClaudeCodeWithRawResponse,
+    ClaudeCodeWithStreamingResponse,
+    AsyncClaudeCodeWithStreamingResponse,
+)
 from .rbac_groups.rbac_groups import (
     RBACGroups,
     AsyncRBACGroups,
@@ -115,6 +187,14 @@ from .rbac_groups.rbac_groups import (
     AsyncRBACGroupsWithRawResponse,
     RBACGroupsWithStreamingResponse,
     AsyncRBACGroupsWithStreamingResponse,
+)
+from .connector_request_blocks import (
+    ConnectorRequestBlocks,
+    AsyncConnectorRequestBlocks,
+    ConnectorRequestBlocksWithRawResponse,
+    AsyncConnectorRequestBlocksWithRawResponse,
+    ConnectorRequestBlocksWithStreamingResponse,
+    AsyncConnectorRequestBlocksWithStreamingResponse,
 )
 from .spend_limits.spend_limits import (
     SpendLimits,
@@ -132,6 +212,14 @@ from .service_accounts.service_accounts import (
     AsyncServiceAccountsWithRawResponse,
     ServiceAccountsWithStreamingResponse,
     AsyncServiceAccountsWithStreamingResponse,
+)
+from .connector_requests.connector_requests import (
+    ConnectorRequests,
+    AsyncConnectorRequests,
+    ConnectorRequestsWithRawResponse,
+    AsyncConnectorRequestsWithRawResponse,
+    ConnectorRequestsWithStreamingResponse,
+    AsyncConnectorRequestsWithStreamingResponse,
 )
 from .telemetry_destinations.telemetry_destinations import (
     TelemetryDestinations,
@@ -167,6 +255,14 @@ class Organization(SyncAPIResource):
         return ServiceAccounts(self._client)
 
     @cached_property
+    def external_storage(self) -> ExternalStorage:
+        return ExternalStorage(self._client)
+
+    @cached_property
+    def providers(self) -> Providers:
+        return Providers(self._client)
+
+    @cached_property
     def users(self) -> Users:
         return Users(self._client)
 
@@ -181,6 +277,10 @@ class Organization(SyncAPIResource):
     @cached_property
     def compliance_settings(self) -> ComplianceSettings:
         return ComplianceSettings(self._client)
+
+    @cached_property
+    def ip_allowlist(self) -> IPAllowlist:
+        return IPAllowlist(self._client)
 
     @cached_property
     def analytics(self) -> Analytics:
@@ -207,8 +307,40 @@ class Organization(SyncAPIResource):
         return PluginMarketplaces(self._client)
 
     @cached_property
+    def academy(self) -> Academy:
+        return Academy(self._client)
+
+    @cached_property
+    def connectors(self) -> Connectors:
+        return Connectors(self._client)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequests:
+        return ConnectorRequests(self._client)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocks:
+        return ConnectorRequestBlocks(self._client)
+
+    @cached_property
     def telemetry_destinations(self) -> TelemetryDestinations:
         return TelemetryDestinations(self._client)
+
+    @cached_property
+    def webhooks(self) -> Webhooks:
+        return Webhooks(self._client)
+
+    @cached_property
+    def apps(self) -> Apps:
+        return Apps(self._client)
+
+    @cached_property
+    def claude_code(self) -> ClaudeCode:
+        return ClaudeCode(self._client)
+
+    @cached_property
+    def claude_tag(self) -> ClaudeTag:
+        return ClaudeTag(self._client)
 
     @cached_property
     def with_raw_response(self) -> OrganizationWithRawResponse:
@@ -216,7 +348,7 @@ class Organization(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return OrganizationWithRawResponse(self)
 
@@ -225,7 +357,7 @@ class Organization(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return OrganizationWithStreamingResponse(self)
 
@@ -244,12 +376,13 @@ class Organization(SyncAPIResource):
         API key.
         """
         return self._get(
-            "/v1/organizations/me?beta=true",
+            "/v1/organizations/me",
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.retrieve",
                 span_route="/v1/organizations/me",
             ),
@@ -279,6 +412,14 @@ class AsyncOrganization(AsyncAPIResource):
         return AsyncServiceAccounts(self._client)
 
     @cached_property
+    def external_storage(self) -> AsyncExternalStorage:
+        return AsyncExternalStorage(self._client)
+
+    @cached_property
+    def providers(self) -> AsyncProviders:
+        return AsyncProviders(self._client)
+
+    @cached_property
     def users(self) -> AsyncUsers:
         return AsyncUsers(self._client)
 
@@ -293,6 +434,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettings:
         return AsyncComplianceSettings(self._client)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlist:
+        return AsyncIPAllowlist(self._client)
 
     @cached_property
     def analytics(self) -> AsyncAnalytics:
@@ -319,8 +464,40 @@ class AsyncOrganization(AsyncAPIResource):
         return AsyncPluginMarketplaces(self._client)
 
     @cached_property
+    def academy(self) -> AsyncAcademy:
+        return AsyncAcademy(self._client)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectors:
+        return AsyncConnectors(self._client)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequests:
+        return AsyncConnectorRequests(self._client)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocks:
+        return AsyncConnectorRequestBlocks(self._client)
+
+    @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinations:
         return AsyncTelemetryDestinations(self._client)
+
+    @cached_property
+    def webhooks(self) -> AsyncWebhooks:
+        return AsyncWebhooks(self._client)
+
+    @cached_property
+    def apps(self) -> AsyncApps:
+        return AsyncApps(self._client)
+
+    @cached_property
+    def claude_code(self) -> AsyncClaudeCode:
+        return AsyncClaudeCode(self._client)
+
+    @cached_property
+    def claude_tag(self) -> AsyncClaudeTag:
+        return AsyncClaudeTag(self._client)
 
     @cached_property
     def with_raw_response(self) -> AsyncOrganizationWithRawResponse:
@@ -328,7 +505,7 @@ class AsyncOrganization(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncOrganizationWithRawResponse(self)
 
@@ -337,7 +514,7 @@ class AsyncOrganization(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncOrganizationWithStreamingResponse(self)
 
@@ -356,12 +533,13 @@ class AsyncOrganization(AsyncAPIResource):
         API key.
         """
         return await self._get(
-            "/v1/organizations/me?beta=true",
+            "/v1/organizations/me",
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.retrieve",
                 span_route="/v1/organizations/me",
             ),
@@ -398,6 +576,14 @@ class OrganizationWithRawResponse:
         return ServiceAccountsWithRawResponse(self._organization.service_accounts)
 
     @cached_property
+    def external_storage(self) -> ExternalStorageWithRawResponse:
+        return ExternalStorageWithRawResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> ProvidersWithRawResponse:
+        return ProvidersWithRawResponse(self._organization.providers)
+
+    @cached_property
     def users(self) -> UsersWithRawResponse:
         return UsersWithRawResponse(self._organization.users)
 
@@ -412,6 +598,10 @@ class OrganizationWithRawResponse:
     @cached_property
     def compliance_settings(self) -> ComplianceSettingsWithRawResponse:
         return ComplianceSettingsWithRawResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithRawResponse:
+        return IPAllowlistWithRawResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AnalyticsWithRawResponse:
@@ -438,8 +628,40 @@ class OrganizationWithRawResponse:
         return PluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AcademyWithRawResponse:
+        return AcademyWithRawResponse(self._organization.academy)
+
+    @cached_property
+    def connectors(self) -> ConnectorsWithRawResponse:
+        return ConnectorsWithRawResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequestsWithRawResponse:
+        return ConnectorRequestsWithRawResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocksWithRawResponse:
+        return ConnectorRequestBlocksWithRawResponse(self._organization.connector_request_blocks)
+
+    @cached_property
     def telemetry_destinations(self) -> TelemetryDestinationsWithRawResponse:
         return TelemetryDestinationsWithRawResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def webhooks(self) -> WebhooksWithRawResponse:
+        return WebhooksWithRawResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AppsWithRawResponse:
+        return AppsWithRawResponse(self._organization.apps)
+
+    @cached_property
+    def claude_code(self) -> ClaudeCodeWithRawResponse:
+        return ClaudeCodeWithRawResponse(self._organization.claude_code)
+
+    @cached_property
+    def claude_tag(self) -> ClaudeTagWithRawResponse:
+        return ClaudeTagWithRawResponse(self._organization.claude_tag)
 
 
 class AsyncOrganizationWithRawResponse:
@@ -471,6 +693,14 @@ class AsyncOrganizationWithRawResponse:
         return AsyncServiceAccountsWithRawResponse(self._organization.service_accounts)
 
     @cached_property
+    def external_storage(self) -> AsyncExternalStorageWithRawResponse:
+        return AsyncExternalStorageWithRawResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithRawResponse:
+        return AsyncProvidersWithRawResponse(self._organization.providers)
+
+    @cached_property
     def users(self) -> AsyncUsersWithRawResponse:
         return AsyncUsersWithRawResponse(self._organization.users)
 
@@ -485,6 +715,10 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettingsWithRawResponse:
         return AsyncComplianceSettingsWithRawResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithRawResponse:
+        return AsyncIPAllowlistWithRawResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AsyncAnalyticsWithRawResponse:
@@ -511,8 +745,40 @@ class AsyncOrganizationWithRawResponse:
         return AsyncPluginMarketplacesWithRawResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AsyncAcademyWithRawResponse:
+        return AsyncAcademyWithRawResponse(self._organization.academy)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectorsWithRawResponse:
+        return AsyncConnectorsWithRawResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequestsWithRawResponse:
+        return AsyncConnectorRequestsWithRawResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocksWithRawResponse:
+        return AsyncConnectorRequestBlocksWithRawResponse(self._organization.connector_request_blocks)
+
+    @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithRawResponse:
         return AsyncTelemetryDestinationsWithRawResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def webhooks(self) -> AsyncWebhooksWithRawResponse:
+        return AsyncWebhooksWithRawResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AsyncAppsWithRawResponse:
+        return AsyncAppsWithRawResponse(self._organization.apps)
+
+    @cached_property
+    def claude_code(self) -> AsyncClaudeCodeWithRawResponse:
+        return AsyncClaudeCodeWithRawResponse(self._organization.claude_code)
+
+    @cached_property
+    def claude_tag(self) -> AsyncClaudeTagWithRawResponse:
+        return AsyncClaudeTagWithRawResponse(self._organization.claude_tag)
 
 
 class OrganizationWithStreamingResponse:
@@ -544,6 +810,14 @@ class OrganizationWithStreamingResponse:
         return ServiceAccountsWithStreamingResponse(self._organization.service_accounts)
 
     @cached_property
+    def external_storage(self) -> ExternalStorageWithStreamingResponse:
+        return ExternalStorageWithStreamingResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> ProvidersWithStreamingResponse:
+        return ProvidersWithStreamingResponse(self._organization.providers)
+
+    @cached_property
     def users(self) -> UsersWithStreamingResponse:
         return UsersWithStreamingResponse(self._organization.users)
 
@@ -558,6 +832,10 @@ class OrganizationWithStreamingResponse:
     @cached_property
     def compliance_settings(self) -> ComplianceSettingsWithStreamingResponse:
         return ComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> IPAllowlistWithStreamingResponse:
+        return IPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AnalyticsWithStreamingResponse:
@@ -584,8 +862,40 @@ class OrganizationWithStreamingResponse:
         return PluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AcademyWithStreamingResponse:
+        return AcademyWithStreamingResponse(self._organization.academy)
+
+    @cached_property
+    def connectors(self) -> ConnectorsWithStreamingResponse:
+        return ConnectorsWithStreamingResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> ConnectorRequestsWithStreamingResponse:
+        return ConnectorRequestsWithStreamingResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> ConnectorRequestBlocksWithStreamingResponse:
+        return ConnectorRequestBlocksWithStreamingResponse(self._organization.connector_request_blocks)
+
+    @cached_property
     def telemetry_destinations(self) -> TelemetryDestinationsWithStreamingResponse:
         return TelemetryDestinationsWithStreamingResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def webhooks(self) -> WebhooksWithStreamingResponse:
+        return WebhooksWithStreamingResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AppsWithStreamingResponse:
+        return AppsWithStreamingResponse(self._organization.apps)
+
+    @cached_property
+    def claude_code(self) -> ClaudeCodeWithStreamingResponse:
+        return ClaudeCodeWithStreamingResponse(self._organization.claude_code)
+
+    @cached_property
+    def claude_tag(self) -> ClaudeTagWithStreamingResponse:
+        return ClaudeTagWithStreamingResponse(self._organization.claude_tag)
 
 
 class AsyncOrganizationWithStreamingResponse:
@@ -617,6 +927,14 @@ class AsyncOrganizationWithStreamingResponse:
         return AsyncServiceAccountsWithStreamingResponse(self._organization.service_accounts)
 
     @cached_property
+    def external_storage(self) -> AsyncExternalStorageWithStreamingResponse:
+        return AsyncExternalStorageWithStreamingResponse(self._organization.external_storage)
+
+    @cached_property
+    def providers(self) -> AsyncProvidersWithStreamingResponse:
+        return AsyncProvidersWithStreamingResponse(self._organization.providers)
+
+    @cached_property
     def users(self) -> AsyncUsersWithStreamingResponse:
         return AsyncUsersWithStreamingResponse(self._organization.users)
 
@@ -631,6 +949,10 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def compliance_settings(self) -> AsyncComplianceSettingsWithStreamingResponse:
         return AsyncComplianceSettingsWithStreamingResponse(self._organization.compliance_settings)
+
+    @cached_property
+    def ip_allowlist(self) -> AsyncIPAllowlistWithStreamingResponse:
+        return AsyncIPAllowlistWithStreamingResponse(self._organization.ip_allowlist)
 
     @cached_property
     def analytics(self) -> AsyncAnalyticsWithStreamingResponse:
@@ -657,5 +979,37 @@ class AsyncOrganizationWithStreamingResponse:
         return AsyncPluginMarketplacesWithStreamingResponse(self._organization.plugin_marketplaces)
 
     @cached_property
+    def academy(self) -> AsyncAcademyWithStreamingResponse:
+        return AsyncAcademyWithStreamingResponse(self._organization.academy)
+
+    @cached_property
+    def connectors(self) -> AsyncConnectorsWithStreamingResponse:
+        return AsyncConnectorsWithStreamingResponse(self._organization.connectors)
+
+    @cached_property
+    def connector_requests(self) -> AsyncConnectorRequestsWithStreamingResponse:
+        return AsyncConnectorRequestsWithStreamingResponse(self._organization.connector_requests)
+
+    @cached_property
+    def connector_request_blocks(self) -> AsyncConnectorRequestBlocksWithStreamingResponse:
+        return AsyncConnectorRequestBlocksWithStreamingResponse(self._organization.connector_request_blocks)
+
+    @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithStreamingResponse:
         return AsyncTelemetryDestinationsWithStreamingResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def webhooks(self) -> AsyncWebhooksWithStreamingResponse:
+        return AsyncWebhooksWithStreamingResponse(self._organization.webhooks)
+
+    @cached_property
+    def apps(self) -> AsyncAppsWithStreamingResponse:
+        return AsyncAppsWithStreamingResponse(self._organization.apps)
+
+    @cached_property
+    def claude_code(self) -> AsyncClaudeCodeWithStreamingResponse:
+        return AsyncClaudeCodeWithStreamingResponse(self._organization.claude_code)
+
+    @cached_property
+    def claude_tag(self) -> AsyncClaudeTagWithStreamingResponse:
+        return AsyncClaudeTagWithStreamingResponse(self._organization.claude_tag)

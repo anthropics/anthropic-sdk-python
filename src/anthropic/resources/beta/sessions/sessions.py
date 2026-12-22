@@ -34,9 +34,7 @@ from ...._response import (
     async_to_streamed_response_wrapper,
 )
 from ....pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from ....types.beta import (
-    session_create_params,
-)
+from ....types.beta import session_create_params
 from ...._base_client import AsyncPaginator, make_request_options
 from ....lib._tracing import sessions_create_request_attributes
 from .threads.threads import (
@@ -52,6 +50,7 @@ from ....types.beta.beta_managed_agents_session import BetaManagedAgentsSession
 from ....types.beta.beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession
 from ....types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
 from ....types.beta.beta_managed_agents_session_agent_update_param import BetaManagedAgentsSessionAgentUpdateParam
+from ....types.beta.beta_managed_agents_session_async_tools_params import BetaManagedAgentsSessionAsyncToolsParams
 
 __all__ = ["Sessions", "AsyncSessions"]
 
@@ -75,7 +74,7 @@ class Sessions(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return SessionsWithRawResponse(self)
 
@@ -84,7 +83,7 @@ class Sessions(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return SessionsWithStreamingResponse(self)
 
@@ -93,6 +92,7 @@ class Sessions(SyncAPIResource):
         *,
         agent: session_create_params.Agent,
         environment_id: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: BetaManagedAgentsBudgetLimitParam | Omit = omit,
         initial_events: Iterable[session_create_params.InitialEvent] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -117,6 +117,10 @@ class Sessions(SyncAPIResource):
               for the session, or an `agent` object with both id and version specified.
 
           environment_id: ID of the `environment` defining the container configuration for this session.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Defaults to disabled. Supported on select models; with `enabled`, session
+              creation fails with an error if the model does not support async tools.
 
           budget: Enforced spend ceiling for the session. Omit to create an uncapped session.
               Every model the session can run — the agent's model and each callable agent's
@@ -166,10 +170,11 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            "/v1/sessions?beta=true",
+            "/v1/sessions",
             body={
                 "agent": agent,
                 "environment_id": environment_id,
+                "async_tools": async_tools,
                 "budget": budget,
                 "initial_events": initial_events,
                 "metadata": metadata,
@@ -182,6 +187,7 @@ class Sessions(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.create",
                 span_route="/v1/sessions",
                 span_attributes=sessions_create_request_attributes,
@@ -240,12 +246,13 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.retrieve",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -330,7 +337,7 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             body={
                 "agent": agent,
                 "budget": budget,
@@ -343,6 +350,7 @@ class Sessions(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.update",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -439,7 +447,7 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/sessions?beta=true",
+            "/v1/sessions",
             page=SyncBidirectionalPageCursor[BetaManagedAgentsSession],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -461,6 +469,7 @@ class Sessions(SyncAPIResource):
                     "page": page,
                     "statuses": statuses,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.list",
                 span_route="/v1/sessions",
             ),
@@ -517,12 +526,13 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._delete(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.delete",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -580,12 +590,13 @@ class Sessions(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/sessions/{session_id}/archive?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}/archive", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.archive",
                 span_route="/v1/sessions/{session_id}/archive",
                 span_attributes={"anthropic.session.id": session_id},
@@ -613,7 +624,7 @@ class AsyncSessions(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncSessionsWithRawResponse(self)
 
@@ -622,7 +633,7 @@ class AsyncSessions(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncSessionsWithStreamingResponse(self)
 
@@ -631,6 +642,7 @@ class AsyncSessions(AsyncAPIResource):
         *,
         agent: session_create_params.Agent,
         environment_id: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: BetaManagedAgentsBudgetLimitParam | Omit = omit,
         initial_events: Iterable[session_create_params.InitialEvent] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -655,6 +667,10 @@ class AsyncSessions(AsyncAPIResource):
               for the session, or an `agent` object with both id and version specified.
 
           environment_id: ID of the `environment` defining the container configuration for this session.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Defaults to disabled. Supported on select models; with `enabled`, session
+              creation fails with an error if the model does not support async tools.
 
           budget: Enforced spend ceiling for the session. Omit to create an uncapped session.
               Every model the session can run — the agent's model and each callable agent's
@@ -704,10 +720,11 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            "/v1/sessions?beta=true",
+            "/v1/sessions",
             body={
                 "agent": agent,
                 "environment_id": environment_id,
+                "async_tools": async_tools,
                 "budget": budget,
                 "initial_events": initial_events,
                 "metadata": metadata,
@@ -720,6 +737,7 @@ class AsyncSessions(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.create",
                 span_route="/v1/sessions",
                 span_attributes=sessions_create_request_attributes,
@@ -778,12 +796,13 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.retrieve",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -868,7 +887,7 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             body={
                 "agent": agent,
                 "budget": budget,
@@ -881,6 +900,7 @@ class AsyncSessions(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.update",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -977,7 +997,7 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/sessions?beta=true",
+            "/v1/sessions",
             page=AsyncBidirectionalPageCursor[BetaManagedAgentsSession],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -999,6 +1019,7 @@ class AsyncSessions(AsyncAPIResource):
                     "page": page,
                     "statuses": statuses,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.list",
                 span_route="/v1/sessions",
             ),
@@ -1055,12 +1076,13 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._delete(
-            path_template("/v1/sessions/{session_id}?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.delete",
                 span_route="/v1/sessions/{session_id}",
                 span_attributes={"anthropic.session.id": session_id},
@@ -1118,12 +1140,13 @@ class AsyncSessions(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/sessions/{session_id}/archive?beta=true", session_id=session_id),
+            path_template("/v1/sessions/{session_id}/archive", session_id=session_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.sessions.archive",
                 span_route="/v1/sessions/{session_id}/archive",
                 span_attributes={"anthropic.session.id": session_id},

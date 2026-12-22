@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import datetime
 from typing import List, Union, Optional
-from typing_extensions import Literal, TypedDict
+from typing_extensions import TypedDict
 
 from ....._types import SequenceNotStr
+from ..beta_analytics_order import BetaAnalyticsOrder
+from ..beta_analytics_plugin_group_by import BetaAnalyticsPluginGroupBy
 
 __all__ = ["PluginListParams"]
 
@@ -43,10 +45,10 @@ class PluginListParams(TypedDict, total=False):
     during each covered UTC day (time-of-usage attribution); `user_id` takes a
     tagged user id (`user_...`), as emitted in responses. An unsupported dimension
     returns 400. At most 100 entries. `chat_cowork_unified` is accepted as a
-    `product` value only on deployments that offer Chat and Cowork unified.
+    `product` value only where Chat and Cowork unified is available.
     """
 
-    group_by: Optional[List[Literal["product", "rbac_group_id", "user_id"]]]
+    group_by: Optional[List[BetaAnalyticsPluginGroupBy]]
     """Dimensions to break results out by (e.g.
 
     `group_by[]=user_id`). Supported on this endpoint: `product`, `rbac_group_id`,
@@ -62,7 +64,7 @@ class PluginListParams(TypedDict, total=False):
     limit: Optional[int]
     """Number of results per page (1-1000, default 100)."""
 
-    order: Optional[Literal["asc", "desc"]]
+    order: Optional[BetaAnalyticsOrder]
     """Sort direction: `asc` or `desc`.
 
     Defaults to `asc` for the endpoint's sort column and to `desc` when `order_by`
@@ -73,9 +75,11 @@ class PluginListParams(TypedDict, total=False):
     order_by: Optional[str]
     """Sort field.
 
-    Restricted to the endpoint's sort column plus its rankable metrics (metrics
-    default to descending; a few metrics rank in date-range mode only, per the
-    endpoint's documented orderable set).
+    Supported on this endpoint: `plugin_name`, `distinct_user_count`,
+    `install_count`, `invocation_count`. An unsupported value returns 400. The
+    default is `plugin_name`. Sending it, or `order` without `order_by`, returns 400
+    if the request also has `group_by[]` or a filter on `product`, `rbac_group_id`,
+    or `user_id`.
     """
 
     page: Optional[str]
@@ -87,11 +91,11 @@ class PluginListParams(TypedDict, total=False):
     Start of a date range (inclusive). Enables rollup mode: one row per entity
     aggregated over the whole range — addable counters are summed across days, and a
     distinct count is never summed where summing could double-count (a field's range
-    value is recomputed exactly over the window, approximate via HLL with typical
-    error under 2%, null, or — for the creation-event counts, whose per-day values
-    cannot overlap — a per-day sum that is itself exact; each field's own
-    description says which). Use either `date` or `starting_date`, not both. Data is
-    typically available with a 1-day lag (varies by query; the error for a
-    too-recent date names the latest available day) and may be revised by a few
-    percent over the following days. No earlier than 2026-01-01.
+    value is recomputed exactly over the window, approximate with typical error
+    under 2%, null, or — for the creation-event counts, whose per-day values cannot
+    overlap — a per-day sum that is itself exact; each field's own description says
+    which). Use either `date` or `starting_date`, not both. Data is typically
+    available with a 1-day lag (varies by query; the error for a too-recent date
+    names the latest available day) and may be revised by a few percent over the
+    following days. No earlier than 2026-01-01.
     """

@@ -15,13 +15,13 @@ from typing import (
     cast,
     overload,
 )
-from pathlib import Path
 from datetime import date, datetime
 from typing_extensions import TypeGuard, get_args
 
 import sniffio
 
 from .._types import Omit, NotGiven, FileTypes, ArrayFormat, HeadersLike
+from .._secure_fs import TrustedPath, open_upload_file
 
 _T = TypeVar("_T")
 _TupleT = TypeVar("_TupleT", bound=Tuple[object, ...])
@@ -373,9 +373,13 @@ def maybe_coerce_float(val: str | None) -> float | None:
 
 
 def maybe_coerce_boolean(val: str | None) -> bool | None:
-    if val is None:
+    if not val:
         return None
-    return coerce_boolean(val)
+    if val.lower() in ("true", "1"):
+        return True
+    if val.lower() in ("false", "0"):
+        return False
+    raise ValueError(f"Could not coerce {val!r} into a boolean")
 
 
 def removeprefix(string: str, prefix: str) -> str:
@@ -399,7 +403,8 @@ def removesuffix(string: str, suffix: str) -> str:
 
 
 def file_from_path(path: str) -> FileTypes:
-    contents = Path(path).read_bytes()
+    with open_upload_file(TrustedPath.trust(path)) as file:
+        contents = file.read()
     file_name = os.path.basename(path)
     return (file_name, contents)
 
@@ -421,6 +426,15 @@ def get_required_header(headers: HeadersLike, header: str) -> str:
             return value
 
     raise ValueError(f"Could not find {header} header")
+
+
+def extract_property(obj: object, *path: str) -> Any:
+    """Follows `path` through nested mappings. Returns `None` once a value is not a mapping or lacks the next key."""
+    for key in path:
+        if not is_mapping(obj):
+            return None
+        obj = obj.get(key)
+    return obj
 
 
 def get_async_library() -> str:

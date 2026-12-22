@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 from typing_extensions import Literal, TypedDict
+
+from ..._types import SequenceNotStr
+from .api_key_type import APIKeyType
 
 __all__ = ["APIKeyListParams"]
 
@@ -22,10 +25,19 @@ class APIKeyListParams(TypedDict, total=False):
     created_by_user_id: Optional[str]
     """Filter by the ID of the User who created the object."""
 
+    key_types: List[APIKeyType]
+    """Filter by type of API key. Admin API keys are listed only if you ask for them."""
+
     limit: int
     """Number of items to return per page.
 
     Defaults to `20`. Ranges from `1` to `1000`.
+    """
+
+    principal_ids: SequenceNotStr[str]
+    """
+    Filter by the ID of the user or service account that the API key acts as. An
+    empty value matches the API keys that act as neither.
     """
 
     status: Optional[Literal["active", "archived", "expired", "inactive"]]

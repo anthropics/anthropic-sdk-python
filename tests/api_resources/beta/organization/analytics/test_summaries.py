@@ -20,25 +20,28 @@ class TestSummaries:
     @parametrize
     def test_method_list(self, client: Anthropic) -> None:
         summary = client.beta.organization.analytics.summaries.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaAnalyticsSingleDayActivitySummary], summary, path=["response"])
 
     @parametrize
     def test_method_list_with_all_params(self, client: Anthropic) -> None:
         summary = client.beta.organization.analytics.summaries.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
             ending_date=parse_date("2019-12-27"),
             filter=["string"],
             limit=1,
             page="page",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaAnalyticsSingleDayActivitySummary], summary, path=["response"])
 
     @parametrize
     def test_raw_response_list(self, client: Anthropic) -> None:
         response = client.beta.organization.analytics.summaries.with_raw_response.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -49,7 +52,8 @@ class TestSummaries:
     @parametrize
     def test_streaming_response_list(self, client: Anthropic) -> None:
         with client.beta.organization.analytics.summaries.with_streaming_response.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -68,25 +72,28 @@ class TestAsyncSummaries:
     @parametrize
     async def test_method_list(self, async_client: AsyncAnthropic) -> None:
         summary = await async_client.beta.organization.analytics.summaries.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaAnalyticsSingleDayActivitySummary], summary, path=["response"])
 
     @parametrize
     async def test_method_list_with_all_params(self, async_client: AsyncAnthropic) -> None:
         summary = await async_client.beta.organization.analytics.summaries.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
             ending_date=parse_date("2019-12-27"),
             filter=["string"],
             limit=1,
             page="page",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaAnalyticsSingleDayActivitySummary], summary, path=["response"])
 
     @parametrize
     async def test_raw_response_list(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.analytics.summaries.with_raw_response.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -97,7 +104,8 @@ class TestAsyncSummaries:
     @parametrize
     async def test_streaming_response_list(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.analytics.summaries.with_streaming_response.list(
-            starting_date=parse_date("2019-12-27"),
+            starting_date=parse_date("2026-09-01"),
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

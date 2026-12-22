@@ -8,11 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.organization import (
-    ExternalKey,
-    ExternalKeyDeleteResponse,
-    ExternalKeyValidateResponse,
-)
+from anthropic.types.organization import ExternalKey, ExternalKeyDeleteResponse, ExternalKeyValidateResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -40,6 +36,7 @@ class TestExternalKeys:
             },
             display_name="x",
             geo="us",
+            user_profile_id="uprof_01SDCCSbTxrXDpWc1phhtcfK",
         )
         assert_matches_type(ExternalKey, external_key, path=["response"])
 
@@ -298,6 +295,7 @@ class TestAsyncExternalKeys:
             },
             display_name="x",
             geo="us",
+            user_profile_id="uprof_01SDCCSbTxrXDpWc1phhtcfK",
         )
         assert_matches_type(ExternalKey, external_key, path=["response"])
 

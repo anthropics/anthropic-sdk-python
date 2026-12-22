@@ -15,7 +15,7 @@ from ....._response import (
     async_to_raw_response_wrapper,
     async_to_streamed_response_wrapper,
 )
-from .....pagination import SyncPageCursor, AsyncPageCursor
+from .....pagination import SyncReportPageCursor, AsyncReportPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
 from .....types.beta.organization.beta_analytics_context_window import BetaAnalyticsContextWindow
 from .....types.beta.organization.beta_analytics_product_filter import BetaAnalyticsProductFilter
@@ -33,7 +33,7 @@ class UserCostReport(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return UserCostReportWithRawResponse(self)
 
@@ -42,7 +42,7 @@ class UserCostReport(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return UserCostReportWithStreamingResponse(self)
 
@@ -91,33 +91,43 @@ class UserCostReport(SyncAPIResource):
         extra_query: Query | None = None,
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
-    ) -> SyncPageCursor[BetaAnalyticsCostUsersItem]:
+    ) -> SyncReportPageCursor[BetaAnalyticsCostUsersItem]:
         """
-        Get per-user cost in USD across a date range.
+        [Legacy] Get per-user cost in USD across a date range.
 
-        Returns one row per user, ranked by spend. Use this to see which users account
-        for the most cost. Only cost attributable to a seat user is included; for
-        organization-wide totals including direct API-key and automation traffic, use
-        the bucketed `/v1/organizations/analytics/cost_report` endpoint. Available to
-        organizations on a Claude Enterprise plan. Requires an API key with the
-        `read:analytics` scope.
+        Returns cost per user, ranked by spend; `group_by[]` or `bucket_width` splits a
+        user across several rows. Use this to see which users account for the most cost.
+        Only cost attributed to a user account is included, so cost with no user
+        account, such as Code Review usage and Claude Tag usage in Slack channels, is
+        left out. Claude Tag one-to-one direct messages are included, with product
+        `claude-tag`, only for members who have connected a Claude account. To see all
+        cost by product, call `GET /v1/organizations/analytics/cost_report` with
+        `group_by[]=product`. Available to organizations on a Claude Enterprise plan.
+        Requires an API key with the `read:analytics` scope.
+
+        This endpoint is one of the legacy Claude Enterprise usage and cost reports. For
+        new integrations, use
+        [`GET /v1/organizations/analytics/cost`](/docs/en/api/beta/organization/analytics/cost/list)
+        in the Usage and Cost Analytics API instead. To move an existing integration,
+        see
+        [Migrate from the Claude Enterprise usage and cost reports](/docs/en/manage-claude/usage-cost-analytics-api#migrate-from-enterprise-analytics-reports).
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           bucket_width: Time-bucket granularity. When set, each row's `starting_at` and `ending_at` are
               populated and one actor may span several rows (one per time bucket with usage).
               The time bucket counts toward `limit`, so one page can return multiple rows for
               the same actor. `ending_at` is required when `bucket_width` is set, and with
               `bucket_width="1m"` the range may span at most 24 hours. When omitted, each row
-              aggregates the full `[starting_at, ending_at)` range.
+              aggregates the requested range with `starting_at` and `ending_at` each rounded
+              down to the hour.
 
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
-              with no category never matches. `dm` usage is reported under the user's product
-              rather than `claude-tag`, so combining this filter with `products[]=claude-tag`
-              excludes it. Use `group_by[]=claude_tag_category` to break out per-category
-              values.
+              with no category never matches. Use `group_by[]=claude_tag_category` to break
+              out per-category values.
 
           claude_tag_user_ids: Filter to Claude Tag (Claude in Slack) usage attributed to specific Slack users,
               by Slack user ID (for example `U0123ABCDEF`), not claude.ai user ID. Usage that
@@ -128,7 +138,9 @@ class UserCostReport(SyncAPIResource):
               to break out per-tier values.
 
           ending_at: End of range, exclusive. When omitted, defaults to the earlier of now and
-              `starting_at` + 31 days. The range may span at most 31 days.
+              `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or
+              `ending_at` in the last second of a minute, such as 23:59:59, counts as the
+              start of the next minute.
 
           exclude_deleted_users: If true, omit rows for users who are deleted (`deleted: true`). A page may
               contain fewer than `limit` rows; use `has_more` and `next_page` to paginate as
@@ -185,8 +197,8 @@ class UserCostReport(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/user_cost_report?beta=true",
-            page=SyncPageCursor[BetaAnalyticsCostUsersItem],
+            "/v1/organizations/analytics/user_cost_report",
+            page=SyncReportPageCursor[BetaAnalyticsCostUsersItem],
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
@@ -213,6 +225,7 @@ class UserCostReport(SyncAPIResource):
                     "speeds": speeds,
                     "user_ids": user_ids,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.user_cost_report.list",
                 span_route="/v1/organizations/analytics/user_cost_report",
             ),
@@ -227,7 +240,7 @@ class AsyncUserCostReport(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncUserCostReportWithRawResponse(self)
 
@@ -236,7 +249,7 @@ class AsyncUserCostReport(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncUserCostReportWithStreamingResponse(self)
 
@@ -285,33 +298,43 @@ class AsyncUserCostReport(AsyncAPIResource):
         extra_query: Query | None = None,
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
-    ) -> AsyncPaginator[BetaAnalyticsCostUsersItem, AsyncPageCursor[BetaAnalyticsCostUsersItem]]:
+    ) -> AsyncPaginator[BetaAnalyticsCostUsersItem, AsyncReportPageCursor[BetaAnalyticsCostUsersItem]]:
         """
-        Get per-user cost in USD across a date range.
+        [Legacy] Get per-user cost in USD across a date range.
 
-        Returns one row per user, ranked by spend. Use this to see which users account
-        for the most cost. Only cost attributable to a seat user is included; for
-        organization-wide totals including direct API-key and automation traffic, use
-        the bucketed `/v1/organizations/analytics/cost_report` endpoint. Available to
-        organizations on a Claude Enterprise plan. Requires an API key with the
-        `read:analytics` scope.
+        Returns cost per user, ranked by spend; `group_by[]` or `bucket_width` splits a
+        user across several rows. Use this to see which users account for the most cost.
+        Only cost attributed to a user account is included, so cost with no user
+        account, such as Code Review usage and Claude Tag usage in Slack channels, is
+        left out. Claude Tag one-to-one direct messages are included, with product
+        `claude-tag`, only for members who have connected a Claude account. To see all
+        cost by product, call `GET /v1/organizations/analytics/cost_report` with
+        `group_by[]=product`. Available to organizations on a Claude Enterprise plan.
+        Requires an API key with the `read:analytics` scope.
+
+        This endpoint is one of the legacy Claude Enterprise usage and cost reports. For
+        new integrations, use
+        [`GET /v1/organizations/analytics/cost`](/docs/en/api/beta/organization/analytics/cost/list)
+        in the Usage and Cost Analytics API instead. To move an existing integration,
+        see
+        [Migrate from the Claude Enterprise usage and cost reports](/docs/en/manage-claude/usage-cost-analytics-api#migrate-from-enterprise-analytics-reports).
 
         Args:
-          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days
-              and no earlier than 2026-01-01T00:00:00Z.
+          starting_at: Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than
+              2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days
+              before the current UTC day.
 
           bucket_width: Time-bucket granularity. When set, each row's `starting_at` and `ending_at` are
               populated and one actor may span several rows (one per time bucket with usage).
               The time bucket counts toward `limit`, so one page can return multiple rows for
               the same actor. `ending_at` is required when `bucket_width` is set, and with
               `bucket_width="1m"` the range may span at most 24 hours. When omitted, each row
-              aggregates the full `[starting_at, ending_at)` range.
+              aggregates the requested range with `starting_at` and `ending_at` each rounded
+              down to the hour.
 
           claude_tag_categories: Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage
-              with no category never matches. `dm` usage is reported under the user's product
-              rather than `claude-tag`, so combining this filter with `products[]=claude-tag`
-              excludes it. Use `group_by[]=claude_tag_category` to break out per-category
-              values.
+              with no category never matches. Use `group_by[]=claude_tag_category` to break
+              out per-category values.
 
           claude_tag_user_ids: Filter to Claude Tag (Claude in Slack) usage attributed to specific Slack users,
               by Slack user ID (for example `U0123ABCDEF`), not claude.ai user ID. Usage that
@@ -322,7 +345,9 @@ class AsyncUserCostReport(AsyncAPIResource):
               to break out per-tier values.
 
           ending_at: End of range, exclusive. When omitted, defaults to the earlier of now and
-              `starting_at` + 31 days. The range may span at most 31 days.
+              `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or
+              `ending_at` in the last second of a minute, such as 23:59:59, counts as the
+              start of the next minute.
 
           exclude_deleted_users: If true, omit rows for users who are deleted (`deleted: true`). A page may
               contain fewer than `limit` rows; use `has_more` and `next_page` to paginate as
@@ -379,8 +404,8 @@ class AsyncUserCostReport(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/user_cost_report?beta=true",
-            page=AsyncPageCursor[BetaAnalyticsCostUsersItem],
+            "/v1/organizations/analytics/user_cost_report",
+            page=AsyncReportPageCursor[BetaAnalyticsCostUsersItem],
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
@@ -407,6 +432,7 @@ class AsyncUserCostReport(AsyncAPIResource):
                     "speeds": speeds,
                     "user_ids": user_ids,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.user_cost_report.list",
                 span_route="/v1/organizations/analytics/user_cost_report",
             ),

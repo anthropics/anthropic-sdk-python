@@ -40,7 +40,7 @@ class RBACRoles(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return RBACRolesWithRawResponse(self)
 
@@ -49,7 +49,7 @@ class RBACRoles(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return RBACRolesWithStreamingResponse(self)
 
@@ -79,16 +79,24 @@ class RBACRoles(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          OrganizationTypeNotSupportedError:
+
+          ParentOrganizationRequiredError:
+
+          RBACRoleNotFoundError:
         """
         if not rbac_role_id:
             raise ValueError(f"Expected a non-empty value for `rbac_role_id` but received {rbac_role_id!r}")
         return self._get(
-            path_template("/v1/organizations/rbac_roles/{rbac_role_id}?beta=true", rbac_role_id=rbac_role_id),
+            path_template("/v1/organizations/rbac_roles/{rbac_role_id}", rbac_role_id=rbac_role_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.rbac_roles.retrieve",
                 span_route="/v1/organizations/rbac_roles/{rbac_role_id}",
                 span_attributes={"anthropic.organization.rbac_role.id": rbac_role_id},
@@ -127,9 +135,14 @@ class RBACRoles(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          OrganizationTypeNotSupportedError:
+
+          ParentOrganizationRequiredError:
         """
         return self._get_api_list(
-            "/v1/organizations/rbac_roles?beta=true",
+            "/v1/organizations/rbac_roles",
             page=SyncPageCursor[BetaRBACRole],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -140,6 +153,7 @@ class RBACRoles(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.rbac_roles.list",
                 span_route="/v1/organizations/rbac_roles",
             ),
@@ -158,7 +172,7 @@ class AsyncRBACRoles(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncRBACRolesWithRawResponse(self)
 
@@ -167,7 +181,7 @@ class AsyncRBACRoles(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncRBACRolesWithStreamingResponse(self)
 
@@ -197,16 +211,24 @@ class AsyncRBACRoles(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          OrganizationTypeNotSupportedError:
+
+          ParentOrganizationRequiredError:
+
+          RBACRoleNotFoundError:
         """
         if not rbac_role_id:
             raise ValueError(f"Expected a non-empty value for `rbac_role_id` but received {rbac_role_id!r}")
         return await self._get(
-            path_template("/v1/organizations/rbac_roles/{rbac_role_id}?beta=true", rbac_role_id=rbac_role_id),
+            path_template("/v1/organizations/rbac_roles/{rbac_role_id}", rbac_role_id=rbac_role_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.rbac_roles.retrieve",
                 span_route="/v1/organizations/rbac_roles/{rbac_role_id}",
                 span_attributes={"anthropic.organization.rbac_role.id": rbac_role_id},
@@ -245,9 +267,14 @@ class AsyncRBACRoles(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          OrganizationTypeNotSupportedError:
+
+          ParentOrganizationRequiredError:
         """
         return self._get_api_list(
-            "/v1/organizations/rbac_roles?beta=true",
+            "/v1/organizations/rbac_roles",
             page=AsyncPageCursor[BetaRBACRole],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -258,6 +285,7 @@ class AsyncRBACRoles(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.rbac_roles.list",
                 span_route="/v1/organizations/rbac_roles",
             ),

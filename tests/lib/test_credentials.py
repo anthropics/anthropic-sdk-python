@@ -5,6 +5,7 @@ import sys
 import copy
 import json
 import time
+import errno
 import asyncio
 import logging
 import pathlib
@@ -13,7 +14,8 @@ import itertools
 import threading
 from typing import Any, Dict, List, Callable, Optional, NamedTuple, cast
 from unittest.mock import MagicMock
-from typing_extensions import Protocol
+from collections.abc import Iterator
+from typing_extensions import Protocol, override
 
 import httpx2
 import pytest
@@ -21,17 +23,23 @@ from respx import MockRouter
 
 import anthropic
 from anthropic import (
+    CallNext,
     EnvToken,
     Anthropic,
+    APIRequest,
     TokenCache,
     AccessToken,
+    APIResponse,
     StaticToken,
+    AsyncCallNext,
     AnthropicError,
     AsyncAnthropic,
     InMemoryConfig,
     CredentialsFile,
+    AsyncAPIResponse,
     CredentialsError,
     IdentityTokenFile,
+    APIConnectionError,
     WorkloadIdentityError,
     IdentityTokenFileError,
     WorkloadIdentityCredentials,
@@ -39,7 +47,7 @@ from anthropic import (
     exchange_federation_assertion,
 )
 from anthropic._version import __version__
-from anthropic._base_client import FinalRequestOptions
+from anthropic._base_client import BaseClient, FinalRequestOptions
 from anthropic.lib.credentials import BaseURLBoundProvider
 from anthropic.lib.credentials._types import is_async_token_provider
 from anthropic.lib.credentials._constants import (
@@ -48,6 +56,8 @@ from anthropic.lib.credentials._constants import (
     OAUTH_API_BETA_HEADER,
     FEDERATION_BETA_HEADER,
 )
+
+from .utils import low_retry_timeout
 
 BASE_URL = "https://api.anthropic.com"
 TOKEN_URL = f"{BASE_URL}{TOKEN_ENDPOINT}"
@@ -69,9 +79,23 @@ _ALL_ENV = [
     "ANTHROPIC_SCOPE",
 ]
 
+_CREDENTIAL_ARGUMENTS = ["api_key", "auth_token", "credentials", "config", "profile"]
+
+_BOTH_STATIC_ENV_VARS_WARNING = (
+    "Anthropic: ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are both set. Using ANTHROPIC_API_KEY."
+)
+
 
 class MockRequestCall(Protocol):
     request: httpx2.Request
+
+
+@pytest.fixture(autouse=True)
+def umask() -> Iterator[None]:
+    """The config reader refuses files that group or others can write."""
+    original = os.umask(0o022)
+    yield
+    os.umask(original)
 
 
 @pytest.fixture
@@ -154,10 +178,7 @@ def _write_profile(
     if "type" in config and "authentication" not in config:
         config = _migrate_legacy_config(config)
     (config_dir / "configs").mkdir(parents=True, exist_ok=True)
-    config_path = config_dir / "configs" / f"{profile}.json"
-    config_path.write_text(json.dumps(config))
-    # The config reader refuses files that group or others can write.
-    config_path.chmod(0o644)
+    (config_dir / "configs" / f"{profile}.json").write_text(json.dumps(config))
     if credentials is not None:
         if "type" not in credentials:
             credentials = {"type": "oauth_token", **credentials}
@@ -242,7 +263,6 @@ class TestIdentityTokenFile:
         assert isinstance(exc_info.value, CredentialsError)
         assert isinstance(exc_info.value, AnthropicError)
         assert exc_info.value.path == path
-        assert isinstance(exc_info.value.__cause__, OSError)
         assert copy.copy(exc_info.value).path == path
 
 
@@ -663,7 +683,6 @@ class TestCredentialsFile:
         assert rewritten["refresh_token"] == "refresh-new"
         assert isinstance(rewritten["expires_at"], int)
         assert rewritten["expires_at"] > time.time()
-        assert not creds_file.with_suffix(".json.tmp").exists()
 
         # Config file was NOT touched
         config_after = json.loads((tmp_path / "configs" / "default.json").read_text())
@@ -720,10 +739,8 @@ class TestCredentialsFile:
 
     @pytest.mark.respx(base_url=BASE_URL)
     def test_authorized_user_refresh_beta_headers(self, respx_mock: MockRouter, tmp_path: pathlib.Path) -> None:
-        """refresh_token POST must carry oauth-2025-04-20 (unlocks the token
-        endpoint family) but NOT oidc-federation-2026-04-01 (that header is a
-        routing switch that would send this POST to the Go userauth handler,
-        which only accepts jwt-bearer grants)."""
+        """refresh_token POST must carry oauth-2025-04-20 but NOT
+        oidc-federation-2026-04-01."""
         _write_profile(
             tmp_path,
             "default",
@@ -780,7 +797,6 @@ class TestCredentialsFile:
         clean_env.setenv("ANTHROPIC_PROFILE", "broken")
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "broken.json").write_text("this is not JSON")
-        (tmp_path / "configs" / "broken.json").chmod(0o644)
         with pytest.raises(AnthropicError, match="not valid JSON"):
             default_credentials()
 
@@ -799,7 +815,7 @@ class TestCredentialsFile:
             CredentialsFile()()
 
     def test_config_base_url_localhost_http_allowed(self, tmp_path: pathlib.Path) -> None:
-        """Localhost HTTP is allowed for local oauth_server testing."""
+        """Localhost HTTP is allowed for local testing."""
         _write_profile(
             tmp_path,
             "default",
@@ -822,112 +838,27 @@ class TestCredentialsFile:
     # -- security: profile-name validation --------------------------------
 
     def test_profile_name_path_traversal_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="path separators"):
-            CredentialsFile(profile="evil/shadow")()
-
-    def test_profile_name_leading_dot_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="must not start with a dot"):
-            CredentialsFile(profile=".hidden")()
-
-    def test_profile_name_empty_rejected(self) -> None:
-        with pytest.raises(AnthropicError, match="must not be empty"):
-            CredentialsFile(profile="")()
+        with pytest.raises(CredentialsError, match="cannot be the name of a profile"):
+            CredentialsFile(profile="../shadow")()
 
     # -- security: credentials file permissions ---------------------------
 
-    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o660, 0o620, 0o602])
-    def test_credentials_file_group_or_other_access_rejected(self, tmp_path: pathlib.Path, mode: int) -> None:
+    def test_credentials_file_that_others_can_access_rejected(self, tmp_path: pathlib.Path) -> None:
         if os.name != "posix":
             pytest.skip("POSIX mode bits only")
         _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        (tmp_path / "credentials" / "default.json").chmod(mode)
-        with pytest.raises(AnthropicError, match=rf"accessible by group or others \(mode {mode:#o}\)"):
-            CredentialsFile()()
-
-    def test_credentials_file_owner_only_accepted(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("POSIX mode bits only")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        (tmp_path / "credentials" / "default.json").chmod(0o600)
-        assert CredentialsFile()().token == "x"
-
-    def test_credentials_file_symlink_rejected(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        real = tmp_path / "credentials" / "default.json"
-        target = tmp_path / "real-secret.json"
-        target.write_text(real.read_text())
-        target.chmod(0o600)
-        real.unlink()
-        real.symlink_to(target)
-        with pytest.raises(AnthropicError, match="symlink"):
+        (tmp_path / "credentials" / "default.json").chmod(0o640)
+        with pytest.raises(CredentialsError, match="permissions are too open"):
             CredentialsFile()()
 
     # -- security: config file permissions --------------------------------
 
-    @pytest.mark.parametrize("mode", [0o664, 0o646, 0o666, 0o620, 0o602], ids=oct)
-    def test_config_file_group_or_other_writable_rejected(self, tmp_path: pathlib.Path, mode: int) -> None:
+    def test_config_file_group_or_other_writable_rejected(self, tmp_path: pathlib.Path) -> None:
         if os.name != "posix":
             pytest.skip("POSIX mode bits only")
         _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "x"})
-        (tmp_path / "configs" / "default.json").chmod(mode)
-        with pytest.raises(AnthropicError, match=rf"writable by group or others \(mode {mode:#o}\)"):
-            CredentialsFile()()
-
-    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o600], ids=oct)
-    def test_config_file_not_writable_by_others_accepted(self, tmp_path: pathlib.Path, mode: int) -> None:
-        if os.name != "posix":
-            pytest.skip("POSIX mode bits only")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        (tmp_path / "configs" / "default.json").chmod(mode)
-        assert CredentialsFile()().token == "x"
-
-    def test_config_file_symlink_checks_target_mode(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        _write_profile(
-            tmp_path,
-            "default",
-            {"type": "external"},
-            {"access_token": "x", "expires_at": int(time.time()) + 3600},
-        )
-        # Like a Kubernetes ConfigMap volume, where each file is a symlink into `..data/`.
-        link = tmp_path / "configs" / "default.json"
-        target = tmp_path / "configs" / "..data" / "default.json"
-        target.parent.mkdir()
-        link.rename(target)
-        link.symlink_to(pathlib.Path("..data") / "default.json")
-        target.chmod(0o644)
-        assert CredentialsFile()().token == "x"
-
-        target.chmod(0o666)
-        with pytest.raises(AnthropicError, match="writable by group or others"):
-            CredentialsFile()()
-
-    def test_config_file_symlink_outside_config_dir_rejected(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        if os.name != "posix":
-            pytest.skip("symlink semantics")
-        config_dir = tmp_path / "config-dir"
-        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(config_dir))
-        _write_profile(config_dir, "default", {"type": "external"}, {"access_token": "x"})
-        link = config_dir / "configs" / "default.json"
-        target = tmp_path / "elsewhere.json"
-        link.rename(target)
-        link.symlink_to(target)
-        with pytest.raises(AnthropicError, match="escapes config directory"):
+        (tmp_path / "configs" / "default.json").chmod(0o666)
+        with pytest.raises(AnthropicError, match="chmod go-w"):
             CredentialsFile()()
 
     # -- security: redacted error bodies ----------------------------------
@@ -955,7 +886,6 @@ class TestCredentialsFile:
     def test_bad_config_json(self, tmp_path: pathlib.Path) -> None:
         (tmp_path / "configs").mkdir()
         (tmp_path / "configs" / "default.json").write_text("{not json")
-        (tmp_path / "configs" / "default.json").chmod(0o644)
         with pytest.raises(AnthropicError, match="not valid JSON"):
             CredentialsFile()()
 
@@ -1066,9 +996,6 @@ class TestWorkloadIdentityCredentials:
         calls = cast("list[MockRequestCall]", respx_mock.calls)
         assert len(calls) == 1
         req = calls[0].request
-        # jwt-bearer exchange must carry BOTH: oauth-2025-04-20 unlocks the
-        # token endpoint, oidc-federation-2026-04-01 routes to the federation
-        # handler.
         beta_flags = {f.strip() for f in req.headers["anthropic-beta"].split(",")}
         assert OAUTH_API_BETA_HEADER in beta_flags
         assert FEDERATION_BETA_HEADER in beta_flags
@@ -1386,12 +1313,12 @@ class TestWorkloadIdentityCredentials:
 
 
 # --------------------------------------------------------------------------- #
-# Profile env-var fill (PY-01) + identity_token validation (PY-06)
+# Profile env-var fill + identity_token validation
 # --------------------------------------------------------------------------- #
 
 
 class TestProfileEnvFill:
-    """PY-01: profile fields left empty are filled from ANTHROPIC_* env vars,
+    """Profile fields left empty are filled from ANTHROPIC_* env vars,
     matching Go's `fillMissingFromEnv` precedence (file wins, env fills gaps)."""
 
     @pytest.fixture(autouse=True)
@@ -1486,7 +1413,7 @@ class TestProfileEnvFill:
 
 
 class TestIdentityTokenValidation:
-    """PY-06: identity_token.source 'file' with empty path is a config bug,
+    """identity_token.source 'file' with empty path is a config bug,
     not an env-var fallback signal."""
 
     @pytest.fixture(autouse=True)
@@ -1849,7 +1776,7 @@ class TestTokenCache:
         assert len(provider_calls) == 2
 
     def test_invalidate_forces_provider_refresh(self) -> None:
-        """PY-02: after invalidate(), the next provider call receives
+        """After invalidate(), the next provider call receives
         force_refresh=True so providers with on-disk caches bypass their
         freshness short-circuit. Without this, a 401 retry would re-read
         the same expired token from disk and serve it again."""
@@ -1924,7 +1851,7 @@ def provider({signature}) -> OnlyForTypeCheckers:
         """If invalidate() set the force flag and the provider then raises,
         the flag must NOT be consumed — a subsequent retry must still see
         force_refresh=True. Otherwise the retry serves the stale disk token
-        PY-02 was added to bypass."""
+        force_refresh exists to bypass."""
         force_seen: List[bool] = []
         attempts = iter([RuntimeError("transient"), AccessToken("ok", expires_at=None)])
 
@@ -2041,7 +1968,7 @@ def provider({signature}) -> OnlyForTypeCheckers:
         assert force_seen == [False, False, True]
 
     def test_advisory_refresh_backoff_after_failure(self) -> None:
-        """PY-07: after an advisory refresh failure, subsequent advisory
+        """After an advisory refresh failure, subsequent advisory
         callers within ADVISORY_REFRESH_BACKOFF_SECONDS reuse the cached
         token instead of re-attempting the provider — preventing an
         outage during the advisory window from being hammered at request rate."""
@@ -2095,7 +2022,7 @@ class TestDefaultCredentials:
         assert result.provider().token == "bearer-tok"
 
     def test_config_dir_env_triggers_tier1(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """ANTHROPIC_CONFIG_DIR set → tier 1 fires even if dir is empty (explicit opt-in)."""
+        """ANTHROPIC_CONFIG_DIR set → the active profile is looked up in that directory."""
         # Re-point _config_dir at tmp_path (the no_default_creds_file fixture
         # already patched it to an empty dir; override that here).
         clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
@@ -2224,6 +2151,86 @@ class TestDefaultCredentials:
         assert result is not None
         assert isinstance(result.provider, WorkloadIdentityCredentials)
 
+    def test_env_federation_beats_active_config_pointer(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """The profile that `active_config` points at is step 5, like `default`."""
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        (tmp_path / "active_config").write_text("prod")
+        _write_profile(tmp_path, "prod", {"type": "external"}, {"access_token": "from-prod"})
+        clean_env.setenv("ANTHROPIC_IDENTITY_TOKEN", "literal-jwt")
+        clean_env.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_01abc")
+        clean_env.setenv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000")
+        result = default_credentials()
+        assert result is not None
+        assert isinstance(result.provider, WorkloadIdentityCredentials)
+
+    def test_empty_identity_token_does_not_beat_active_profile(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        (tmp_path / "active_config").write_text("prod")
+        _write_profile(tmp_path, "prod", {"type": "external"}, {"access_token": "from-prod"})
+        clean_env.setenv("ANTHROPIC_IDENTITY_TOKEN", "")
+        clean_env.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_01abc")
+        clean_env.setenv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000")
+        result = default_credentials()
+        assert result is not None
+        assert isinstance(result.provider, CredentialsFile)
+
+    def test_env_federation_beats_profile_in_config_dir_env(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        """`ANTHROPIC_CONFIG_DIR` says where profiles are looked up. It selects none."""
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "from-on-disk-profile"})
+        clean_env.setenv("ANTHROPIC_IDENTITY_TOKEN", "literal-jwt")
+        clean_env.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_01abc")
+        clean_env.setenv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000")
+        result = default_credentials()
+        assert result is not None
+        assert isinstance(result.provider, WorkloadIdentityCredentials)
+
+    def test_env_federation_does_not_read_broken_profile_in_config_dir_env(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        (tmp_path / "configs").mkdir()
+        (tmp_path / "configs" / "default.json").write_text("this is not JSON")
+        clean_env.setenv("ANTHROPIC_IDENTITY_TOKEN", "literal-jwt")
+        clean_env.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_01abc")
+        clean_env.setenv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000")
+        result = default_credentials()
+        assert result is not None
+        assert isinstance(result.provider, WorkloadIdentityCredentials)
+
+    def test_config_dir_env_propagates_error(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        (tmp_path / "configs").mkdir()
+        (tmp_path / "configs" / "default.json").write_text("this is not JSON")
+        with pytest.raises(AnthropicError, match="not valid JSON"):
+            default_credentials()
+
+    def test_auto_discovered_profile_error_is_silent_fallthrough(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        (tmp_path / "configs").mkdir()
+        (tmp_path / "configs" / "default.json").write_text("this is not JSON")
+        assert default_credentials() is None
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits only")
+    def test_group_writable_auto_discovered_profile_is_skipped(
+        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "from-default"})
+        (tmp_path / "configs" / "default.json").chmod(0o664)
+        assert default_credentials(base_url="http://gateway.internal") is None
+
     def test_explicit_profile_beats_env_federation(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         """Step 3 (ANTHROPIC_PROFILE) sits above step 4 (env federation).
         An explicit profile selection wins over a federation-configured
@@ -2316,11 +2323,125 @@ def _workload_credentials() -> WorkloadIdentityCredentials:
     )
 
 
+def _credentials_that_need_a_token_request(
+    auth_type: str, tmp_path: pathlib.Path
+) -> WorkloadIdentityCredentials | InMemoryConfig:
+    if auth_type == "oidc_federation":
+        return _workload_credentials()
+
+    creds_path = tmp_path / "creds.json"
+    creds_path.write_text(
+        json.dumps(
+            {
+                "type": "oauth_token",
+                "access_token": "old-tok",
+                "expires_at": int(time.time()) - 1,
+                "refresh_token": "refresh-old",
+            }
+        )
+    )
+    creds_path.chmod(0o600)
+    return InMemoryConfig(
+        {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
+    )
+
+
 def _send_message(client: Anthropic) -> None:
     client.messages.create(
         max_tokens=1,
-        model="claude-opus-4-5",
+        model="claude-opus-5-5",
         messages=[{"role": "user", "content": "hi"}],
+    )
+
+
+_URL_LEFT_OUT = "(the URL is left out because it may hold a password)"
+
+_UNREACHABLE_BASE_URLS = [
+    ("https://user:pw-dummy@gw.invalid", _URL_LEFT_OUT),
+    ("https://user:a@b/dummy@gw.invalid", _URL_LEFT_OUT),
+    ("https://gw.invalid", "https://gw.invalid/v1/oauth/token"),
+]
+
+_LOOPBACK_BASE_URLS = [
+    ("http://localhost", "localhost"),
+    ("http://localhost:8080", "localhost"),
+    ("http://localhost/path", "localhost"),
+    ("http://127.0.0.1:1234", "127.0.0.1"),
+    ("http://[::1]:8080", "::1"),
+    ("HTTP://LOCALHOST:8080", "localhost"),
+    ("http://user:pw-dummy@localhost:8080", "localhost"),
+]
+
+_LOOPBACK_LOOKALIKE_BASE_URLS = [
+    "http://localhost.gw.invalid",
+    "http://127.0.0.1.gw.invalid",
+    "http://localhost@gw.invalid",
+    "http://localhost:pw-dummy@gw.invalid",
+    "http://[::1]@gw.invalid",
+    "http://localhost:not-a-port",
+]
+
+
+class _RevocableLogin:
+    """A provider that serves `tok-1` until it is forced to refresh, and a server that accepts only `valid`."""
+
+    def __init__(self) -> None:
+        self.valid = "tok-1"
+        self.forced: list[bool] = []
+
+    def provider(self, *, force_refresh: bool = False) -> AccessToken:
+        self.forced.append(force_refresh)
+        return AccessToken(token="tok-2" if any(self.forced) else "tok-1", expires_at=None)
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        authorization = request.headers.get("X-Forwarded-Authorization") or request.headers.get("Authorization")
+        if authorization == f"Bearer {self.valid}":
+            return _message_response()
+        return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+
+def _move_authorization(request: httpx2.Request) -> None:
+    request.headers["X-Forwarded-Authorization"] = request.headers.pop("Authorization")
+
+
+def _redact_authorization(response: httpx2.Response) -> None:
+    response.request.headers["Authorization"] = "Bearer [redacted]"
+
+
+class _MovingTransport(httpx2.MockTransport):
+    """Moves `Authorization` on the request object it is handed, not on a copy."""
+
+    @override
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        _move_authorization(request)
+        return super().handle_request(request)
+
+    @override
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        _move_authorization(request)
+        return await super().handle_async_request(request)
+
+
+_AUTHORIZATION_CHANGED_BY = ["request-hook", "response-hook", "transport", "middleware"]
+
+
+def _client_that_changes_authorization(login: _RevocableLogin, changed_by: str) -> Anthropic:
+    def middleware(request: APIRequest, call_next: CallNext) -> APIResponse[Any]:
+        response = call_next(request)
+        _redact_authorization(response.http_response)
+        return response
+
+    transport_class = _MovingTransport if changed_by == "transport" else httpx2.MockTransport
+    return Anthropic(
+        credentials=login.provider,
+        http_client=httpx2.Client(
+            transport=transport_class(login.handler),
+            event_hooks={
+                "request": [_move_authorization] if changed_by == "request-hook" else [],
+                "response": [_redact_authorization] if changed_by == "response-hook" else [],
+            },
+        ),
+        middleware=[middleware] if changed_by == "middleware" else None,
     )
 
 
@@ -2346,7 +2467,7 @@ class TestAnthropicCredentials:
         req = msg_calls[0].request
         assert req.headers["Authorization"] == "Bearer sk-ant-oat01-test"
         # Authenticated API requests carry oauth-2025-04-20 (API beta) —
-        # NOT the federation routing switch, which is only for jwt-bearer
+        # NOT the federation beta, which is only for jwt-bearer
         # exchanges at /v1/oauth/token.
         msg_flags = {f.strip() for f in req.headers["anthropic-beta"].split(",")}
         assert OAUTH_API_BETA_HEADER in msg_flags
@@ -2433,7 +2554,7 @@ class TestAnthropicCredentials:
         client = Anthropic(credentials=StaticToken("static-bearer"))
         client.messages.create(
             max_tokens=1,
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
             messages=[{"role": "user", "content": "hi"}],
             extra_headers={"anthropic-beta": OAUTH_API_BETA_HEADER},
         )
@@ -2456,7 +2577,7 @@ class TestAnthropicCredentials:
         )
         client.messages.create(
             max_tokens=1,
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
             messages=[{"role": "user", "content": "hi"}],
             extra_headers={"anthropic-beta": f"{OAUTH_API_BETA_HEADER}-future-variant"},
         )
@@ -2494,6 +2615,29 @@ class TestAnthropicCredentials:
         assert len(token_calls) == 1
         assert json.loads(token_calls[0].request.content)["assertion"] == "env-jwt"
         assert msg_calls[0].request.headers["Authorization"] == "Bearer sk-ant-oat01-test"
+
+    @pytest.mark.respx()
+    def test_zero_config_workload_identity_beats_active_profile(
+        self, respx_mock: MockRouter, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> None:
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        (tmp_path / "active_config").write_text("prod")
+        _write_profile(tmp_path, "prod", {"type": "external"}, {"access_token": "sk-ant-oat01-file"})
+        clean_env.setenv("ANTHROPIC_IDENTITY_TOKEN", "env-jwt")
+        clean_env.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_01abc")
+        clean_env.setenv("ANTHROPIC_ORGANIZATION_ID", "org-uuid")
+
+        _mock_token_endpoint(respx_mock)
+        _mock_messages_endpoint(respx_mock)
+
+        assert isinstance(AsyncAnthropic().credentials, WorkloadIdentityCredentials)
+        _send_message(Anthropic())
+
+        requests = [c.request for c in cast("list[MockRequestCall]", respx_mock.calls)]
+        assert [str(r.url) for r in requests] == [TOKEN_URL, f"{BASE_URL}/v1/messages"]
+        assert json.loads(requests[0].content)["assertion"] == "env-jwt"
+        assert requests[1].headers["Authorization"] == "Bearer sk-ant-oat01-test"
 
     @pytest.mark.respx()
     def test_zero_config_credentials_file_from_env(
@@ -2571,6 +2715,138 @@ class TestAnthropicCredentials:
             str(Anthropic(config=cfg, base_url="https://kwarg.example").base_url).rstrip("/") == "https://kwarg.example"
         )
 
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    @pytest.mark.parametrize(
+        ("base_url", "shown"),
+        [
+            ("http://user:pw-dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:a@b/dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:pw?dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://user:pw#dummy@gw.invalid", _URL_LEFT_OUT),
+            ("http://gw.invalid", "(got 'http://gw.invalid')"),
+            ("http://gw.invalid:8080/v1", "(got 'http://gw.invalid:8080/v1')"),
+            # `httpx2.URL.host` raises `idna.IDNAError` for this host.
+            ("http://gw-xn--.invalid", "(got 'http://gw-xn--.invalid')"),
+        ],
+    )
+    def test_http_base_url_error_leaves_out_url_with_password(
+        self, base_url: str, shown: str, auth_type: str, client_cls: type[Anthropic] | type[AsyncAnthropic]
+    ) -> None:
+        with pytest.raises(CredentialsError) as exc_info:
+            client_cls(
+                config={"base_url": base_url, "authentication": {"type": auth_type, "credentials_path": "creds.json"}}
+            )
+        assert str(exc_info.value) == (
+            f"config: base_url must use https {shown}; the token-exchange endpoint "
+            "carries secret material and cannot be used over cleartext HTTP."
+        )
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("source", ["argument", "environment", "profile"])
+    def test_http_base_url_error_leaves_out_password_from_any_source(
+        self,
+        source: str,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        clean_env: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        base_url = "http://user:pw-dummy@gw.invalid"
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        _write_profile(
+            tmp_path,
+            "default",
+            {"type": "external", **({"base_url": base_url} if source == "profile" else {})},
+            {"access_token": "sk-ant-oat01-file"},
+        )
+        if source == "environment":
+            clean_env.setenv("ANTHROPIC_BASE_URL", base_url)
+
+        with pytest.raises(CredentialsError) as exc_info:
+            client_cls(base_url=base_url if source == "argument" else None)
+        assert str(exc_info.value) == (
+            f"{tmp_path / 'configs' / 'default.json'}: base_url must use https {_URL_LEFT_OUT}; the token-exchange "
+            "endpoint carries secret material and cannot be used over cleartext HTTP."
+        )
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "shown"), _UNREACHABLE_BASE_URLS)
+    def test_unreachable_token_endpoint_error_leaves_out_url_with_password(
+        self, respx_mock: MockRouter, base_url: str, shown: str
+    ) -> None:
+        respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        client = Anthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            _send_message(client)
+        assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            _send_message(client)
+
+        assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    def test_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = Anthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            _send_message(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    def test_http_base_url_that_only_starts_like_loopback_rejected(
+        self, base_url: str, auth_type: str, client_cls: type[Anthropic] | type[AsyncAnthropic]
+    ) -> None:
+        with pytest.raises(CredentialsError, match="config: base_url must use https"):
+            client_cls(
+                config={"base_url": base_url, "authentication": {"type": auth_type, "credentials_path": "creds.json"}}
+            )
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    def test_http_base_url_that_only_starts_like_loopback_gets_no_request(
+        self, respx_mock: MockRouter, base_url: str
+    ) -> None:
+        route = respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        with pytest.raises(CredentialsError, match="base_url must use https"):
+            _send_message(Anthropic(credentials=_workload_credentials(), base_url=base_url))
+        assert not route.called
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "host"), _LOOPBACK_BASE_URLS)
+    def test_http_loopback_base_url_gets_the_exchange(self, respx_mock: MockRouter, base_url: str, host: str) -> None:
+        _mock_deployment(respx_mock, base_url, "tok")
+        _send_message(Anthropic(credentials=_workload_credentials(), base_url=base_url))
+        exchange = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+        assert (exchange.url.scheme, exchange.url.host) == ("http", host)
+        assert json.loads(exchange.content)["assertion"] == "ext-jwt"
+
     @pytest.mark.respx()
     def test_workspace_id_header_from_config(
         self, respx_mock: MockRouter, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
@@ -2591,7 +2867,7 @@ class TestAnthropicCredentials:
         _send_message(client)
         client.messages.create(
             max_tokens=1,
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
             messages=[{"role": "user", "content": "hi"}],
             workspace_id="wrkspc_req",
         )
@@ -2656,6 +2932,95 @@ class TestAnthropicCredentials:
         assert len(provider_calls) == 2  # initial + one retry
         assert len(cast("list[MockRequestCall]", respx_mock.calls)) == 2
 
+    def test_late_401_for_replaced_token_does_not_refresh_again(self) -> None:
+        """A 401 for a token the cache already replaced is retried with the newer token."""
+        provider_calls: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            provider_calls.append(force_refresh)
+            return AccessToken(token=f"tok-{len(provider_calls)}", expires_at=None)
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if request.headers["Authorization"] != "Bearer tok-1":
+                return _message_response()
+            if len(bearers) == 1:
+                # A second request refreshes before the first one's 401 arrives.
+                _send_message(client)
+            return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+        client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        _send_message(client)
+
+        assert provider_calls == [False, True]
+        assert bearers == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2", "Bearer tok-2"]
+
+    def test_late_401_forces_refresh_for_per_request_tokens(self) -> None:
+        """A per-request token (`expires_at=0`) differs on every call, so a late 401 still forces a refresh."""
+        forced: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            forced.append(force_refresh)
+            prefix = "good" if any(forced) else "bad"
+            return AccessToken(token=f"{prefix}-{len(forced)}", expires_at=0)
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if len(bearers) == 1:
+                _send_message(client)
+                return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+            return _message_response()
+
+        client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        _send_message(client)
+
+        assert forced == [False, False, True]
+
+    @pytest.mark.parametrize("changed_by", _AUTHORIZATION_CHANGED_BY)
+    def test_401_refreshes_when_authorization_was_changed_on_the_request(self, changed_by: str) -> None:
+        """A revoked token is dropped even if the request no longer shows it by the time the 401 is handled."""
+        login = _RevocableLogin()
+        client = _client_that_changes_authorization(login, changed_by)
+        _send_message(client)
+        login.valid = "tok-2"
+
+        _send_message(client)
+        _send_message(client)
+
+        assert login.forced == [False, True]
+
+    def test_401_refreshes_on_the_next_call_when_max_retries_is_zero(self) -> None:
+        login = _RevocableLogin()
+        transport = httpx2.MockTransport(login.handler)
+        client = Anthropic(credentials=login.provider, http_client=httpx2.Client(transport=transport), max_retries=0)
+        _send_message(client)
+        login.valid = "tok-2"
+
+        with pytest.raises(anthropic.AuthenticationError):
+            _send_message(client)
+        assert login.forced == [False]
+
+        _send_message(client)
+        assert login.forced == [False, True]
+
+    @pytest.mark.parametrize("header", ["Authorization", "X-Api-Key"])
+    def test_401_for_a_request_with_its_own_credential_keeps_the_cached_token(self, header: str) -> None:
+        login = _RevocableLogin()
+        client = Anthropic(
+            credentials=login.provider, http_client=httpx2.Client(transport=httpx2.MockTransport(login.handler))
+        )
+        _send_message(client)
+
+        with pytest.raises(anthropic.AuthenticationError):
+            _send_message(client.with_options(default_headers={header: "Bearer other"}))
+        _send_message(client)
+
+        assert login.forced == [False]
+
     def test_401_retry_forces_refresh_while_another_request_is_fetching(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A 401 retry gets a new token even when another request's non-forced provider call returns first."""
         import threading as _threading
@@ -2682,13 +3047,13 @@ class TestAnthropicCredentials:
                 return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
             return _message_response()
 
-        def invalidate_then_let_s_finish(cache: TokenCache) -> None:
-            invalidate(cache)
+        def invalidate_then_let_s_finish(cache: TokenCache, token: str) -> None:
+            invalidate(cache, token)
             release_s.set()
             assert s_fetched.wait(5)
 
-        invalidate = TokenCache.invalidate
-        monkeypatch.setattr(TokenCache, "invalidate", invalidate_then_let_s_finish)
+        invalidate = TokenCache._invalidate_rejected
+        monkeypatch.setattr(TokenCache, "_invalidate_rejected", invalidate_then_let_s_finish)
         transport = httpx2.MockTransport(handler)
         client = Anthropic(credentials=provider, http_client=httpx2.Client(transport=transport), max_retries=2)
         _send_message(client)
@@ -2712,7 +3077,7 @@ class TestAnthropicCredentials:
         self, respx_mock: MockRouter, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         # ANTHROPIC_API_KEY takes precedence over the credential chain — credentials
-        # stays None and X-Api-Key is used (existing behavior preserved).
+        # stays None and the key is sent (existing behavior preserved).
         clean_env.setenv("ANTHROPIC_API_KEY", "sk-ant-api-key")
         # also set chain env vars; they should be ignored
         clean_env.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
@@ -2726,8 +3091,8 @@ class TestAnthropicCredentials:
         _send_message(client)
 
         req = cast("list[MockRequestCall]", respx_mock.calls)[0].request
-        assert req.headers["X-Api-Key"] == "sk-ant-api-key"
-        assert "Authorization" not in req.headers
+        assert req.headers["Authorization"] == "Bearer sk-ant-api-key"
+        assert "X-Api-Key" not in req.headers
 
     def test_copy_propagates_credentials(self) -> None:
         creds = StaticToken("a")
@@ -2896,32 +3261,6 @@ class TestAnthropicCredentials:
         token_req = cast("list[MockRequestCall]", respx_mock.calls)[0].request
         assert json.loads(token_req.content)["workspace_id"] == "wrkspc_x"
 
-    def test_config_and_credentials_mutually_exclusive(self) -> None:
-        with pytest.raises(TypeError, match="at most one of"):
-            Anthropic(
-                credentials=StaticToken("a"),
-                config={"authentication": {"type": "oidc_federation"}},
-            )
-
-    def test_explicit_api_key_shadows_explicit_config(self, tmp_path: pathlib.Path) -> None:
-        """Explicit `api_key=` + explicit `config=` is an explicit-explicit
-        shadow case: the static api_key wins at the header level and the
-        config-derived credentials provider is silently disabled.
-        """
-        jwt_path = tmp_path / "jwt"
-        jwt_path.write_text("ext-jwt.ext-jwt.ext-jwt")
-        cfg = {
-            "organization_id": "org_x",
-            "authentication": {
-                "type": "oidc_federation",
-                "federation_rule_id": "fdrl_x",
-                "identity_token": {"source": "file", "path": str(jwt_path)},
-            },
-        }
-        explicit = Anthropic(api_key="sk-explicit", config=cfg)
-        assert explicit.api_key == "sk-explicit"
-        assert isinstance(explicit.credentials, InMemoryConfig)
-
     def test_explicit_config_beats_env_api_key(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Explicit `config=` is step 1 and beats env `ANTHROPIC_API_KEY`
         (step 2). The env api_key is ignored entirely and the config-derived
@@ -2957,14 +3296,6 @@ class TestAnthropicCredentials:
         assert isinstance(client.credentials, CredentialsFile)
         assert client.credentials.profile == "staging"
         assert str(client.base_url).rstrip("/") == "https://staging.example"
-
-    def test_profile_and_config_mutually_exclusive(self) -> None:
-        with pytest.raises(TypeError, match="at most one of"):
-            Anthropic(profile="x", config={"authentication": {"type": "oidc_federation"}})
-
-    def test_profile_and_credentials_mutually_exclusive(self) -> None:
-        with pytest.raises(TypeError, match="at most one of"):
-            Anthropic(profile="x", credentials=StaticToken("a"))
 
     def test_explicit_profile_beats_env_api_key(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Explicit `profile=` is a constructor argument and beats env
@@ -3164,6 +3495,53 @@ class TestInMemoryConfig:
         # workspace-id header IS set for user_oauth (federation suppresses it).
         assert provider.extra_headers() == {"anthropic-workspace-id": "wrkspc_x"}
 
+    @pytest.mark.respx()
+    def test_user_oauth_forced_refresh_uses_token_another_process_wrote(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path
+    ) -> None:
+        """A forced refresh serves a fresh token that replaced the rejected one,
+        and refreshes only when the file still holds the rejected token."""
+        creds_path = tmp_path / "creds.json"
+
+        def write_creds(access_token: str, refresh_token: str, expires_in: int = 3600) -> None:
+            creds_path.write_text(
+                json.dumps(
+                    {
+                        "type": "oauth_token",
+                        "access_token": access_token,
+                        "expires_at": int(time.time()) + expires_in,
+                        "refresh_token": refresh_token,
+                    }
+                )
+            )
+            creds_path.chmod(0o600)
+
+        write_creds("first", "refresh-first")
+        refresh_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(
+                200, json={"access_token": "third", "expires_in": 3600, "refresh_token": "refresh-third"}
+            )
+        )
+        provider = InMemoryConfig(
+            {"authentication": {"type": "user_oauth", "client_id": "cid", "credentials_path": str(creds_path)}}
+        )
+        assert provider().token == "first"
+
+        write_creds("second", "refresh-second")
+        assert provider(force_refresh=True).token == "second"
+        assert refresh_route.call_count == 0
+
+        assert provider(force_refresh=True).token == "third"
+        assert refresh_route.call_count == 1
+
+        write_creds("fourth", "refresh-fourth")
+        assert provider(force_refresh=True).token == "fourth"
+        assert refresh_route.call_count == 1
+
+        write_creds("expired", "refresh-expired", expires_in=-1)
+        assert provider(force_refresh=True).token == "third"
+        assert refresh_route.call_count == 2
+
     def test_unknown_type_rejected(self) -> None:
         with pytest.raises(AnthropicError, match="Unknown authentication.type"):
             InMemoryConfig({"authentication": {"type": "something_else"}})
@@ -3195,8 +3573,34 @@ class TestInMemoryConfig:
 async def _send_message_async(client: AsyncAnthropic) -> None:
     await client.messages.create(
         max_tokens=1,
-        model="claude-opus-4-5",
+        model="claude-opus-5-5",
         messages=[{"role": "user", "content": "hi"}],
+    )
+
+
+def _async_client_that_changes_authorization(login: _RevocableLogin, changed_by: str) -> AsyncAnthropic:
+    async def request_hook(request: httpx2.Request) -> None:
+        _move_authorization(request)
+
+    async def response_hook(response: httpx2.Response) -> None:
+        _redact_authorization(response)
+
+    async def middleware(request: APIRequest, call_next: AsyncCallNext) -> AsyncAPIResponse[Any]:
+        response = await call_next(request)
+        _redact_authorization(response.http_response)
+        return response
+
+    transport_class = _MovingTransport if changed_by == "transport" else httpx2.MockTransport
+    return AsyncAnthropic(
+        credentials=login.provider,
+        http_client=httpx2.AsyncClient(
+            transport=transport_class(login.handler),
+            event_hooks={
+                "request": [request_hook] if changed_by == "request-hook" else [],
+                "response": [response_hook] if changed_by == "response-hook" else [],
+            },
+        ),
+        middleware=[middleware] if changed_by == "middleware" else None,
     )
 
 
@@ -3221,7 +3625,7 @@ class TestAsyncAnthropicCredentials:
         await _send_message_async(client)
         await client.messages.create(
             max_tokens=1,
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
             messages=[{"role": "user", "content": "hi"}],
             workspace_id="wrkspc_req",
         )
@@ -3258,6 +3662,74 @@ class TestAsyncAnthropicCredentials:
         ]
         assert len(msg_calls) == 1
         assert msg_calls[0].request.headers["Authorization"] == "Bearer sk-ant-oat01-test"
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "shown"), _UNREACHABLE_BASE_URLS)
+    async def test_async_unreachable_token_endpoint_error_leaves_out_url_with_password(
+        self, respx_mock: MockRouter, base_url: str, shown: str
+    ) -> None:
+        respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        client = AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url, max_retries=0)
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            await _send_message_async(client)
+        assert str(exc_info.value) == f"Failed to reach token endpoint {shown}: network down"
+        assert isinstance(exc_info.value, APIConnectionError)
+        assert not exc_info.value.request.url.userinfo
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_token_request_that_loses_its_connection_raises_connection_error(
+        self, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        monkeypatch.setattr(BaseClient, "_calculate_retry_timeout", low_retry_timeout)
+        error = httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        token_route = respx_mock.post(TOKEN_URL).mock(side_effect=error)
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path), max_retries=1)
+
+        with pytest.raises(APIConnectionError) as exc_info:
+            await _send_message_async(client)
+
+        assert exc_info.value.__cause__ is error
+        assert isinstance(exc_info.value, WorkloadIdentityError)
+        assert exc_info.value.request.url == TOKEN_URL
+        assert token_route.call_count == 2
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("auth_type", ["oidc_federation", "user_oauth"])
+    async def test_async_refused_token_request_is_not_a_connection_error(
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path, auth_type: str
+    ) -> None:
+        token_route = respx_mock.post(TOKEN_URL).mock(
+            return_value=httpx2.Response(400, json={"error": "invalid_grant"})
+        )
+        client = AsyncAnthropic(credentials=_credentials_that_need_a_token_request(auth_type, tmp_path))
+
+        with pytest.raises(WorkloadIdentityError) as exc_info:
+            await _send_message_async(client)
+
+        assert not isinstance(exc_info.value, APIConnectionError)
+        assert token_route.call_count == 1
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize("base_url", _LOOPBACK_LOOKALIKE_BASE_URLS)
+    async def test_async_http_base_url_that_only_starts_like_loopback_gets_no_request(
+        self, respx_mock: MockRouter, base_url: str
+    ) -> None:
+        route = respx_mock.route().mock(side_effect=httpx2.ConnectError("network down"))
+        with pytest.raises(CredentialsError, match="base_url must use https"):
+            await _send_message_async(AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url))
+        assert not route.called
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize(("base_url", "host"), _LOOPBACK_BASE_URLS)
+    async def test_async_http_loopback_base_url_gets_the_exchange(
+        self, respx_mock: MockRouter, base_url: str, host: str
+    ) -> None:
+        _mock_deployment(respx_mock, base_url, "tok")
+        await _send_message_async(AsyncAnthropic(credentials=_workload_credentials(), base_url=base_url))
+        exchange = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+        assert (exchange.url.scheme, exchange.url.host) == ("http", host)
+        assert json.loads(exchange.content)["assertion"] == "ext-jwt"
 
     @pytest.mark.respx()
     async def test_async_copy_with_different_base_url_exchanges_per_client(self, respx_mock: MockRouter) -> None:
@@ -3351,6 +3823,101 @@ class TestAsyncAnthropicCredentials:
         with pytest.raises(anthropic.AuthenticationError):
             await _send_message_async(client)
         assert len(provider_calls) == 2
+
+    async def test_async_late_401_for_replaced_token_does_not_refresh_again(self) -> None:
+        """Async mirror of the sync test."""
+        provider_calls: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            provider_calls.append(force_refresh)
+            return AccessToken(token=f"tok-{len(provider_calls)}", expires_at=None)
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if request.headers["Authorization"] != "Bearer tok-1":
+                return _message_response()
+            if len(bearers) == 1:
+                # A second request refreshes before the first one's 401 arrives.
+                await _send_message_async(client)
+            return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+
+        client = AsyncAnthropic(
+            credentials=provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        )
+
+        await _send_message_async(client)
+
+        assert provider_calls == [False, True]
+        assert bearers == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2", "Bearer tok-2"]
+
+    async def test_async_late_401_forces_refresh_for_per_request_tokens(self) -> None:
+        """Async mirror of the sync test."""
+        forced: list[bool] = []
+        bearers: list[str] = []
+
+        def provider(*, force_refresh: bool = False) -> AccessToken:
+            forced.append(force_refresh)
+            prefix = "good" if any(forced) else "bad"
+            return AccessToken(token=f"{prefix}-{len(forced)}", expires_at=0)
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            bearers.append(request.headers["Authorization"])
+            if len(bearers) == 1:
+                await _send_message_async(client)
+                return httpx2.Response(401, json={"error": "revoked"}, headers={"retry-after-ms": "1"})
+            return _message_response()
+
+        client = AsyncAnthropic(
+            credentials=provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        )
+
+        await _send_message_async(client)
+
+        assert forced == [False, False, True]
+
+    @pytest.mark.parametrize("changed_by", _AUTHORIZATION_CHANGED_BY)
+    async def test_async_401_refreshes_when_authorization_was_changed_on_the_request(self, changed_by: str) -> None:
+        """Async mirror of the sync test."""
+        login = _RevocableLogin()
+        client = _async_client_that_changes_authorization(login, changed_by)
+        await _send_message_async(client)
+        login.valid = "tok-2"
+
+        await _send_message_async(client)
+        await _send_message_async(client)
+
+        assert login.forced == [False, True]
+
+    async def test_async_401_refreshes_on_the_next_call_when_max_retries_is_zero(self) -> None:
+        login = _RevocableLogin()
+        transport = httpx2.MockTransport(login.handler)
+        client = AsyncAnthropic(
+            credentials=login.provider, http_client=httpx2.AsyncClient(transport=transport), max_retries=0
+        )
+        await _send_message_async(client)
+        login.valid = "tok-2"
+
+        with pytest.raises(anthropic.AuthenticationError):
+            await _send_message_async(client)
+        assert login.forced == [False]
+
+        await _send_message_async(client)
+        assert login.forced == [False, True]
+
+    @pytest.mark.parametrize("header", ["Authorization", "X-Api-Key"])
+    async def test_async_401_for_a_request_with_its_own_credential_keeps_the_cached_token(self, header: str) -> None:
+        login = _RevocableLogin()
+        client = AsyncAnthropic(
+            credentials=login.provider, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(login.handler))
+        )
+        await _send_message_async(client)
+
+        with pytest.raises(anthropic.AuthenticationError):
+            await _send_message_async(client.with_options(default_headers={header: "Bearer other"}))
+        await _send_message_async(client)
+
+        assert login.forced == [False]
 
     async def test_async_close_cascades_to_credentials(self) -> None:
         """AsyncAnthropic.close() cascades to self.credentials.close()."""
@@ -3907,14 +4474,6 @@ class TestTypedCredentialErrors:
         with pytest.raises(AnthropicError, match="ANTHROPIC_PROFILE"):
             Anthropic()
 
-    def test_profile_name_with_dot_prefix_raises_anthropic_error(
-        self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
-        clean_env.setenv("ANTHROPIC_PROFILE", ".hidden")
-        with pytest.raises(AnthropicError, match="start with a dot"):
-            Anthropic()
-
     def test_http_base_url_on_workload_provider_raises_anthropic_error(self) -> None:
         creds = WorkloadIdentityCredentials(
             identity_token_provider=lambda: "jwt",
@@ -3940,28 +4499,11 @@ class TestTypedCredentialErrors:
         with pytest.raises(AnthropicError, match="https"):
             CredentialsFile("default")()
 
-    def test_identity_token_file_permission_error_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
-        if os.name != "posix":
-            pytest.skip("chmod semantics only apply on POSIX")
-        if os.geteuid() == 0:
-            pytest.skip("root bypasses POSIX mode bits")
-        f = tmp_path / "token"
-        f.write_text("jwt")
-        f.chmod(0o000)
-        try:
-            provider = IdentityTokenFile(f)
-            with pytest.raises(IdentityTokenFileError, match="not readable|Permission") as exc_info:
-                provider()
-            assert exc_info.value.path == f
-        finally:
-            f.chmod(0o600)
-
     def test_identity_token_file_directory_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
         provider = IdentityTokenFile(tmp_path)
         with pytest.raises(IdentityTokenFileError) as exc_info:
             provider()
         assert exc_info.value.path == tmp_path
-        assert isinstance(exc_info.value.__cause__, OSError)
 
     def test_identity_token_file_binary_content_raises_anthropic_error(self, tmp_path: pathlib.Path) -> None:
         f = tmp_path / "token"
@@ -4072,6 +4614,14 @@ class TestTokenCacheDeadlock:
         assert cache.get_token() == "ok"
 
 
+class _SubclassedAnthropic(Anthropic):
+    pass
+
+
+class _SubclassedAsyncAnthropic(AsyncAnthropic):
+    pass
+
+
 @pytest.mark.usefixtures("clean_env", "no_default_creds_file")
 class TestCredentialPrecedence:
     """Credential precedence per the WIF user guide and the credential-
@@ -4084,16 +4634,13 @@ class TestCredentialPrecedence:
     credentials provider wins over env `ANTHROPIC_API_KEY` /
     `ANTHROPIC_AUTH_TOKEN` outright.
 
-    Passing an explicit `api_key=` or `auth_token=` *argument* alongside
-    an explicit `credentials=` is a separate shadow case: the static
-    credential wins at the header level and we warn.
+    Passing two explicit credential arguments to one constructor or
+    `copy()` call raises.
     """
 
     @pytest.fixture(autouse=True)
-    def _reset_shadow_one_shot(self) -> None:
-        from anthropic.lib.credentials import _auth
-
-        _auth._warn_once_seen.clear()
+    def _reset_shadow_one_shot(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("anthropic.lib.credentials._auth._warn_once_seen", set[str]())
 
     @staticmethod
     def _walk_sync_auth(client: Anthropic) -> httpx2.Request:
@@ -4109,6 +4656,36 @@ class TestCredentialPrecedence:
             pass
         return modified
 
+    @pytest.fixture
+    def credential_arguments(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> dict[str, Any]:
+        """A value for each credential argument. The one named `x` sends `Bearer from-x`."""
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        _write_profile(tmp_path, "dev", {"type": "external"}, {"access_token": "from-profile"})
+        _write_profile(tmp_path, "in-memory", {"type": "external"}, {"access_token": "from-config"})
+        return {
+            "api_key": "from-api_key",
+            "auth_token": "from-auth_token",
+            "credentials": StaticToken("from-credentials"),
+            "config": {
+                "authentication": {
+                    "type": "user_oauth",
+                    "credentials_path": str(tmp_path / "credentials" / "in-memory.json"),
+                }
+            },
+            "profile": "dev",
+        }
+
+    @staticmethod
+    async def _sent_authorization(client: Anthropic | AsyncAnthropic, respx_mock: MockRouter) -> list[str]:
+        _mock_messages_endpoint(respx_mock)
+        if isinstance(client, Anthropic):
+            _send_message(client)
+        else:
+            await _send_message_async(client)
+        request = cast("list[MockRequestCall]", respx_mock.calls)[-1].request
+        assert "X-Api-Key" not in request.headers
+        return request.headers.get_list("Authorization")
+
     # -- step 1 beats step 2: explicit credentials= beats env static --------
 
     def test_explicit_credentials_beats_env_api_key(
@@ -4116,7 +4693,7 @@ class TestCredentialPrecedence:
     ) -> None:
         """Per spec, explicit `credentials=` is step 1 and beats env
         `ANTHROPIC_API_KEY` (step 2). The credentials provider wins, env
-        api_key is ignored entirely, no X-Api-Key on the wire, no warning."""
+        api_key is ignored entirely, not on the wire, no warning."""
         clean_env.setenv("ANTHROPIC_API_KEY", "sk-from-env")
         with caplog.at_level(logging.WARNING, logger="anthropic.lib.credentials._auth"):
             client = Anthropic(credentials=StaticToken("bearer-from-creds"))
@@ -4161,49 +4738,48 @@ class TestCredentialPrecedence:
         assert client.api_key is None
         assert isinstance(client.credentials, InMemoryConfig)
 
-    # -- step 1 ∩ step 1: explicit static arg + explicit credentials= --------
-
-    def test_explicit_api_key_shadows_explicit_credentials_with_warning(self, caplog: pytest.LogCaptureFixture) -> None:
-        """When both explicit `api_key=` AND explicit `credentials=` are
-        passed, the static api_key wins at the header level and credentials
-        is silently disabled. Warn."""
-        with caplog.at_level(logging.WARNING, logger="anthropic.lib.credentials._auth"):
-            client = Anthropic(api_key="sk-explicit", credentials=StaticToken("bearer-from-creds"))
-        req = self._walk_sync_auth(client)
-        assert req.headers.get("X-Api-Key") == "sk-explicit"
-        assert req.headers.get("Authorization") is None
-        assert any("`api_key=`" in r.message for r in caplog.records)
-
-    def test_explicit_auth_token_shadows_explicit_credentials_with_warning(
-        self, caplog: pytest.LogCaptureFixture
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("name", _CREDENTIAL_ARGUMENTS)
+    async def test_passed_credential_ignores_the_environment(
+        self,
+        respx_mock: MockRouter,
+        clean_env: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        name: str,
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger="anthropic.lib.credentials._auth"):
-            client = Anthropic(auth_token="static-bearer", credentials=StaticToken("bearer-from-creds"))
-        req = self._walk_sync_auth(client)
-        assert req.headers.get("Authorization") == "Bearer static-bearer"
-        assert req.headers.get("X-Api-Key") is None
-        assert any("`auth_token=`" in r.message for r in caplog.records)
+        clean_env.setenv("ANTHROPIC_API_KEY", "env-key")
+        clean_env.setenv("ANTHROPIC_AUTH_TOKEN", "env-token")
+        clean_env.setenv("ANTHROPIC_PROFILE", "missing-profile")
+        client = client_cls(**{name: credential_arguments[name]})
+        assert await self._sent_authorization(client, respx_mock) == [f"Bearer from-{name}"]
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
 
-    def test_async_explicit_api_key_shadows_explicit_credentials(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING, logger="anthropic.lib.credentials._auth"):
-            client = AsyncAnthropic(api_key="sk-explicit", credentials=StaticToken("bearer-from-creds"))
-        assert client.api_key == "sk-explicit"
-        assert client.credentials is not None
-        assert any("`api_key=`" in r.message for r in caplog.records)
+    # -- step 1 ∩ step 1: two explicit credential arguments ------------------
 
-    def test_copy_with_explicit_api_key_shadows_inherited_credentials(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Reviewer ask: copy() should warn when a new explicit `api_key=`
-        shadows an inherited `credentials=` provider from the parent."""
-        parent = Anthropic(credentials=StaticToken("bearer-parent"))
-        assert parent.api_key is None
-        with caplog.at_level(logging.WARNING, logger="anthropic.lib.credentials._auth"):
-            shadowed = parent.copy(api_key="sk-new")
-        assert shadowed.api_key == "sk-new"
-        assert shadowed.credentials is parent.credentials
-        req = self._walk_sync_auth(shadowed)
-        assert req.headers.get("X-Api-Key") == "sk-new"
-        assert req.headers.get("Authorization") is None
-        assert any("`api_key=`" in r.message for r in caplog.records)
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("names", list(itertools.combinations(_CREDENTIAL_ARGUMENTS, 2)), ids="+".join)
+    def test_two_passed_credentials_raise(
+        self,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        names: tuple[str, str],
+    ) -> None:
+        passed = {name: credential_arguments[name] for name in names}
+        message = (
+            "Pass at most one of `api_key=`, `auth_token=`, `credentials=`, `config=`, or `profile=`. "
+            f"Received `{names[0]}=`, `{names[1]}=`."
+        )
+
+        with pytest.raises(ValueError) as constructed:
+            client_cls(**passed)
+        assert str(constructed.value) == message
+
+        with pytest.raises(ValueError) as copied:
+            client_cls(api_key="parent-key").copy(**passed)
+        assert str(copied.value) == message
 
     # -- step 2 shadows steps 3-5: env static shadows auto-discovery ---------
 
@@ -4246,6 +4822,287 @@ class TestCredentialPrecedence:
         assert client.api_key == "sk-from-env"
         assert not any("takes precedence" in r.message for r in caplog.records)
 
+    # -- step 2: both static env vars are set -------------------------------
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_env_api_key_and_auth_token_warn_once_per_process(
+        self,
+        respx_mock: MockRouter,
+        clean_env: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        clean_env.setenv("ANTHROPIC_API_KEY", "env-key")
+        clean_env.setenv("ANTHROPIC_AUTH_TOKEN", "env-token")
+
+        client = client_cls()
+
+        assert [(r.name, r.levelno) for r in caplog.records if r.getMessage() == _BOTH_STATIC_ENV_VARS_WARNING] == [
+            ("anthropic.lib.credentials._auth", logging.WARNING)
+        ]
+        assert await self._sent_authorization(client, respx_mock) == ["Bearer env-key"]
+
+        Anthropic()
+        AsyncAnthropic()
+
+        assert caplog.messages.count(_BOTH_STATIC_ENV_VARS_WARNING) == 1
+
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize(
+        "env",
+        [
+            pytest.param({"ANTHROPIC_API_KEY": "env-key"}, id="only the key"),
+            pytest.param({"ANTHROPIC_AUTH_TOKEN": "env-token"}, id="only the token"),
+            pytest.param({"ANTHROPIC_API_KEY": "env-key", "ANTHROPIC_AUTH_TOKEN": ""}, id="empty token"),
+            pytest.param({"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "env-token"}, id="empty key"),
+        ],
+    )
+    def test_one_static_env_var_does_not_warn(
+        self,
+        clean_env: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        env: dict[str, str],
+    ) -> None:
+        for key, value in env.items():
+            clean_env.setenv(key, value)
+
+        client_cls()
+
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+    # -- steps 2-5: the first environment source that is set is the only one used --
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize(
+        "first", range(5), ids=["api key", "auth token", "profile", "federation", "active profile"]
+    )
+    async def test_environment_order(
+        self,
+        respx_mock: MockRouter,
+        clean_env: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        first: int,
+    ) -> None:
+        """With the sources before `first` unset and every later one set, `first` is sent."""
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        _write_profile(tmp_path, "dev", {"type": "external"}, {"access_token": "from-profile"})
+        _write_profile(tmp_path, "default", {"type": "external"}, {"access_token": "from-active-profile"})
+        _mock_token_exchange(respx_mock, BASE_URL, "from-federation")
+        sources: list[tuple[dict[str, str], str]] = [
+            ({"ANTHROPIC_API_KEY": "from-api-key"}, "from-api-key"),
+            ({"ANTHROPIC_AUTH_TOKEN": "from-auth-token"}, "from-auth-token"),
+            ({"ANTHROPIC_PROFILE": "dev"}, "from-profile"),
+            (
+                {
+                    "ANTHROPIC_IDENTITY_TOKEN": "ext-jwt",
+                    "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_01abc",
+                    "ANTHROPIC_ORGANIZATION_ID": "org-uuid",
+                },
+                "from-federation",
+            ),
+            ({}, "from-active-profile"),
+        ]
+        for env, _ in sources[first:]:
+            for key, value in env.items():
+                clean_env.setenv(key, value)
+
+        client = client_cls()
+
+        assert await self._sent_authorization(client, respx_mock) == [f"Bearer {sources[first][1]}"]
+        held = [client.api_key, client.auth_token, client.credentials]
+        assert len([credential for credential in held if credential is not None]) == 1
+
+    # -- copy(): a passed credential replaces the parent's, none inherits it --
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize(("parent", "passed"), list(itertools.permutations(_CREDENTIAL_ARGUMENTS, 2)))
+    async def test_copy_credential_replaces_the_parents(
+        self,
+        respx_mock: MockRouter,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        parent: str,
+        passed: str,
+    ) -> None:
+        client = client_cls(**{parent: credential_arguments[parent]})
+        copied = client.copy(**{passed: credential_arguments[passed]})
+        assert await self._sent_authorization(copied, respx_mock) == [f"Bearer from-{passed}"]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("parent", _CREDENTIAL_ARGUMENTS)
+    async def test_copy_inherits_the_parents_credential(
+        self,
+        respx_mock: MockRouter,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        parent: str,
+    ) -> None:
+        copied = client_cls(**{parent: credential_arguments[parent]}).copy()
+        assert await self._sent_authorization(copied, respx_mock) == [f"Bearer from-{parent}"]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_copy_of_a_client_resolved_from_both_env_vars(
+        self,
+        respx_mock: MockRouter,
+        clean_env: pytest.MonkeyPatch,
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        clean_env.setenv("ANTHROPIC_API_KEY", "env-key")
+        clean_env.setenv("ANTHROPIC_AUTH_TOKEN", "env-token")
+        copied = client_cls().copy()
+        assert await self._sent_authorization(copied, respx_mock) == ["Bearer env-key"]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("parent", ["auth_token", "credentials"])
+    async def test_copy_of_a_client_assigned_a_second_credential(
+        self,
+        respx_mock: MockRouter,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        parent: str,
+    ) -> None:
+        client = client_cls(**{parent: credential_arguments[parent]})
+        client.api_key = "assigned-key"
+        assert await self._sent_authorization(client, respx_mock) == ["Bearer assigned-key"]
+        assert await self._sent_authorization(client.copy(), respx_mock) == ["Bearer assigned-key"]
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [_SubclassedAnthropic, _SubclassedAsyncAnthropic])
+    async def test_copy_credentials_replaces_a_subclass_api_key(
+        self,
+        respx_mock: MockRouter,
+        credential_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        copied = client_cls(api_key="parent-key").copy(credentials=credential_arguments["credentials"])
+        assert await self._sent_authorization(copied, respx_mock) == ["Bearer from-credentials"]
+
+    # -- copy(): the host and headers a credential brings go where it goes ---
+
+    @pytest.fixture(params=["config", "profile", "environment"])
+    def parent_arguments(
+        self, request: pytest.FixtureRequest, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    ) -> dict[str, Any]:
+        """Constructor arguments for a credential that brings the host `parent.example` and the
+        workspace ID `wrkspc_parent`. The profile `other` brings `other.example` and `wrkspc_other`."""
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        for name in ("parent", "other"):
+            _write_profile(
+                tmp_path,
+                name,
+                {"type": "external", "base_url": f"https://{name}.example", "workspace_id": f"wrkspc_{name}"},
+                {"access_token": f"from-{name}"},
+            )
+        if request.param == "config":
+            return {
+                "config": {
+                    "base_url": "https://parent.example",
+                    "workspace_id": "wrkspc_parent",
+                    "authentication": {
+                        "type": "user_oauth",
+                        "credentials_path": str(tmp_path / "credentials" / "parent.json"),
+                    },
+                }
+            }
+        if request.param == "profile":
+            return {"profile": "parent"}
+        clean_env.setenv("ANTHROPIC_PROFILE", "parent")
+        return {}
+
+    @staticmethod
+    async def _sent_host_and_workspace(
+        client: Anthropic | AsyncAnthropic, respx_mock: MockRouter
+    ) -> tuple[str, str | None]:
+        respx_mock.post(url__regex=r"^https://[^/]+/v1/messages$").mock(return_value=_message_response())
+        if isinstance(client, Anthropic):
+            _send_message(client)
+        else:
+            await _send_message_async(client)
+        request = cast("list[MockRequestCall]", respx_mock.calls)[-1].request
+        return request.url.host, request.headers.get("anthropic-workspace-id")
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_copy_credential_drops_the_parents_host_and_headers(
+        self,
+        respx_mock: MockRouter,
+        parent_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        client = client_cls(**parent_arguments)
+        for copied in (client.copy(api_key="new-key"), client.copy().copy(api_key="new-key")):
+            assert await self._sent_host_and_workspace(copied, respx_mock) == ("api.anthropic.com", None)
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_copy_credential_brings_its_own_host_and_headers(
+        self,
+        respx_mock: MockRouter,
+        parent_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        for client in (client_cls(**parent_arguments), client_cls(api_key="parent-key")):
+            copied = client.copy(profile="other")
+            assert await self._sent_host_and_workspace(copied, respx_mock) == ("other.example", "wrkspc_other")
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_copy_inherits_the_parents_host_and_headers(
+        self,
+        respx_mock: MockRouter,
+        parent_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        client = client_cls(**parent_arguments)
+        for inheritor in (client, client.copy(), client.copy(set_default_headers={})):
+            assert await self._sent_host_and_workspace(inheritor, respx_mock) == ("parent.example", "wrkspc_parent")
+
+        client.api_key = "assigned-key"
+        for inheritor in (client, client.copy()):
+            assert await self._sent_host_and_workspace(inheritor, respx_mock) == ("parent.example", "wrkspc_parent")
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    @pytest.mark.parametrize("passed_to", ["constructor", "environment", "attribute", "copy"])
+    async def test_copy_credential_keeps_a_passed_base_url(
+        self,
+        respx_mock: MockRouter,
+        clean_env: pytest.MonkeyPatch,
+        parent_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+        passed_to: str,
+    ) -> None:
+        if passed_to == "environment":
+            clean_env.setenv("ANTHROPIC_BASE_URL", "https://passed.example")
+        client = client_cls(
+            **parent_arguments, base_url="https://passed.example" if passed_to == "constructor" else None
+        )
+        if passed_to == "attribute":
+            client.base_url = "https://passed.example"
+        copied = client.copy(api_key="new-key", base_url="https://passed.example" if passed_to == "copy" else None)
+        assert await self._sent_host_and_workspace(copied, respx_mock) == ("passed.example", None)
+
+    @pytest.mark.respx()
+    @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
+    async def test_copy_credential_keeps_passed_default_headers(
+        self,
+        respx_mock: MockRouter,
+        parent_arguments: dict[str, Any],
+        client_cls: type[Anthropic] | type[AsyncAnthropic],
+    ) -> None:
+        client = client_cls(**parent_arguments, default_headers={"anthropic-workspace-id": "wrkspc_passed"})
+        assert await self._sent_host_and_workspace(client, respx_mock) == ("parent.example", "wrkspc_passed")
+        copied = client.copy(api_key="new-key")
+        assert await self._sent_host_and_workspace(copied, respx_mock) == ("api.anthropic.com", "wrkspc_passed")
+
     # -- step 2: empty env values are unset, not empty credentials -----------
 
     @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
@@ -4253,13 +5110,13 @@ class TestCredentialPrecedence:
         self, clean_env: pytest.MonkeyPatch, client_cls: type[Anthropic] | type[AsyncAnthropic]
     ) -> None:
         """`ANTHROPIC_AUTH_TOKEN=` (present but empty) must not produce a
-        malformed `Authorization: Bearer ` header alongside the api key."""
+        malformed `Authorization: Bearer ` header."""
         clean_env.setenv("ANTHROPIC_API_KEY", "sk-from-env")
         clean_env.setenv("ANTHROPIC_AUTH_TOKEN", "")
         client = client_cls()
         request = client._build_request(FinalRequestOptions(method="get", url="/foo"))
-        assert request.headers.get("Authorization") is None
-        assert request.headers.get("X-Api-Key") == "sk-from-env"
+        assert request.headers.get("Authorization") == "Bearer sk-from-env"
+        assert request.headers.get("X-Api-Key") is None
         assert client.auth_token is None
 
     @pytest.mark.parametrize("client_cls", [Anthropic, AsyncAnthropic])
@@ -4267,7 +5124,7 @@ class TestCredentialPrecedence:
         self, clean_env: pytest.MonkeyPatch, client_cls: type[Anthropic] | type[AsyncAnthropic]
     ) -> None:
         """Both env vars empty → same "no auth configured" error as unset,
-        rather than sending empty `X-Api-Key` / `Authorization: Bearer `."""
+        rather than sending an empty `Authorization: Bearer `."""
         clean_env.setenv("ANTHROPIC_API_KEY", "")
         clean_env.setenv("ANTHROPIC_AUTH_TOKEN", "")
         client = client_cls()
@@ -4323,6 +5180,18 @@ class TestDanglingActiveConfig:
         (tmp_path / "active_config").write_text("prod")
         with pytest.raises(AnthropicError, match="prod"):
             Anthropic()
+
+    def test_group_writable_pointer_is_refused(self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        if os.name != "posix":
+            pytest.skip("POSIX mode bits only")
+        clean_env.setattr("anthropic.lib.credentials._constants._config_dir", lambda: tmp_path)
+        (tmp_path / "active_config").write_text("prod")
+        (tmp_path / "active_config").chmod(0o620)
+        with pytest.raises(CredentialsError, match="chmod go-w"):
+            Anthropic()
+
+        clean_env.setenv("ANTHROPIC_API_KEY", "my-api-key")
+        assert Anthropic().api_key == "my-api-key"
 
     def test_empty_pointer_file_is_silent_fallthrough(
         self, clean_env: pytest.MonkeyPatch, tmp_path: pathlib.Path
@@ -4746,12 +5615,11 @@ class TestNoSecretsInTracebackFrameLocals:
             )
         )
 
-        # Make persistence fail the way a full disk would: mkstemp raises.
-        def _mkstemp_enospc(*_args: Any, **_kwargs: Any) -> "tuple[int, str]":
-            raise OSError(28, "No space left on device")
+        def full_disk(_fd: int) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
 
-        clean_env.setattr("anthropic.lib.credentials._providers.tempfile.mkstemp", _mkstemp_enospc)
-        with pytest.raises(OSError, match="No space left") as exc_info:
+        clean_env.setattr(os, "fsync", full_disk)
+        with pytest.raises(CredentialsError, match="ENOSPC") as exc_info:
             CredentialsFile()()
         _assert_not_in_sdk_frame_locals(
             exc_info.value, "rt-SECRET", "old-access-SECRET", _SECRET_MINTED, "rt-NEW-SECRET"

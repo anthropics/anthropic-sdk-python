@@ -7,10 +7,7 @@ import pytest
 
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
-from anthropic.types.beta import (
-    BetaMessage,
-    BetaMessageTokensCount,
-)
+from anthropic.types.beta import BetaMessage, BetaMessageTokensCount
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -29,6 +26,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessage, message, path=["response"])
 
@@ -40,11 +38,13 @@ class TestMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -113,6 +113,11 @@ class TestMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -142,6 +147,7 @@ class TestMessages:
                 "block_binding": {"prefix_mismatch_behavior": "error"},
                 "display": "summarized",
             },
+            thread={"type": "create"},
             tool_choice={
                 "type": "auto",
                 "disable_parallel_tool_use": True,
@@ -151,8 +157,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -170,9 +182,10 @@ class TestMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessage, message, path=["response"])
 
@@ -187,6 +200,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -205,6 +219,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -226,6 +241,7 @@ class TestMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         )
         message_stream.response.close()
 
@@ -237,12 +253,14 @@ class TestMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
             stream=True,
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -311,6 +329,11 @@ class TestMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -339,6 +362,7 @@ class TestMessages:
                 "block_binding": {"prefix_mismatch_behavior": "error"},
                 "display": "summarized",
             },
+            thread={"type": "create"},
             tool_choice={
                 "type": "auto",
                 "disable_parallel_tool_use": True,
@@ -348,8 +372,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -367,9 +397,10 @@ class TestMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         message_stream.response.close()
 
@@ -385,6 +416,7 @@ class TestMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         )
 
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -403,6 +435,7 @@ class TestMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -422,6 +455,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessageTokensCount, message, path=["response"])
 
@@ -432,11 +466,13 @@ class TestMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -489,6 +525,10 @@ class TestMessages:
                     "type": "tokens",
                     "remaining": 0,
                 },
+            },
+            resumption={
+                "type": "enabled",
+                "token": "token",
             },
             speed="fast",
             system=[
@@ -525,8 +565,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -546,6 +592,7 @@ class TestMessages:
             ],
             betas=["string"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessageTokensCount, message, path=["response"])
 
@@ -559,6 +606,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -576,6 +624,7 @@ class TestMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -602,6 +651,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessage, message, path=["response"])
 
@@ -613,11 +663,13 @@ class TestAsyncMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -686,6 +738,11 @@ class TestAsyncMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -715,6 +772,7 @@ class TestAsyncMessages:
                 "block_binding": {"prefix_mismatch_behavior": "error"},
                 "display": "summarized",
             },
+            thread={"type": "create"},
             tool_choice={
                 "type": "auto",
                 "disable_parallel_tool_use": True,
@@ -724,8 +782,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -743,9 +807,10 @@ class TestAsyncMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessage, message, path=["response"])
 
@@ -760,6 +825,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -778,6 +844,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -799,6 +866,7 @@ class TestAsyncMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         )
         await message_stream.response.aclose()
 
@@ -810,12 +878,14 @@ class TestAsyncMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
             stream=True,
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -884,6 +954,11 @@ class TestAsyncMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -912,6 +987,7 @@ class TestAsyncMessages:
                 "block_binding": {"prefix_mismatch_behavior": "error"},
                 "display": "summarized",
             },
+            thread={"type": "create"},
             tool_choice={
                 "type": "auto",
                 "disable_parallel_tool_use": True,
@@ -921,8 +997,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -940,9 +1022,10 @@ class TestAsyncMessages:
                     "type": "custom",
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         await message_stream.response.aclose()
 
@@ -958,6 +1041,7 @@ class TestAsyncMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         )
 
         assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -976,6 +1060,7 @@ class TestAsyncMessages:
             ],
             model="claude-opus-5-5",
             stream=True,
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -995,6 +1080,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessageTokensCount, message, path=["response"])
 
@@ -1005,11 +1091,13 @@ class TestAsyncMessages:
                 {
                     "content": "Hello, world",
                     "role": "user",
-                    "clear_at": "next_user_message",
-                    "output_config": {"effort": "low"},
                 }
             ],
             model="claude-opus-5-5",
+            billing_policy={
+                "type": "billing_policy",
+                "bill_to": "self",
+            },
             cache_control={
                 "type": "ephemeral",
                 "ttl": "5m",
@@ -1062,6 +1150,10 @@ class TestAsyncMessages:
                     "type": "tokens",
                     "remaining": 0,
                 },
+            },
+            resumption={
+                "type": "enabled",
+                "token": "token",
             },
             speed="fast",
             system=[
@@ -1098,8 +1190,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -1120,6 +1218,7 @@ class TestAsyncMessages:
             betas=["string"],
             user_profile_id="anthropic-user-profile-id",
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
+            extra_query={"beta": "true"},
         )
         assert_matches_type(BetaMessageTokensCount, message, path=["response"])
 
@@ -1133,6 +1232,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         )
 
         assert response.is_closed is True
@@ -1150,6 +1250,7 @@ class TestAsyncMessages:
                 }
             ],
             model="claude-opus-5-5",
+            extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"

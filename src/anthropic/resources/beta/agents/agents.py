@@ -25,12 +25,7 @@ from ...._response import (
     async_to_streamed_response_wrapper,
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
-from ....types.beta import (
-    BetaManagedAgentsMultiagentParams,
-    BetaManagedAgentsExecutionIdentityParams,
-    agent_create_params,
-    agent_update_params,
-)
+from ....types.beta import agent_create_params, agent_update_params
 from ...._base_client import AsyncPaginator, make_request_options
 from ....types.anthropic_beta_param import AnthropicBetaParam
 from ....types.beta.beta_managed_agents_agent import BetaManagedAgentsAgent
@@ -53,7 +48,7 @@ class Agents(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AgentsWithRawResponse(self)
 
@@ -62,7 +57,7 @@ class Agents(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AgentsWithStreamingResponse(self)
 
@@ -153,7 +148,7 @@ class Agents(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            "/v1/agents?beta=true",
+            "/v1/agents",
             body={
                 "model": model,
                 "name": name,
@@ -171,6 +166,7 @@ class Agents(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.create",
                 span_route="/v1/agents",
                 span_created_id="gen_ai.agent.id",
@@ -234,13 +230,14 @@ class Agents(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get(
-            path_template("/v1/agents/{agent_id}?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}", agent_id=agent_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"version": version},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.retrieve",
                 span_route="/v1/agents/{agent_id}",
                 span_attributes={"gen_ai.agent.id": agent_id},
@@ -349,7 +346,7 @@ class Agents(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/agents/{agent_id}?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}", agent_id=agent_id),
             body={
                 "description": description,
                 "execution_identity": execution_identity,
@@ -368,6 +365,7 @@ class Agents(SyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.update",
                 span_route="/v1/agents/{agent_id}",
                 span_attributes={"gen_ai.agent.id": agent_id},
@@ -437,7 +435,7 @@ class Agents(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/agents?beta=true",
+            "/v1/agents",
             page=SyncPageCursor[BetaManagedAgentsAgent],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -451,6 +449,7 @@ class Agents(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.list",
                 span_route="/v1/agents",
             ),
@@ -509,12 +508,13 @@ class Agents(SyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._post(
-            path_template("/v1/agents/{agent_id}/archive?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}/archive", agent_id=agent_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.archive",
                 span_route="/v1/agents/{agent_id}/archive",
                 span_attributes={"gen_ai.agent.id": agent_id},
@@ -534,7 +534,7 @@ class AsyncAgents(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncAgentsWithRawResponse(self)
 
@@ -543,7 +543,7 @@ class AsyncAgents(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncAgentsWithStreamingResponse(self)
 
@@ -634,7 +634,7 @@ class AsyncAgents(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            "/v1/agents?beta=true",
+            "/v1/agents",
             body={
                 "model": model,
                 "name": name,
@@ -652,6 +652,7 @@ class AsyncAgents(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.create",
                 span_route="/v1/agents",
                 span_created_id="gen_ai.agent.id",
@@ -715,13 +716,14 @@ class AsyncAgents(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._get(
-            path_template("/v1/agents/{agent_id}?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}", agent_id=agent_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
                 query={"version": version},
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.retrieve",
                 span_route="/v1/agents/{agent_id}",
                 span_attributes={"gen_ai.agent.id": agent_id},
@@ -830,7 +832,7 @@ class AsyncAgents(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/agents/{agent_id}?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}", agent_id=agent_id),
             body={
                 "description": description,
                 "execution_identity": execution_identity,
@@ -849,6 +851,7 @@ class AsyncAgents(AsyncAPIResource):
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.update",
                 span_route="/v1/agents/{agent_id}",
                 span_attributes={"gen_ai.agent.id": agent_id},
@@ -918,7 +921,7 @@ class AsyncAgents(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return self._get_api_list(
-            "/v1/agents?beta=true",
+            "/v1/agents",
             page=AsyncPageCursor[BetaManagedAgentsAgent],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -932,6 +935,7 @@ class AsyncAgents(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.list",
                 span_route="/v1/agents",
             ),
@@ -990,12 +994,13 @@ class AsyncAgents(AsyncAPIResource):
         }
         extra_headers = {"anthropic-beta": "managed-agents-2026-04-01", **(extra_headers or {})}
         return await self._post(
-            path_template("/v1/agents/{agent_id}/archive?beta=true", agent_id=agent_id),
+            path_template("/v1/agents/{agent_id}/archive", agent_id=agent_id),
             options=make_request_options(
                 extra_headers=extra_headers,
                 extra_query=extra_query,
                 extra_body=extra_body,
                 timeout=timeout,
+                qualifiers={"beta": "true"},
                 span_name="anthropic.agents.archive",
                 span_route="/v1/agents/{agent_id}/archive",
                 span_attributes={"gen_ai.agent.id": agent_id},

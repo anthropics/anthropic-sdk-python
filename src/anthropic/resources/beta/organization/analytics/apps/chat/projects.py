@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import List, Union, Optional
 from datetime import date
-from typing_extensions import Literal
 
 import httpx2
 
@@ -17,7 +16,9 @@ from ......._response import (
 )
 from .......pagination import SyncPageCursor, AsyncPageCursor
 from ......._base_client import AsyncPaginator, make_request_options
+from .......types.beta.organization.beta_analytics_order import BetaAnalyticsOrder
 from .......types.beta.organization.beta_analytics_project_activity import BetaAnalyticsProjectActivity
+from .......types.beta.organization.beta_analytics_project_group_by import BetaAnalyticsProjectGroupBy
 
 __all__ = ["Projects", "AsyncProjects"]
 
@@ -29,7 +30,7 @@ class Projects(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ProjectsWithRawResponse(self)
 
@@ -38,7 +39,7 @@ class Projects(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ProjectsWithStreamingResponse(self)
 
@@ -48,9 +49,9 @@ class Projects(SyncAPIResource):
         date: Union[str, date, None] | Omit = omit,
         ending_date: Union[str, date, None] | Omit = omit,
         filter: Optional[SequenceNotStr[str]] | Omit = omit,
-        group_by: Optional[List[Literal["rbac_group_id", "user_id"]]] | Omit = omit,
+        group_by: Optional[List[BetaAnalyticsProjectGroupBy]] | Omit = omit,
         limit: Optional[int] | Omit = omit,
-        order: Optional[Literal["asc", "desc"]] | Omit = omit,
+        order: Optional[BetaAnalyticsOrder] | Omit = omit,
         order_by: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         starting_date: Union[str, date, None] | Omit = omit,
@@ -108,9 +109,10 @@ class Projects(SyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `project_id`. An unsupported value
+              returns 400. The default is `project_id`. Sending it, or `order` without
+              `order_by`, returns 400 if the request also has `group_by[]` or a filter on
+              `rbac_group_id` or `user_id`.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -118,9 +120,9 @@ class Projects(SyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -135,7 +137,7 @@ class Projects(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/apps/chat/projects?beta=true",
+            "/v1/organizations/analytics/apps/chat/projects",
             page=SyncPageCursor[BetaAnalyticsProjectActivity],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -153,6 +155,7 @@ class Projects(SyncAPIResource):
                     "page": page,
                     "starting_date": starting_date,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.apps.chat.projects.list",
                 span_route="/v1/organizations/analytics/apps/chat/projects",
             ),
@@ -167,7 +170,7 @@ class AsyncProjects(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncProjectsWithRawResponse(self)
 
@@ -176,7 +179,7 @@ class AsyncProjects(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncProjectsWithStreamingResponse(self)
 
@@ -186,9 +189,9 @@ class AsyncProjects(AsyncAPIResource):
         date: Union[str, date, None] | Omit = omit,
         ending_date: Union[str, date, None] | Omit = omit,
         filter: Optional[SequenceNotStr[str]] | Omit = omit,
-        group_by: Optional[List[Literal["rbac_group_id", "user_id"]]] | Omit = omit,
+        group_by: Optional[List[BetaAnalyticsProjectGroupBy]] | Omit = omit,
         limit: Optional[int] | Omit = omit,
-        order: Optional[Literal["asc", "desc"]] | Omit = omit,
+        order: Optional[BetaAnalyticsOrder] | Omit = omit,
         order_by: Optional[str] | Omit = omit,
         page: Optional[str] | Omit = omit,
         starting_date: Union[str, date, None] | Omit = omit,
@@ -246,9 +249,10 @@ class AsyncProjects(AsyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `project_id`. An unsupported value
+              returns 400. The default is `project_id`. Sending it, or `order` without
+              `order_by`, returns 400 if the request also has `group_by[]` or a filter on
+              `rbac_group_id` or `user_id`.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -256,9 +260,9 @@ class AsyncProjects(AsyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -273,7 +277,7 @@ class AsyncProjects(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/analytics/apps/chat/projects?beta=true",
+            "/v1/organizations/analytics/apps/chat/projects",
             page=AsyncPageCursor[BetaAnalyticsProjectActivity],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -291,6 +295,7 @@ class AsyncProjects(AsyncAPIResource):
                     "page": page,
                     "starting_date": starting_date,
                 },
+                qualifiers={"beta": "true"},
                 span_name="anthropic.organization.analytics.apps.chat.projects.list",
                 span_route="/v1/organizations/analytics/apps/chat/projects",
             ),

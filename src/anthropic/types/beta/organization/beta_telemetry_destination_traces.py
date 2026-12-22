@@ -23,8 +23,8 @@ class BetaTelemetryDestinationTraces(BaseModel):
     The full URL that the API posts traces to, exactly as registered, or `null` if
     the destination doesn't have one.
 
-    When it is `null`, the API posts traces to `endpoint_url` with `/v1/traces`
-    appended.
+    When it is `null`, the API posts traces to the destination's `endpoint_url` with
+    `/v1/traces` appended.
     """
 
     max_content_bytes: Optional[int] = None

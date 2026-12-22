@@ -36,8 +36,7 @@ class TelemetryDestinationCreateParams(TypedDict, total=False):
     Request headers that the API sends with every delivery, typically your
     collector's authentication header (for example `authorization`).
 
-    The API stores the values encrypted and never returns them. Reads show only
-    `header_names`.
+    The API never returns the values. Reads show only `header_names`.
 
     At most 20 headers. Names are at most 128 characters. Two names can't differ
     only in case. Values are printable ASCII, at most 4,096 characters, and can't
@@ -48,14 +47,11 @@ class TelemetryDestinationCreateParams(TypedDict, total=False):
     this check, `_` in a name counts as `-`.
     """
 
-    traces: BetaTelemetryDestinationTracesParams
+    traces: Optional[BetaTelemetryDestinationTracesParams]
     """The settings for the traces that the destination receives.
 
     If you leave it out, every setting takes its default.
     """
 
     betas: List[AnthropicBetaParam]
-    """
-    This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-    in this header.
-    """
+    """Optional header to specify the beta version(s) you want to use."""

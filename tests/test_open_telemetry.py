@@ -78,7 +78,7 @@ from anthropic.types import (
 )
 from anthropic._types import OpenTelemetryTraces, OpenTelemetryOptions, OpenTelemetryClientOption
 from anthropic._compat import PYDANTIC_V1, get_model_fields
-from anthropic._tracing import defined_query, is_content_query, global_tracer_provider_loads
+from anthropic._tracing import SPAN_ATTRIBUTES, defined_query, is_content_query, global_tracer_provider_loads
 from anthropic.types.beta import (
     BetaUsage,
     BetaContentBlock,
@@ -104,6 +104,7 @@ from anthropic.lib._tracing._content import (
     fit_content,
     set_content_attributes,
 )
+from anthropic.lib._tracing._response import FINAL_FROM_MESSAGE_DELTA
 from anthropic.lib._tracing._attributes import AttributeName
 
 from .utils import update_env
@@ -843,6 +844,13 @@ def events_up_to_message_delta() -> list[dict[str, Any]]:
     return [*events, {**message_delta, "usage": usage}]
 
 
+def events_before_message_delta() -> list[dict[str, Any]]:
+    """The events of a stream that ends before `message_delta`, whose `message_start` has every placeholder."""
+    start, *events = events_up_to_message_delta()[:-1]
+    usage = {**start["message"]["usage"], "output_tokens_details": {"thinking_tokens": 0}}
+    return [{**start, "message": {**start["message"], "usage": usage}}, *events]
+
+
 def assert_span_has_what_message_delta_gave(span: ReadableSpan, *, beta: bool) -> None:
     # The stream still ended early, which fails the span as before.
     assert span.status.status_code == StatusCode.ERROR
@@ -872,6 +880,14 @@ def assert_span_has_nothing_that_message_delta_gives(span: ReadableSpan) -> None
         "anthropic.usage.compaction.output_tokens",
     ):
         assert name not in attributes(span)
+
+
+def assert_span_has_no_sampling_attributes(span: ReadableSpan) -> None:
+    for name in ("gen_ai.request.temperature", "gen_ai.request.top_p", "gen_ai.request.top_k"):
+        assert name not in attributes(span), (
+            f"`{name}` is recorded. The Python SDK does not model `temperature`, `top_p` and `top_k`, so "
+            "`SPAN_ATTRIBUTES` (src/anthropic/_tracing.py) has no row for them."
+        )
 
 
 class TestCallSpans:
@@ -933,18 +949,28 @@ class TestCallSpans:
         assert "gen_ai.input.messages" not in attributes(span)
 
     @pytest.mark.respx(base_url=base_url)
-    def test_temperature_and_top_p_are_doubles(self, spans: Spans, respx_mock: MockRouter) -> None:
+    def test_sampling_fields_that_the_sdk_does_not_model_have_no_attribute(
+        self, spans: Spans, respx_mock: MockRouter
+    ) -> None:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
         client = make_client(spans)
 
-        create(client, extra_body={"temperature": 1, "top_p": 1})
+        create(client, extra_body={"temperature": 1, "top_p": 1, "top_k": 5})
 
-        span = spans.one("anthropic.messages.create")
-        # An exporter sends an `int` as an integer, and these two attributes are doubles.
-        assert isinstance(attributes(span)["gen_ai.request.temperature"], float)
-        assert isinstance(attributes(span)["gen_ai.request.top_p"], float)
-        assert attributes(span)["gen_ai.request.temperature"] == 1.0
-        assert attributes(span)["gen_ai.request.top_p"] == 1.0
+        assert json.loads(respx_mock.calls.last.request.content)["top_k"] == 5
+        assert_span_has_no_sampling_attributes(spans.one("anthropic.messages.create"))
+
+    @pytest.mark.respx(base_url=base_url)
+    async def test_async_sampling_fields_that_the_sdk_does_not_model_have_no_attribute(
+        self, spans: Spans, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=MESSAGE))
+        client = make_async_client(spans)
+
+        await create(client, extra_body={"temperature": 1, "top_p": 1, "top_k": 5})
+
+        assert json.loads(respx_mock.calls.last.request.content)["top_k"] == 5
+        assert_span_has_no_sampling_attributes(spans.one("anthropic.messages.create"))
 
     @pytest.mark.respx(base_url=base_url)
     def test_error_response(self, spans: Spans, respx_mock: MockRouter) -> None:
@@ -1102,10 +1128,11 @@ class TestCallSpans:
         client = make_client(spans, _strict_response_validation=False)
 
         results = client.messages.batches.results("msgbatch_1")
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             for _ in results:
                 pass
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.batches.results")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"
@@ -1565,7 +1592,7 @@ class TestCallSpans:
         client = make_client(spans)
 
         with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -1582,7 +1609,7 @@ class TestCallSpans:
         client = make_async_client(spans)
 
         async with create(client.with_streaming_response) as response:
-            with pytest.raises(httpx2.ReadError):
+            with pytest.raises(APIConnectionError):
                 await response.read()
 
         span = spans.one("anthropic.messages.create")
@@ -1975,7 +2002,11 @@ class TestCallSpans:
     @pytest.mark.parametrize("raw", [False, True], ids=["parsed", "raw"])
     @pytest.mark.respx(base_url=base_url)
     def test_compaction_tokens(self, raw: bool, content_mode: str, spans: Spans, respx_mock: MockRouter) -> None:
-        iterations = [iteration("compaction", 100, 20, 10, 5), iteration("message"), iteration("compaction", 200, 30)]
+        iterations = [
+            iteration("compaction", 100, 20, 10, 5),
+            iteration("message", 10, 5, 2, 3),
+            iteration("compaction", 200, 30),
+        ]
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=message_with(iterations)))
         client = make_client(spans, open_telemetry=spans.option(traces={"content_mode": content_mode}))
         messages: Any = client.beta.messages.with_raw_response if raw else client.beta.messages
@@ -2055,6 +2086,20 @@ class TestCallSpans:
             assert attributes(span)["gen_ai.usage.input_tokens"] == 15
             assert attributes(span)["gen_ai.usage.output_tokens"] == 5
 
+    @pytest.mark.parametrize("beta", [False, True], ids=["stable", "beta"])
+    @pytest.mark.respx(base_url=base_url)
+    def test_streamed_usage_counts_every_attempt(self, beta: bool, spans: Spans, respx_mock: MockRouter) -> None:
+        iterations = [iteration("message", 100, 20), {**iteration("fallback_message", 10, 5), "model": "claude-test"}]
+        events = stream_events()
+        events[4] = {**events[4], "usage": {"output_tokens": 5, "iterations": iterations}}
+        respx_mock.post("/v1/messages").mock(return_value=stream_response(events))
+        client = make_client(spans)
+
+        list(create(client.beta if beta else client, stream=True))
+
+        span = attributes(spans.one("anthropic.messages.create"))
+        assert (span["gen_ai.usage.input_tokens"], span["gen_ai.usage.output_tokens"]) == (110, 25)
+
     @pytest.mark.respx(base_url=base_url)
     async def test_async_streamed_compaction_tokens(self, spans: Spans, respx_mock: MockRouter) -> None:
         events = stream_events()
@@ -2110,7 +2155,7 @@ class TestCallSpans:
     def test_stream_ended_before_message_delta_has_nothing_that_message_delta_gives(
         self, beta: bool, helper: bool, spans: Spans, respx_mock: MockRouter
     ) -> None:
-        respx_mock.post("/v1/messages").mock(return_value=stream_response(events_up_to_message_delta()[:-1]))
+        respx_mock.post("/v1/messages").mock(return_value=stream_response(events_before_message_delta()))
         messages = messages_resource(make_client(spans), beta=beta)
 
         if helper:
@@ -2127,7 +2172,7 @@ class TestCallSpans:
     async def test_async_stream_ended_before_message_delta_has_nothing_that_message_delta_gives(
         self, beta: bool, helper: bool, spans: Spans, respx_mock: MockRouter
     ) -> None:
-        respx_mock.post("/v1/messages").mock(return_value=stream_response(events_up_to_message_delta()[:-1]))
+        respx_mock.post("/v1/messages").mock(return_value=stream_response(events_before_message_delta()))
         messages = messages_resource(make_async_client(spans), beta=beta)
 
         if helper:
@@ -2428,7 +2473,7 @@ class TestCallSpans:
             raw = create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len(list(stream)) == len(list(raw.parse())) == len(stream_events())
 
     @pytest.mark.respx(base_url=base_url)
@@ -2442,7 +2487,7 @@ class TestCallSpans:
             raw = await create(client.with_raw_response, stream=True)
 
             for response in (stream.response, raw.http_response):
-                assert type(response.stream).__module__.startswith("anthropic") == bool(traced)
+                assert hasattr(response.stream, "stream_observer") == bool(traced)
             assert len([event async for event in stream]) == len(stream_events())
             assert len([event async for event in await raw.parse()]) == len(stream_events())
 
@@ -3125,7 +3170,6 @@ class TestHttpAttributes:
         assert attributes(span)["http.route"] == "/v1/files/{file_id}"
         assert attributes(span)["server.address"] == "api.example.com"
         assert attributes(span)["server.port"] == 8443
-        # `?beta=true` is not a parameter that the endpoint defines, so there is no `url.query`.
         assert url_attributes(span) == {
             "url.scheme": "https",
             "url.path": "/proxy/v1/files/a%2Fb",
@@ -3363,12 +3407,12 @@ class TestHttpAttributes:
         [request] = requests(route)
         assert (
             request.url.query
-            == b"beta=true&tenant=t1&ids%5B%5D=file+1&ids%5B%5D=file_2&limit=5&trace=on&scope_id=a%26b&limit%5Bx%5D=1"
+            == b"tenant=t1&ids%5B%5D=file%201&ids%5B%5D=file_2&limit=5&trace=on&scope_id=a%26b&limit%5Bx%5D=1"
         )
         span = spans.one("anthropic.files.list")
         # What is left is as it was sent, in the order it was sent. A defined parameter stays however the caller set it.
         # `limit[x]` is no parameter of the endpoint, though `limit` is.
-        assert attributes(span)["url.query"] == "ids%5B%5D=file+1&ids%5B%5D=file_2&limit=5&scope_id=a%26b"
+        assert attributes(span)["url.query"] == "ids%5B%5D=file%201&ids%5B%5D=file_2&limit=5&scope_id=a%26b"
         assert attributes(span)["url.full"] == f"{base_url}/v1/files?" + attributes(span)["url.query"]
 
     @SYNC_AND_ASYNC
@@ -5755,10 +5799,11 @@ class TestContent:
         respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, stream=Dropped(), headers=headers))
         client = make_client(spans, open_telemetry=spans.option(traces={"content_mode": "content"}))
 
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             with client.messages.stream(**REQUEST) as stream:
                 stream.until_done()
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         span = spans.one("anthropic.messages.create")
         assert span.status.status_code == StatusCode.ERROR
         assert attributes(span)["error.type"] == "connection_error"
@@ -8141,6 +8186,7 @@ class TestTracingFailures:
     ) -> None:
         route = respx_mock.post().mock(return_value=httpx2.Response(200, json=MESSAGE))
         called_names: list[str] = []
+        await close_what_earlier_tests_left_suspended()
 
         def refuse(name: str) -> Callable[..., Any]:
             def function(*_args: object, **_kwargs: object) -> Any:
@@ -8167,6 +8213,22 @@ class TestTracingFailures:
 
         assert route.call_count == 3 * len(clients)
         assert called_names == []
+
+
+async def close_what_earlier_tests_left_suspended() -> None:
+    """Closes the generators that earlier tests of this process walked away from, such as a tool runner's.
+
+    Python closes one when it frees it, which can be during a later test, and a tool runner that closes calls
+    OpenTelemetry.
+    """
+    while True:
+        gc.collect()
+        # The event loop closes an asynchronous generator in a task, which it starts on its next turn.
+        await asyncio.sleep(0)
+        closing = asyncio.all_tasks() - {asyncio.current_task()}
+        if not closing:
+            return
+        await asyncio.wait(closing)
 
 
 def ask_for_global_tracer_provider_again() -> None:
@@ -8286,20 +8348,71 @@ def test_usage_fields_are_all_recorded_or_left_out(
     usage: type[pydantic.BaseModel], recorded: set[str], without_an_attribute: set[str]
 ) -> None:
     assert set(get_model_fields(usage)) == recorded | without_an_attribute, (
-        f"`{usage.__name__}` has changed. If the spans have an attribute for the new field, record it in "
-        "`set_message_attributes` (src/anthropic/lib/_tracing/_response.py). Then list it in this test."
+        f"`{usage.__name__}` has changed. If the spans have an attribute for the new field, the SDK's configuration "
+        "gives it one in `SPAN_ATTRIBUTES` (src/anthropic/_tracing.py), and a field of a compaction is read in "
+        "`set_usage_sums` (src/anthropic/lib/_tracing/_response.py). Then list it in this test."
     )
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
 def test_usage_iteration_types_are_all_recorded_or_left_out() -> None:
     compactions = {"compaction"}
-    in_the_totals = {"message", "advisor_message", "fallback_message"}
+    summed = {"message", "fallback_message"}
+    left_out = {"advisor_message"}
 
-    assert type_names(field_types(BetaUsage)["iterations"]) == compactions | in_the_totals, (
-        "`BetaUsage.iterations` has a new type of entry. `set_message_attributes` "
-        "(src/anthropic/lib/_tracing/_response.py) records only the `compaction` entries, whose tokens the usage's "
-        "totals leave out. Record the new entries there if the totals leave them out too. Then list the type here."
+    assert type_names(field_types(BetaUsage)["iterations"]) == compactions | summed | left_out, (
+        "`BetaUsage.iterations` has a new type of entry. If the spans count its tokens, the SDK's configuration adds "
+        "it to the `response_sums` of `SPAN_ATTRIBUTES` (src/anthropic/_tracing.py). Then list the type here."
+    )
+
+
+RESPONSE_PATHS_KNOWN_AT_MESSAGE_START: set[tuple[str, ...]] = {
+    ("id",),
+    ("model",),
+    ("usage", "input_tokens"),
+    ("usage", "cache_creation_input_tokens"),
+    ("usage", "cache_read_input_tokens"),
+    ("usage", "cache_creation", "ephemeral_5m_input_tokens"),
+    ("usage", "cache_creation", "ephemeral_1h_input_tokens"),
+    ("usage", "service_tier"),
+}
+"""The response paths of `anthropic.messages.create` that `message_start` already has the Message's value for."""
+
+
+def test_messages_create_response_paths_are_all_final_from_message_start_or_from_message_delta() -> None:
+    def under(path: tuple[str, ...], parent: tuple[str, ...]) -> bool:
+        return path[: len(parent)] == parent
+
+    table = SPAN_ATTRIBUTES["anthropic.messages.create"]
+    paths = {path for path, _ in table.get("response", {}).values()}
+    if sums := table.get("response_sums"):
+        paths |= {(*sums["otherwise"], *path) for summed in sums["attributes"].values() for path in summed}
+    from_delta = set(FINAL_FROM_MESSAGE_DELTA)
+
+    unclassified = {
+        path
+        for path in paths
+        if path not in RESPONSE_PATHS_KNOWN_AT_MESSAGE_START and not any(under(path, each) for each in from_delta)
+    }
+    assert not unclassified, (
+        f"`SPAN_ATTRIBUTES` (src/anthropic/_tracing.py) has new response paths: {sorted(unclassified)}. If "
+        "`message_start` has only a placeholder for one, add it to `FINAL_FROM_MESSAGE_DELTA` "
+        "(src/anthropic/lib/_tracing/_response.py), and to `RESPONSE_PATHS_KNOWN_AT_MESSAGE_START` here if not."
+    )
+
+    gone = (RESPONSE_PATHS_KNOWN_AT_MESSAGE_START - paths) | {
+        each for each in from_delta if not any(under(path, each) for path in paths)
+    }
+    assert not gone, (
+        f"`SPAN_ATTRIBUTES` (src/anthropic/_tracing.py) no longer has these response paths: {sorted(gone)}. Remove "
+        "them from `FINAL_FROM_MESSAGE_DELTA` (src/anthropic/lib/_tracing/_response.py) or from "
+        "`RESPONSE_PATHS_KNOWN_AT_MESSAGE_START` here."
+    )
+
+    both = {path for path in RESPONSE_PATHS_KNOWN_AT_MESSAGE_START if any(under(path, each) for each in from_delta)}
+    assert not both, (
+        f"`FINAL_FROM_MESSAGE_DELTA` (src/anthropic/lib/_tracing/_response.py) and "
+        f"`RESPONSE_PATHS_KNOWN_AT_MESSAGE_START` both have these response paths: {sorted(both)}."
     )
 
 
@@ -8361,22 +8474,22 @@ def test_tool_result_block_types_all_keep_their_fields_or_only_their_type(tool_r
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
 @pytest.mark.parametrize(
-    ("blocks", "keep_their_fields"),
+    ("blocks", "expected"),
     [
         ((ContentBlock, ContentBlockParam), {"web_search_result"}),
-        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text"}),
+        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text", "image"}),
     ],
     ids=["stable", "beta"],
 )
 def test_result_block_list_types_all_keep_their_fields_or_only_their_type(
-    blocks: tuple[Any, ...], keep_their_fields: set[str]
+    blocks: tuple[Any, ...], expected: set[str]
 ) -> None:
     in_lists: set[str] = set()
     for block in result_blocks(*blocks):
         for items in lists_in(field_types(block)["content"]):
             in_lists |= type_names(items)
 
-    assert in_lists == keep_their_fields, (
+    assert in_lists == expected, (
         "The `content` of a server tool's or an MCP tool's result block can be a list of a new type of block. "
         "`result_block_content` (src/anthropic/lib/_tracing/_content.py) keeps only the `type` of a block in a list "
         "that it does not know. Keep the new block's fields there if the spans should have them. Then list its type "

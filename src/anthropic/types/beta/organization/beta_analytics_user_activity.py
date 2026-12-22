@@ -8,26 +8,11 @@ from .beta_analytics_cowork_metrics import BetaAnalyticsCoworkMetrics
 from .beta_analytics_design_metrics import BetaAnalyticsDesignMetrics
 from .beta_analytics_office_metrics import BetaAnalyticsOfficeMetrics
 from .beta_analytics_science_metrics import BetaAnalyticsScienceMetrics
+from .beta_analytics_claude_tag_metrics import BetaAnalyticsClaudeTagMetrics
 from .beta_analytics_claude_code_metrics import BetaAnalyticsClaudeCodeMetrics
-from .beta_analytics_chat_cowork_unified_chat_metrics import BetaAnalyticsChatCoworkUnifiedChatMetrics
-from .beta_analytics_chat_cowork_unified_sessions_metrics import BetaAnalyticsChatCoworkUnifiedSessionsMetrics
+from .beta_analytics_chat_cowork_unified_metrics import BetaAnalyticsChatCoworkUnifiedMetrics
 
-__all__ = ["BetaAnalyticsUserActivity", "ChatCoworkUnifiedMetrics"]
-
-
-class ChatCoworkUnifiedMetrics(BaseModel):
-    """
-    Activity recorded while the member had Chat and Cowork unified (Cowork's features inside claude.ai chat) turned on, split into `chat` (chat activity) and `sessions` (Cowork activity). Omitted from the response on deployments that do not offer Chat and Cowork unified.
-    """
-
-    chat: BetaAnalyticsChatCoworkUnifiedChatMetrics
-    """Chat activity recorded while members had Chat and Cowork unified turned on."""
-
-    sessions: BetaAnalyticsChatCoworkUnifiedSessionsMetrics
-    """
-    Cowork session activity recorded while members had Chat and Cowork unified
-    turned on.
-    """
+__all__ = ["BetaAnalyticsUserActivity"]
 
 
 class BetaAnalyticsUserActivity(BaseModel):
@@ -36,14 +21,56 @@ class BetaAnalyticsUserActivity(BaseModel):
     chat_metrics: BetaAnalyticsChatMetrics
     """Claude.ai activity metrics for a single user on a given day."""
 
+    claude_apps_tagged_request_count: Optional[int] = None
+    """
+    Number of the user's requests to Claude models that ran under a tag, across all
+    products. A request in a project counts if the project has a tag. Any other
+    request counts if its chat or session has one. A recent day's count can still
+    grow. Null if tags aren't available to the organization, the date range is over
+    31 days, rows are grouped, the request filters by `rbac_group_id` or
+    `project_id`, or the counts can't be read.
+    """
+
     claude_code_metrics: BetaAnalyticsClaudeCodeMetrics
     """Claude Code activity metrics for a single user on a given day."""
+
+    connector_file_download_count: Optional[int] = None
+    """Number of completed connector file downloads by the user, into any product.
+
+    File content that a connector takes or returns inside a tool call does not
+    count, which leaves out the Google Drive, Gmail and Microsoft 365 connectors. A
+    transfer on a day when the user had no other activity is not reported. Null if
+    the organization has a customer-managed encryption key, on a row filtered by
+    project, when no covered day was measured, and when the value cannot be read for
+    the request. Counted from 2026-12-14; a date range that starts earlier covers
+    only the days since.
+    """
+
+    connector_file_upload_count: Optional[int] = None
+    """Number of completed connector file uploads by the user, from any product.
+
+    File content that a connector takes or returns inside a tool call does not
+    count, which leaves out the Google Drive, Gmail and Microsoft 365 connectors. A
+    transfer on a day when the user had no other activity is not reported. Null if
+    the organization has a customer-managed encryption key, on a row filtered by
+    project, when no covered day was measured, and when the value cannot be read for
+    the request. Counted from 2026-12-14; a date range that starts earlier covers
+    only the days since.
+    """
 
     cowork_metrics: BetaAnalyticsCoworkMetrics
     """Cowork activity metrics for a single user on a given day."""
 
     design_metrics: BetaAnalyticsDesignMetrics
     """Claude Design activity metrics for a single user on a given day."""
+
+    distinct_user_count: Optional[int] = None
+    """Number of distinct active users represented by this row.
+
+    Only set for grouped rollups (`group_by[]`); null for per-user rows. In
+    date-range mode, recomputed as an exact distinct count of the group's active
+    members over the requested window, never a sum of per-day values.
+    """
 
     office_metrics: BetaAnalyticsOfficeMetrics
     """
@@ -54,23 +81,26 @@ class BetaAnalyticsUserActivity(BaseModel):
     science_metrics: BetaAnalyticsScienceMetrics
     """Claude Science activity metrics for a single user on a given day."""
 
+    user: Optional[BetaAnalyticsUser] = None
+    """The user this row describes. Null on rows aggregated across users."""
+
     web_search_count: int
     """Number of web searches performed"""
 
-    chat_cowork_unified_metrics: Optional[ChatCoworkUnifiedMetrics] = None
+    chat_cowork_unified_metrics: Optional[BetaAnalyticsChatCoworkUnifiedMetrics] = None
     """
     Activity recorded while the member had Chat and Cowork unified (Cowork's
     features inside claude.ai chat) turned on, split into `chat` (chat activity) and
-    `sessions` (Cowork activity). Omitted from the response on deployments that do
-    not offer Chat and Cowork unified.
+    `sessions` (Cowork activity). Omitted from the response where Chat and Cowork
+    unified is not available.
     """
 
-    distinct_user_count: Optional[int] = None
-    """Number of distinct active users represented by this row.
+    claude_tag_metrics: Optional[BetaAnalyticsClaudeTagMetrics] = None
+    """Claude Tag activity in Slack by a user who has linked a Claude account.
 
-    Only set for grouped rollups (`group_by[]`); null for per-user rows. In
-    date-range mode, recomputed as an exact distinct count of the group's active
-    members over the requested window, never a sum of per-day values.
+    Activity by Slack users who have not linked an account appears only in the
+    `/summaries` Claude Tag counts, so these rows do not add up to those counts.
+    Omitted from the response on deployments that do not offer Claude Tag reporting.
     """
 
     last_activity_date: Optional[date] = None
@@ -99,6 +129,3 @@ class BetaAnalyticsUserActivity(BaseModel):
     is available. Null if the group has been deleted or its name could not be
     resolved; `rbac_group_id` remains the stable key.
     """
-
-    user: Optional[BetaAnalyticsUser] = None
-    """The user this row describes. Null on rows aggregated across users."""

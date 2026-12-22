@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any, Dict, Mapping, TypeVar, cast
 from typing_extensions import Literal
 
+from .._types import Headers
+
 __all__ = [
     "STAINLESS_HELPER_HEADER",
     "STAINLESS_HELPER_METHOD_HEADER",
@@ -18,6 +20,7 @@ __all__ = [
     "HELPER_METHOD_STREAM",
     "StainlessHelperHeaderValue",
     "helper_header",
+    "has_helper",
     "tag_helper",
     "get_helper_tag",
     "carry_helper_tag",
@@ -46,6 +49,7 @@ HELPER_METHOD_STREAM = "stream"
 
 
 StainlessHelperHeaderValue = Literal[
+    "auto-resume-middleware",
     "beta.messages.parse",
     "BetaToolRunner",
     "browser-toolset",
@@ -59,6 +63,7 @@ StainlessHelperHeaderValue = Literal[
     "mcp_resource_to_content",
     "mcp_resource_to_file",
     "mcp_tool",
+    "message-thread",
     "messages.parse",
     "session-tool-runner",
 ]
@@ -79,6 +84,12 @@ def helper_header(value: StainlessHelperHeaderValue) -> dict[str, str]:
     Typing keeps the value drawn from the closed vocabulary above.
     """
     return {STAINLESS_HELPER_HEADER: value}
+
+
+def has_helper(headers: Headers, value: StainlessHelperHeaderValue) -> bool:
+    """Whether the `x-stainless-helper` header in `headers` includes `value`."""
+    helpers = ",".join(str(header) for name, header in headers.items() if name.lower() == STAINLESS_HELPER_HEADER)
+    return value in [helper.strip() for helper in helpers.split(",")]
 
 
 _HELPER_ATTR = "_stainless_helper"

@@ -20,7 +20,6 @@ from typing import (
 )
 from typing_extensions import Awaitable, ParamSpec, override, get_origin
 
-import anyio
 import httpx2
 import pydantic
 
@@ -28,7 +27,15 @@ from ._types import NoneType
 from ._utils import is_given, extract_type_arg, is_annotated_type, is_type_alias_type, extract_type_var_from_base
 from ._models import BaseModel, is_basemodel, add_response_ids
 from ._constants import RAW_RESPONSE_HEADER, OVERRIDE_CAST_TO_HEADER
-from ._streaming import Stream, AsyncStream, is_stream_class_type, extract_stream_chunk_type
+from ._secure_fs import TrustedPath, write_download_file, async_write_download_file
+from ._streaming import (
+    Stream,
+    AsyncStream,
+    iter_response_bytes,
+    is_stream_class_type,
+    async_iter_response_bytes,
+    extract_stream_chunk_type,
+)
 from ._exceptions import AnthropicError, APIResponseValidationError
 from ._utils._typing import is_union_type
 from ._decoders.jsonl import JSONLDecoder, AsyncJSONLDecoder
@@ -134,6 +141,8 @@ class BaseAPIResponse(Generic[R]):
         if is_type_alias_type(cast_to):
             cast_to = cast_to.__value__  # type: ignore[unreachable]
 
+        annotated_cast_to = cast_to
+
         # unwrap `Annotated[T, ...]` -> `T`
         if cast_to and is_annotated_type(cast_to):
             cast_to = extract_type_arg(cast_to, 0)
@@ -145,7 +154,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[JSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.iter_bytes(chunk_size=64),
+                        raw_iterator=iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),
@@ -155,7 +164,7 @@ class BaseAPIResponse(Generic[R]):
                 return cast(
                     R,
                     cast("type[AsyncJSONLDecoder[Any]]", cast_to)(
-                        raw_iterator=self.http_response.aiter_bytes(chunk_size=64),
+                        raw_iterator=async_iter_response_bytes(self.http_response, self._client),
                         line_type=extract_type_arg(cast_to, 0),
                         http_response=self.http_response,
                     ),
@@ -197,7 +206,7 @@ class BaseAPIResponse(Generic[R]):
             return cast(
                 R,
                 stream_cls(
-                    cast_to=cast_to,
+                    cast_to=annotated_cast_to,
                     response=self.http_response,
                     client=cast(Any, self._client),
                     options=self._options,
@@ -270,7 +279,7 @@ class BaseAPIResponse(Generic[R]):
                 else:
                     return self._client._process_response_data(
                         data=data,
-                        cast_to=cast_to,  # type: ignore
+                        cast_to=annotated_cast_to,  # type: ignore
                         response=response,
                     )
 
@@ -290,7 +299,7 @@ class BaseAPIResponse(Generic[R]):
 
         return self._client._process_response_data(
             data=data,
-            cast_to=cast_to,  # type: ignore
+            cast_to=annotated_cast_to,  # type: ignore
             response=response,
         )
 
@@ -439,7 +448,7 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
             foo: str
 
 
-        obj = response.parse(to=MyModel)
+        obj = await response.parse(to=MyModel)
         print(obj.foo)
         ```
 
@@ -449,6 +458,8 @@ class AsyncAPIResponse(BaseAPIResponse[R]):
           - `list`
           - `Union`
           - `str`
+          - `int`
+          - `float`
           - `httpx2.Response`
         """
         cache_key = to if to is not None else self._cast_to
@@ -539,9 +550,7 @@ class BinaryAPIResponse(APIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes():
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -564,10 +573,7 @@ class AsyncBinaryAPIResponse(AsyncAPIResponse[bytes]):
         all at once then you should use `.with_streaming_response` when making
         the API request, e.g. `.with_streaming_response.get_binary_response()`
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes():
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(), if_exists="replace")
 
 
 class StreamedBinaryAPIResponse(APIResponse[bytes]):
@@ -581,9 +587,7 @@ class StreamedBinaryAPIResponse(APIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        with open(file, mode="wb") as f:
-            for data in self.iter_bytes(chunk_size):
-                f.write(data)
+        write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
@@ -597,10 +601,7 @@ class AsyncStreamedBinaryAPIResponse(AsyncAPIResponse[bytes]):
 
         Accepts a filename or any path-like object, e.g. pathlib.Path
         """
-        path = anyio.Path(file)
-        async with await path.open(mode="wb") as f:
-            async for data in self.iter_bytes(chunk_size):
-                await f.write(data)
+        await async_write_download_file(TrustedPath.trust(file), self.iter_bytes(chunk_size), if_exists="replace")
 
 
 class MissingStreamClassError(TypeError):
@@ -616,7 +617,7 @@ class StreamAlreadyConsumed(AnthropicError):
     been streamed.
 
     This can happen if you use a method like `.iter_lines()` and then attempt
-    to read th entire response body afterwards, e.g.
+    to read the entire response body afterwards, e.g.
 
     ```py
     response = await client.post(...)

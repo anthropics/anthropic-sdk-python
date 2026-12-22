@@ -17,8 +17,8 @@ class UserUsageReportListParams(TypedDict, total=False):
     starting_at: Required[Union[str, datetime]]
     """Start of range, inclusive.
 
-    RFC 3339 tz-aware. Must be within the last 365 days and no earlier than
-    2026-01-01T00:00:00Z.
+    RFC 3339 tz-aware. Must be no earlier than 2026-01-01T00:00:00Z and, on the
+    first page, on a UTC day no more than 456 days before the current UTC day.
     """
 
     bucket_width: Optional[Literal["1d", "1h", "1m"]]
@@ -28,16 +28,15 @@ class UserUsageReportListParams(TypedDict, total=False):
     may span several rows (one per time bucket with usage). The time bucket counts
     toward `limit`, so one page can return multiple rows for the same actor.
     `ending_at` is required when `bucket_width` is set, and with `bucket_width="1m"`
-    the range may span at most 24 hours. When omitted, each row aggregates the full
-    `[starting_at, ending_at)` range.
+    the range may span at most 24 hours. When omitted, each row aggregates the
+    requested range with `starting_at` and `ending_at` each rounded down to the
+    hour.
     """
 
     claude_tag_categories: Optional[List[BetaAnalyticsClaudeTagCategory]]
     """Filter to Claude Tag (Claude in Slack) usage in specific spend categories.
 
-    Usage with no category never matches. `dm` usage is reported under the user's
-    product rather than `claude-tag`, so combining this filter with
-    `products[]=claude-tag` excludes it. Use `group_by[]=claude_tag_category` to
+    Usage with no category never matches. Use `group_by[]=claude_tag_category` to
     break out per-category values.
     """
 
@@ -59,7 +58,8 @@ class UserUsageReportListParams(TypedDict, total=False):
     """End of range, exclusive.
 
     When omitted, defaults to the earlier of now and `starting_at` + 31 days. The
-    range may span at most 31 days.
+    range may span at most 31 days. A `starting_at` or `ending_at` in the last
+    second of a minute, such as 23:59:59, counts as the start of the next minute.
     """
 
     exclude_deleted_users: bool

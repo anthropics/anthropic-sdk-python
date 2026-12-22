@@ -6,6 +6,22 @@ from .apps import (
     AppsWithStreamingResponse,
     AsyncAppsWithStreamingResponse,
 )
+from .cost import (
+    Cost,
+    AsyncCost,
+    CostWithRawResponse,
+    AsyncCostWithRawResponse,
+    CostWithStreamingResponse,
+    AsyncCostWithStreamingResponse,
+)
+from .usage import (
+    Usage,
+    AsyncUsage,
+    UsageWithRawResponse,
+    AsyncUsageWithRawResponse,
+    UsageWithStreamingResponse,
+    AsyncUsageWithStreamingResponse,
+)
 from .users import (
     Users,
     AsyncUsers,
@@ -29,6 +45,14 @@ from .plugins import (
     AsyncPluginsWithRawResponse,
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
+)
+from .projects import (
+    Projects,
+    AsyncProjects,
+    ProjectsWithRawResponse,
+    AsyncProjectsWithRawResponse,
+    ProjectsWithStreamingResponse,
+    AsyncProjectsWithStreamingResponse,
 )
 from .analytics import (
     Analytics,
@@ -114,6 +138,12 @@ __all__ = [
     "AsyncAppsWithRawResponse",
     "AppsWithStreamingResponse",
     "AsyncAppsWithStreamingResponse",
+    "Projects",
+    "AsyncProjects",
+    "ProjectsWithRawResponse",
+    "AsyncProjectsWithRawResponse",
+    "ProjectsWithStreamingResponse",
+    "AsyncProjectsWithStreamingResponse",
     "Connectors",
     "AsyncConnectors",
     "ConnectorsWithRawResponse",
@@ -138,6 +168,18 @@ __all__ = [
     "AsyncArtifactsWithRawResponse",
     "ArtifactsWithStreamingResponse",
     "AsyncArtifactsWithStreamingResponse",
+    "Usage",
+    "AsyncUsage",
+    "UsageWithRawResponse",
+    "AsyncUsageWithRawResponse",
+    "UsageWithStreamingResponse",
+    "AsyncUsageWithStreamingResponse",
+    "Cost",
+    "AsyncCost",
+    "CostWithRawResponse",
+    "AsyncCostWithRawResponse",
+    "CostWithStreamingResponse",
+    "AsyncCostWithStreamingResponse",
     "UsageReport",
     "AsyncUsageReport",
     "UsageReportWithRawResponse",
