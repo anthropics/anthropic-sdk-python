@@ -1,19 +1,20 @@
-import sys
-import time
+import argparse
+from contextlib import closing
 
 import rich
 
 from anthropic import Anthropic
 
-client = Anthropic()
 
-try:
-    batch_id = sys.argv[1]
-except IndexError as exc:
-    raise RuntimeError("must specify a message batch ID, `python examples/batch_results.py msgbatch_123`") from exc
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Print the results of a completed message batch.")
+    parser.add_argument("batch_id", help="Message batch ID, for example msgbatch_123")
+    args = parser.parse_args()
 
-s = time.monotonic()
+    with Anthropic() as client, closing(client.messages.batches.results(args.batch_id)) as results:
+        for result in results:
+            rich.print(result)
 
-result_stream = client.messages.batches.results(batch_id)
-for result in result_stream:
-    rich.print(result)
+
+if __name__ == "__main__":
+    main()
