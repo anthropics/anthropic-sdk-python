@@ -7,6 +7,7 @@ from ..model_param import ModelParam
 from .beta_tool_param import BetaToolParam
 from .beta_message_param import BetaMessageParam
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_mcp_toolset_param import BetaMCPToolsetParam
 from .beta_tool_choice_param import BetaToolChoiceParam
@@ -166,6 +167,14 @@ class MessageCountTokensParams(TypedDict, total=False):
 
     output_config: BetaOutputConfigParam
     """Configuration options for the model's output, such as the output format."""
+
+    resumption: Optional[BetaResumptionParam]
+    """Accepted here so that you can count the request that continues a paused turn.
+
+    The request must match the paused request in the fields that this endpoint
+    accepts. The block that the token stands for is counted. Counting does not use
+    the token up.
+    """
 
     speed: Optional[Literal["standard", "fast"]]
     """The inference speed mode for this request.

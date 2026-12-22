@@ -11,6 +11,7 @@ from .parsed_beta_message import ResponseFormatT
 from .beta_fallbacks_param import BetaFallbacksParam
 from ..anthropic_beta_param import AnthropicBetaParam
 from .beta_container_params import BetaContainerParams
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_tool_union_param import BetaToolUnionParam
 from .beta_diagnostics_param import BetaDiagnosticsParam
@@ -232,6 +233,25 @@ class MessageCreateParamsBase(TypedDict, total=False):
 
     output_config: BetaOutputConfigParam
     """Configuration options for the model's output, such as the output format."""
+
+    resumption: Optional[BetaResumptionParam]
+    """
+    With `{"type": "enabled"}`, a response that stops at `max_tokens`, the server
+    timeout, `pause_turn` or a refusal leaves any incomplete block out of `content`,
+    and `stop_details.resumption` says whether a token continues the turn. After a
+    refusal, the token is for another model. `{"type": "disabled"}`, the default,
+    returns no token.
+    """
+
+    server_timeout_minutes: Optional[int]
+    """How many minutes the server works on the request: an integer from 15 to 60.
+
+    The default is 60. The value is an upper bound and is not precise. A request
+    that is still running at the timeout ends in a `timeout_error`. With
+    `resumption` enabled, it ends with `stop_reason: "server_timeout"` instead,
+    unless it has no new output or the server cannot stop it cleanly. A client that
+    enables `resumption` can set its own timeout to the same value.
+    """
 
     service_tier: Literal["auto", "standard_only"]
     """

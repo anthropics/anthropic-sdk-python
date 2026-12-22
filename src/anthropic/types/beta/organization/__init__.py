@@ -98,6 +98,7 @@ from .beta_analytics_service_tier import BetaAnalyticsServiceTier as BetaAnalyti
 from .beta_analytics_tool_actions import BetaAnalyticsToolActions as BetaAnalyticsToolActions
 from .beta_anthropic_human_review import BetaAnthropicHumanReview as BetaAnthropicHumanReview
 from .beta_connector_system_actor import BetaConnectorSystemActor as BetaConnectorSystemActor
+from .beta_domain_read_only_error import BetaDomainReadOnlyError as BetaDomainReadOnlyError
 from .beta_inference_data_privacy import BetaInferenceDataPrivacy as BetaInferenceDataPrivacy
 from .beta_internal_storage_param import BetaInternalStorageParam as BetaInternalStorageParam
 from .beta_spend_limit_auto_raise import BetaSpendLimitAutoRaise as BetaSpendLimitAutoRaise
@@ -179,9 +180,12 @@ from .beta_analytics_report_user_actor import BetaAnalyticsReportUserActor as Be
 from .beta_analytics_time_bucket_width import BetaAnalyticsTimeBucketWidth as BetaAnalyticsTimeBucketWidth
 from .beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError as BetaAPIKeyScopeMissingError
 from .beta_aws_external_storage_config import BetaAWSExternalStorageConfig as BetaAWSExternalStorageConfig
+from .beta_bundle_limit_exceeded_error import BetaBundleLimitExceededError as BetaBundleLimitExceededError
 from .beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError as BetaCannotSignOutOwnerError
 from .beta_claude_tag_reply_mode_param import BetaClaudeTagReplyModeParam as BetaClaudeTagReplyModeParam
 from .beta_connector_unavailable_error import BetaConnectorUnavailableError as BetaConnectorUnavailableError
+from .beta_domain_already_exists_error import BetaDomainAlreadyExistsError as BetaDomainAlreadyExistsError
+from .beta_domain_limit_exceeded_error import BetaDomainLimitExceededError as BetaDomainLimitExceededError
 from .beta_gcp_external_storage_config import BetaGCPExternalStorageConfig as BetaGCPExternalStorageConfig
 from .beta_plugin_limit_exceeded_error import BetaPluginLimitExceededError as BetaPluginLimitExceededError
 from .beta_spend_limit_seat_tier_scope import BetaSpendLimitSeatTierScope as BetaSpendLimitSeatTierScope
@@ -227,6 +231,7 @@ from .beta_analytics_skill_cowork_metrics import BetaAnalyticsSkillCoworkMetrics
 from .beta_analytics_skill_office_metrics import BetaAnalyticsSkillOfficeMetrics as BetaAnalyticsSkillOfficeMetrics
 from .beta_connector_request_denied_error import BetaConnectorRequestDeniedError as BetaConnectorRequestDeniedError
 from .beta_connector_requires_setup_error import BetaConnectorRequiresSetupError as BetaConnectorRequiresSetupError
+from .beta_domain_read_only_error_details import BetaDomainReadOnlyErrorDetails as BetaDomainReadOnlyErrorDetails
 from .beta_plugin_installation_preference import BetaPluginInstallationPreference as BetaPluginInstallationPreference
 from .beta_repository_not_available_error import BetaRepositoryNotAvailableError as BetaRepositoryNotAvailableError
 from .beta_spend_limit_organization_scope import BetaSpendLimitOrganizationScope as BetaSpendLimitOrganizationScope
@@ -439,6 +444,9 @@ from .beta_analytics_usage_cost_product_filter import (
 from .beta_api_key_scope_missing_error_details import (
     BetaAPIKeyScopeMissingErrorDetails as BetaAPIKeyScopeMissingErrorDetails,
 )
+from .beta_bundle_limit_exceeded_error_details import (
+    BetaBundleLimitExceededErrorDetails as BetaBundleLimitExceededErrorDetails,
+)
 from .beta_cannot_sign_out_owner_error_details import (
     BetaCannotSignOutOwnerErrorDetails as BetaCannotSignOutOwnerErrorDetails,
 )
@@ -453,6 +461,12 @@ from .beta_claude_tag_writes_not_enabled_error import (
 )
 from .beta_connector_unavailable_error_details import (
     BetaConnectorUnavailableErrorDetails as BetaConnectorUnavailableErrorDetails,
+)
+from .beta_domain_already_exists_error_details import (
+    BetaDomainAlreadyExistsErrorDetails as BetaDomainAlreadyExistsErrorDetails,
+)
+from .beta_domain_limit_exceeded_error_details import (
+    BetaDomainLimitExceededErrorDetails as BetaDomainLimitExceededErrorDetails,
 )
 from .beta_inference_data_privacy_create_param import (
     BetaInferenceDataPrivacyCreateParam as BetaInferenceDataPrivacyCreateParam,
@@ -624,6 +638,9 @@ from .beta_telemetry_destination_workspaces_params import (
 )
 from .beta_analytics_federated_actor_azure_provider import (
     BetaAnalyticsFederatedActorAzureProvider as BetaAnalyticsFederatedActorAzureProvider,
+)
+from .beta_claude_tag_credentials_not_enabled_error import (
+    BetaClaudeTagCredentialsNotEnabledError as BetaClaudeTagCredentialsNotEnabledError,
 )
 from .beta_claude_tag_reply_mode_always_awake_param import (
     BetaClaudeTagReplyModeAlwaysAwakeParam as BetaClaudeTagReplyModeAlwaysAwakeParam,
@@ -825,6 +842,9 @@ from .beta_telemetry_destination_workspaces_include_params import (
 )
 from .beta_analytics_skill_chat_cowork_unified_chat_metrics import (
     BetaAnalyticsSkillChatCoworkUnifiedChatMetrics as BetaAnalyticsSkillChatCoworkUnifiedChatMetrics,
+)
+from .beta_claude_tag_credentials_not_enabled_error_details import (
+    BetaClaudeTagCredentialsNotEnabledErrorDetails as BetaClaudeTagCredentialsNotEnabledErrorDetails,
 )
 from .beta_organization_level_scoped_api_key_required_error import (
     BetaOrganizationLevelScopedAPIKeyRequiredError as BetaOrganizationLevelScopedAPIKeyRequiredError,

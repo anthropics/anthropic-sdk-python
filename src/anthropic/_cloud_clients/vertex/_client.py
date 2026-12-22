@@ -16,7 +16,6 @@ from ..._models import FinalRequestOptions
 from ..._version import __version__
 from ..._constants import ANTHROPIC_API_VERSION
 from ..._streaming import Stream, AsyncStream
-from ..._exceptions import AnthropicError
 from ..._middleware import MiddlewareInput
 from ..._base_client import (
     DEFAULT_MAX_RETRIES,
@@ -26,6 +25,7 @@ from ..._base_client import (
 )
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
+from .._unsupported_endpoints import reject_unsupported_endpoint
 
 if TYPE_CHECKING:
     from google.auth.credentials import Credentials as GoogleCredentials  # type: ignore
@@ -60,6 +60,13 @@ class BaseVertexClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
             return project_id
 
         return None
+
+    @override
+    def _prepare_url(self, url: str) -> httpx2.URL:
+        # The base URL usually ends in the `/v1` with which a raw request's path starts.
+        if url.startswith("/v1/") and self.base_url.path.endswith("/v1/"):
+            url = url.removeprefix("/v1")
+        return super()._prepare_url(url)
 
 
 class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClient):
@@ -450,9 +457,7 @@ def _prepare_options(input_options: FinalRequestOptions, *, project_id: str | No
         path = "/projects/{project_id}/locations/{region}/publishers/anthropic/models/count-tokens:rawPredict"
         options.url = request_path(path, project_id=project_id, region=region)
 
-    if options.url.startswith("/v1/messages/batches"):
-        raise AnthropicError("The Batch API is not supported in the Vertex client yet")
-
+    reject_unsupported_endpoint(options, "Vertex")
     return options
 
 

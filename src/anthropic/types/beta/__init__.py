@@ -31,6 +31,7 @@ from .beta_dream_status import BetaDreamStatus as BetaDreamStatus
 from .beta_organization import BetaOrganization as BetaOrganization
 from .beta_skill_params import BetaSkillParams as BetaSkillParams
 from .beta_skill_source import BetaSkillSource as BetaSkillSource
+from .beta_stop_details import BetaStopDetails as BetaStopDetails
 from .beta_tunnel_token import BetaTunnelToken as BetaTunnelToken
 from .beta_user_profile import BetaUserProfile as BetaUserProfile
 from .dream_list_params import DreamListParams as DreamListParams
@@ -86,6 +87,7 @@ from .beta_compaction_block import BetaCompactionBlock as BetaCompactionBlock
 from .beta_container_params import BetaContainerParams as BetaContainerParams
 from .beta_input_json_delta import BetaInputJSONDelta as BetaInputJSONDelta
 from .beta_iterations_usage import BetaIterationsUsage as BetaIterationsUsage
+from .beta_resumption_param import BetaResumptionParam as BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam as BetaTextBlockParam
 from .beta_tool_union_param import BetaToolUnionParam as BetaToolUnionParam
 from .message_create_params import MessageCreateParams as MessageCreateParams
@@ -116,6 +118,7 @@ from .beta_dream_error_object import BetaDreamErrorObject as BetaDreamErrorObjec
 from .beta_dream_model_config import BetaDreamModelConfig as BetaDreamModelConfig
 from .beta_mcp_tool_use_block import BetaMCPToolUseBlock as BetaMCPToolUseBlock
 from .beta_model_capabilities import BetaModelCapabilities as BetaModelCapabilities
+from .beta_pause_stop_details import BetaPauseStopDetails as BetaPauseStopDetails
 from .beta_self_hosted_config import BetaSelfHostedConfig as BetaSelfHostedConfig
 from .beta_server_tool_caller import BetaServerToolCaller as BetaServerToolCaller
 from .beta_tool_bash_20241022 import BetaToolBash20241022 as BetaToolBash20241022
@@ -177,6 +180,7 @@ from .beta_memory_tool_20250818 import BetaMemoryTool20250818 as BetaMemoryTool2
 from .beta_message_thread_param import BetaMessageThreadParam as BetaMessageThreadParam
 from .beta_message_tokens_count import BetaMessageTokensCount as BetaMessageTokensCount
 from .beta_refusal_stop_details import BetaRefusalStopDetails as BetaRefusalStopDetails
+from .beta_resumption_available import BetaResumptionAvailable as BetaResumptionAvailable
 from .beta_system_message_param import BetaSystemMessageParam as BetaSystemMessageParam
 from .beta_thinking_block_param import BetaThinkingBlockParam as BetaThinkingBlockParam
 from .beta_thinking_turns_param import BetaThinkingTurnsParam as BetaThinkingTurnsParam
@@ -194,7 +198,9 @@ from .beta_browser_scroll_config import BetaBrowserScrollConfig as BetaBrowserSc
 from .beta_compaction_capability import BetaCompactionCapability as BetaCompactionCapability
 from .beta_computer_member_input import BetaComputerMemberInput as BetaComputerMemberInput
 from .beta_computer_scroll_input import BetaComputerScrollInput as BetaComputerScrollInput
+from .beta_end_turn_stop_details import BetaEndTurnStopDetails as BetaEndTurnStopDetails
 from .beta_fallback_credit_usage import BetaFallbackCreditUsage as BetaFallbackCreditUsage
+from .beta_incomplete_text_block import BetaIncompleteTextBlock as BetaIncompleteTextBlock
 from .beta_mcp_tool_config_param import BetaMCPToolConfigParam as BetaMCPToolConfigParam
 from .beta_mcp_tool_result_block import BetaMCPToolResultBlock as BetaMCPToolResultBlock
 from .beta_message_content_param import BetaMessageContentParam as BetaMessageContentParam
@@ -203,6 +209,7 @@ from .beta_output_tokens_details import BetaOutputTokensDetails as BetaOutputTok
 from .beta_server_tool_use_block import BetaServerToolUseBlock as BetaServerToolUseBlock
 from .beta_thinking_config_param import BetaThinkingConfigParam as BetaThinkingConfigParam
 from .beta_tool_choice_any_param import BetaToolChoiceAnyParam as BetaToolChoiceAnyParam
+from .beta_tool_use_stop_details import BetaToolUseStopDetails as BetaToolUseStopDetails
 from .beta_user_profile_programs import BetaUserProfilePrograms as BetaUserProfilePrograms
 from .beta_web_fetch_block_param import BetaWebFetchBlockParam as BetaWebFetchBlockParam
 from .beta_web_fetch_url_sources import BetaWebFetchURLSources as BetaWebFetchURLSources
@@ -229,6 +236,7 @@ from .beta_managed_agents_advisor import BetaManagedAgentsAdvisor as BetaManaged
 from .beta_managed_agents_session import BetaManagedAgentsSession as BetaManagedAgentsSession
 from .beta_mcp_tool_listing_block import BetaMCPToolListingBlock as BetaMCPToolListingBlock
 from .beta_raw_message_stop_event import BetaRawMessageStopEvent as BetaRawMessageStopEvent
+from .beta_resumption_unavailable import BetaResumptionUnavailable as BetaResumptionUnavailable
 from .beta_thread_continue_params import BetaThreadContinueParams as BetaThreadContinueParams
 from .beta_tool_choice_auto_param import BetaToolChoiceAutoParam as BetaToolChoiceAutoParam
 from .beta_tool_choice_none_param import BetaToolChoiceNoneParam as BetaToolChoiceNoneParam
@@ -248,11 +256,13 @@ from .beta_browser_scroll_to_input import BetaBrowserScrollToInput as BetaBrowse
 from .beta_browser_toolset_configs import BetaBrowserToolsetConfigs as BetaBrowserToolsetConfigs
 from .beta_cache_control_ephemeral import BetaCacheControlEphemeral as BetaCacheControlEphemeral
 from .beta_compaction_config_param import BetaCompactionConfigParam as BetaCompactionConfigParam
+from .beta_compaction_stop_details import BetaCompactionStopDetails as BetaCompactionStopDetails
 from .beta_computer_hold_key_input import BetaComputerHoldKeyInput as BetaComputerHoldKeyInput
 from .beta_computer_tool_use_block import BetaComputerToolUseBlock as BetaComputerToolUseBlock
 from .beta_file_image_source_param import BetaFileImageSourceParam as BetaFileImageSourceParam
 from .beta_invalid_tag_value_error import BetaInvalidTagValueError as BetaInvalidTagValueError
 from .beta_managed_agents_schedule import BetaManagedAgentsSchedule as BetaManagedAgentsSchedule
+from .beta_max_tokens_stop_details import BetaMaxTokensStopDetails as BetaMaxTokensStopDetails
 from .beta_mcp_tool_default_config import BetaMCPToolDefaultConfig as BetaMCPToolDefaultConfig
 from .beta_mcp_tool_result_content import BetaMCPToolResultContent as BetaMCPToolResultContent
 from .beta_message_iteration_usage import BetaMessageIterationUsage as BetaMessageIterationUsage
@@ -262,6 +272,7 @@ from .beta_raw_message_delta_event import BetaRawMessageDeltaEvent as BetaRawMes
 from .beta_raw_message_start_event import BetaRawMessageStartEvent as BetaRawMessageStartEvent
 from .beta_redacted_thinking_block import BetaRedactedThinkingBlock as BetaRedactedThinkingBlock
 from .beta_server_tools_capability import BetaServerToolsCapability as BetaServerToolsCapability
+from .beta_stop_details_resumption import BetaStopDetailsResumption as BetaStopDetailsResumption
 from .beta_token_task_budget_param import BetaTokenTaskBudgetParam as BetaTokenTaskBudgetParam
 from .beta_tool_result_block_param import BetaToolResultBlockParam as BetaToolResultBlockParam
 from .beta_tool_uses_trigger_param import BetaToolUsesTriggerParam as BetaToolUsesTriggerParam
@@ -294,9 +305,11 @@ from .beta_dream_memory_store_input import BetaDreamMemoryStoreInput as BetaDrea
 from .beta_dream_model_config_param import BetaDreamModelConfigParam as BetaDreamModelConfigParam
 from .beta_fallback_credit_redeemed import BetaFallbackCreditRedeemed as BetaFallbackCreditRedeemed
 from .beta_fallback_refusal_trigger import BetaFallbackRefusalTrigger as BetaFallbackRefusalTrigger
+from .beta_incomplete_content_block import BetaIncompleteContentBlock as BetaIncompleteContentBlock
 from .beta_json_output_format_param import BetaJSONOutputFormatParam as BetaJSONOutputFormatParam
 from .beta_mcp_tool_use_block_param import BetaMCPToolUseBlockParam as BetaMCPToolUseBlockParam
 from .beta_raw_message_stream_event import BetaRawMessageStreamEvent as BetaRawMessageStreamEvent
+from .beta_resumption_enabled_param import BetaResumptionEnabledParam as BetaResumptionEnabledParam
 from .beta_server_tool_caller_param import BetaServerToolCallerParam as BetaServerToolCallerParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param as BetaToolBash20241022Param
 from .beta_tool_bash_20250124_param import BetaToolBash20250124Param as BetaToolBash20250124Param
@@ -330,11 +343,14 @@ from .beta_computer_mouse_move_input import BetaComputerMouseMoveInput as BetaCo
 from .beta_computer_screenshot_input import BetaComputerScreenshotInput as BetaComputerScreenshotInput
 from .beta_computer_scroll_direction import BetaComputerScrollDirection as BetaComputerScrollDirection
 from .beta_computer_toolset_20260801 import BetaComputerToolset20260801 as BetaComputerToolset20260801
+from .beta_incomplete_thinking_block import BetaIncompleteThinkingBlock as BetaIncompleteThinkingBlock
+from .beta_incomplete_tool_use_block import BetaIncompleteToolUseBlock as BetaIncompleteToolUseBlock
 from .beta_managed_agents_delta_type import BetaManagedAgentsDeltaType as BetaManagedAgentsDeltaType
 from .beta_managed_agents_deployment import BetaManagedAgentsDeployment as BetaManagedAgentsDeployment
 from .beta_managed_agents_effort_low import BetaManagedAgentsEffortLow as BetaManagedAgentsEffortLow
 from .beta_managed_agents_effort_max import BetaManagedAgentsEffortMax as BetaManagedAgentsEffortMax
 from .beta_managed_agents_multiagent import BetaManagedAgentsMultiagent as BetaManagedAgentsMultiagent
+from .beta_resumption_disabled_param import BetaResumptionDisabledParam as BetaResumptionDisabledParam
 from .beta_search_result_block_param import BetaSearchResultBlockParam as BetaSearchResultBlockParam
 from .beta_self_hosted_config_params import BetaSelfHostedConfigParams as BetaSelfHostedConfigParams
 from .beta_tool_text_editor_20241022 import BetaToolTextEditor20241022 as BetaToolTextEditor20241022
@@ -377,6 +393,7 @@ from .beta_managed_agents_start_event import BetaManagedAgentsStartEvent as Beta
 from .beta_memory_tool_20250818_param import BetaMemoryTool20250818Param as BetaMemoryTool20250818Param
 from .beta_output_behavior_create_new import BetaOutputBehaviorCreateNew as BetaOutputBehaviorCreateNew
 from .beta_response_tool_input_schema import BetaResponseToolInputSchema as BetaResponseToolInputSchema
+from .beta_stop_sequence_stop_details import BetaStopSequenceStopDetails as BetaStopSequenceStopDetails
 from .beta_tool_computer_use_20241022 import BetaToolComputerUse20241022 as BetaToolComputerUse20241022
 from .beta_tool_computer_use_20250124 import BetaToolComputerUse20250124 as BetaToolComputerUse20250124
 from .beta_tool_computer_use_20251124 import BetaToolComputerUse20251124 as BetaToolComputerUse20251124
@@ -422,6 +439,7 @@ from .beta_managed_agents_trigger_type import BetaManagedAgentsTriggerType as Be
 from .beta_mcp_tool_result_image_block import BetaMCPToolResultImageBlock as BetaMCPToolResultImageBlock
 from .beta_report_page_too_large_error import BetaReportPageTooLargeError as BetaReportPageTooLargeError
 from .beta_response_tool_removal_block import BetaResponseToolRemovalBlock as BetaResponseToolRemovalBlock
+from .beta_server_timeout_stop_details import BetaServerTimeoutStopDetails as BetaServerTimeoutStopDetails
 from .beta_server_tool_caller_20260120 import BetaServerToolCaller20260120 as BetaServerToolCaller20260120
 from .beta_server_tool_use_block_param import BetaServerToolUseBlockParam as BetaServerToolUseBlockParam
 from .beta_tool_change_tool_definition import BetaToolChangeToolDefinition as BetaToolChangeToolDefinition
@@ -478,6 +496,7 @@ from .beta_browser_toolset_configs_param import BetaBrowserToolsetConfigsParam a
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam as BetaCacheControlEphemeralParam
 from .beta_computer_left_mouse_up_config import BetaComputerLeftMouseUpConfig as BetaComputerLeftMouseUpConfig
 from .beta_context_management_capability import BetaContextManagementCapability as BetaContextManagementCapability
+from .beta_incomplete_mcp_tool_use_block import BetaIncompleteMCPToolUseBlock as BetaIncompleteMCPToolUseBlock
 from .beta_managed_agents_advisor_params import BetaManagedAgentsAdvisorParams as BetaManagedAgentsAdvisorParams
 from .beta_managed_agents_deployment_run import BetaManagedAgentsDeploymentRun as BetaManagedAgentsDeploymentRun
 from .beta_mcp_tool_default_config_param import BetaMCPToolDefaultConfigParam as BetaMCPToolDefaultConfigParam
@@ -520,6 +539,7 @@ from .beta_managed_agents_deleted_session import BetaManagedAgentsDeletedSession
 from .beta_managed_agents_mcp_tool_config import BetaManagedAgentsMCPToolConfig as BetaManagedAgentsMCPToolConfig
 from .beta_managed_agents_schedule_params import BetaManagedAgentsScheduleParams as BetaManagedAgentsScheduleParams
 from .beta_managed_agents_trigger_context import BetaManagedAgentsTriggerContext as BetaManagedAgentsTriggerContext
+from .beta_resumption_token_invalid_error import BetaResumptionTokenInvalidError as BetaResumptionTokenInvalidError
 from .beta_thinking_config_adaptive_param import BetaThinkingConfigAdaptiveParam as BetaThinkingConfigAdaptiveParam
 from .beta_thinking_config_disabled_param import BetaThinkingConfigDisabledParam as BetaThinkingConfigDisabledParam
 from .beta_tool_search_tool_bm25_20251119 import BetaToolSearchToolBm25_20251119 as BetaToolSearchToolBm25_20251119
@@ -555,7 +575,10 @@ from .beta_managed_agents_grep_tool_config import BetaManagedAgentsGrepToolConfi
 from .beta_managed_agents_read_tool_config import BetaManagedAgentsReadToolConfig as BetaManagedAgentsReadToolConfig
 from .beta_organization_not_eligible_error import BetaOrganizationNotEligibleError as BetaOrganizationNotEligibleError
 from .beta_output_behavior_update_existing import BetaOutputBehaviorUpdateExisting as BetaOutputBehaviorUpdateExisting
+from .beta_refusal_stop_details_resumption import BetaRefusalStopDetailsResumption as BetaRefusalStopDetailsResumption
 from .beta_response_browser_tool_use_block import BetaResponseBrowserToolUseBlock as BetaResponseBrowserToolUseBlock
+from .beta_resumption_token_required_error import BetaResumptionTokenRequiredError as BetaResumptionTokenRequiredError
+from .beta_resumption_token_unusable_error import BetaResumptionTokenUnusableError as BetaResumptionTokenUnusableError
 from .beta_tool_search_tool_regex_20251119 import BetaToolSearchToolRegex20251119 as BetaToolSearchToolRegex20251119
 from .beta_tool_text_editor_20241022_param import BetaToolTextEditor20241022Param as BetaToolTextEditor20241022Param
 from .beta_tool_text_editor_20250124_param import BetaToolTextEditor20250124Param as BetaToolTextEditor20250124Param
@@ -588,6 +611,7 @@ from .beta_fallback_message_iteration_usage import (
     BetaFallbackMessageIterationUsage as BetaFallbackMessageIterationUsage,
 )
 from .beta_human_review_not_available_error import BetaHumanReviewNotAvailableError as BetaHumanReviewNotAvailableError
+from .beta_incomplete_server_tool_use_block import BetaIncompleteServerToolUseBlock as BetaIncompleteServerToolUseBlock
 from .beta_invalid_config_type_change_error import BetaInvalidConfigTypeChangeError as BetaInvalidConfigTypeChangeError
 from .beta_legal_attestation_required_error import (
     BetaLegalAttestationRequiredError as BetaLegalAttestationRequiredError,
@@ -608,6 +632,9 @@ from .beta_managed_agents_write_tool_config import BetaManagedAgentsWriteToolCon
 from .beta_output_behavior_create_new_param import BetaOutputBehaviorCreateNewParam as BetaOutputBehaviorCreateNewParam
 from .beta_request_tool_removal_block_param import BetaRequestToolRemovalBlockParam as BetaRequestToolRemovalBlockParam
 from .beta_response_computer_tool_use_block import BetaResponseComputerToolUseBlock as BetaResponseComputerToolUseBlock
+from .beta_resumption_request_changed_error import (
+    BetaResumptionRequestChangedError as BetaResumptionRequestChangedError,
+)
 from .beta_tool_change_tool_reference_param import BetaToolChangeToolReferenceParam as BetaToolChangeToolReferenceParam
 from .beta_tool_computer_use_20241022_param import BetaToolComputerUse20241022Param as BetaToolComputerUse20241022Param
 from .beta_tool_computer_use_20250124_param import BetaToolComputerUse20250124Param as BetaToolComputerUse20250124Param
@@ -887,6 +914,9 @@ from .beta_response_browser_key_tool_use_block import (
 from .beta_response_tool_change_tool_reference import (
     BetaResponseToolChangeToolReference as BetaResponseToolChangeToolReference,
 )
+from .beta_resumption_available_on_other_model import (
+    BetaResumptionAvailableOnOtherModel as BetaResumptionAvailableOnOtherModel,
+)
 from .beta_thinking_config_between_tools_param import (
     BetaThinkingConfigBetweenToolsParam as BetaThinkingConfigBetweenToolsParam,
 )
@@ -1142,6 +1172,12 @@ from .beta_managed_agents_session_resource_config import (
 from .beta_response_browser_scroll_tool_use_block import (
     BetaResponseBrowserScrollToolUseBlock as BetaResponseBrowserScrollToolUseBlock,
 )
+from .beta_resumption_token_invalid_error_details import (
+    BetaResumptionTokenInvalidErrorDetails as BetaResumptionTokenInvalidErrorDetails,
+)
+from .beta_schema_enforcement_failed_stop_details import (
+    BetaSchemaEnforcementFailedStopDetails as BetaSchemaEnforcementFailedStopDetails,
+)
 from .beta_user_profile_enforcement_action_reason import (
     BetaUserProfileEnforcementActionReason as BetaUserProfileEnforcementActionReason,
 )
@@ -1229,6 +1265,12 @@ from .beta_response_computer_scroll_tool_use_block import (
 from .beta_response_tool_change_mcp_tool_reference import (
     BetaResponseToolChangeMCPToolReference as BetaResponseToolChangeMCPToolReference,
 )
+from .beta_resumption_token_required_error_details import (
+    BetaResumptionTokenRequiredErrorDetails as BetaResumptionTokenRequiredErrorDetails,
+)
+from .beta_resumption_token_unusable_error_details import (
+    BetaResumptionTokenUnusableErrorDetails as BetaResumptionTokenUnusableErrorDetails,
+)
 from .beta_tool_change_mcp_toolset_reference_param import (
     BetaToolChangeMCPToolsetReferenceParam as BetaToolChangeMCPToolsetReferenceParam,
 )
@@ -1300,6 +1342,12 @@ from .beta_response_browser_hold_key_tool_use_block import (
 )
 from .beta_response_browser_navigate_tool_use_block import (
     BetaResponseBrowserNavigateToolUseBlock as BetaResponseBrowserNavigateToolUseBlock,
+)
+from .beta_resumption_request_changed_error_details import (
+    BetaResumptionRequestChangedErrorDetails as BetaResumptionRequestChangedErrorDetails,
+)
+from .beta_resumption_token_check_unavailable_error import (
+    BetaResumptionTokenCheckUnavailableError as BetaResumptionTokenCheckUnavailableError,
 )
 from .beta_webhook_deployment_run_failed_event_data import (
     BetaWebhookDeploymentRunFailedEventData as BetaWebhookDeploymentRunFailedEventData,
@@ -1399,6 +1447,9 @@ from .beta_managed_agents_session_async_tools_enabled import (
 )
 from .beta_managed_agents_web_fetch_url_source_except import (
     BetaManagedAgentsWebFetchURLSourceExcept as BetaManagedAgentsWebFetchURLSourceExcept,
+)
+from .beta_model_context_window_exceeded_stop_details import (
+    BetaModelContextWindowExceededStopDetails as BetaModelContextWindowExceededStopDetails,
 )
 from .beta_response_browser_form_input_tool_use_block import (
     BetaResponseBrowserFormInputToolUseBlock as BetaResponseBrowserFormInputToolUseBlock,
@@ -1741,6 +1792,9 @@ from .beta_response_computer_left_click_drag_tool_use_block import (
 )
 from .beta_response_computer_left_mouse_down_tool_use_block import (
     BetaResponseComputerLeftMouseDownToolUseBlock as BetaResponseComputerLeftMouseDownToolUseBlock,
+)
+from .beta_resumption_token_check_unavailable_error_details import (
+    BetaResumptionTokenCheckUnavailableErrorDetails as BetaResumptionTokenCheckUnavailableErrorDetails,
 )
 from .beta_user_profile_policy_attestation_definition_param import (
     BetaUserProfilePolicyAttestationDefinitionParam as BetaUserProfilePolicyAttestationDefinitionParam,

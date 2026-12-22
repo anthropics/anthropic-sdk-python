@@ -47,6 +47,7 @@ from .types.shared.cmek_key_disabled_error import CMEKKeyDisabledError
 from .types.shared.cmek_not_approved_error import CMEKNotApprovedError
 from .types.shared.storage_not_ready_error import StorageNotReadyError
 from .types.thread_already_continued_error import ThreadAlreadyContinuedError
+from .types.beta_credential_read_only_error import BetaCredentialReadOnlyError
 from .types.beta_region_not_supported_error import BetaRegionNotSupportedError
 from .types.beta_request_body_timeout_error import BetaRequestBodyTimeoutError
 from .types.beta_storage_not_approved_error import BetaStorageNotApprovedError
@@ -65,6 +66,7 @@ from .types.shared.unsupported_charset_error import UnsupportedCharsetError
 from .types.thread_unsupported_request_error import ThreadUnsupportedRequestError
 from .types.beta.beta_approval_required_error import BetaApprovalRequiredError
 from .types.beta.beta_invalid_tag_value_error import BetaInvalidTagValueError
+from .types.beta_credential_host_in_use_error import BetaCredentialHostInUseError
 from .types.beta_external_key_not_found_error import BetaExternalKeyNotFoundError
 from .types.compaction_content_mismatch_error import CompactionContentMismatchError
 from .types.organization.already_member_error import AlreadyMemberError
@@ -77,19 +79,24 @@ from .types.compaction_signature_invalid_error import CompactionSignatureInvalid
 from .types.concurrent_membership_change_error import ConcurrentMembershipChangeError
 from .types.document_text_limit_exceeded_error import DocumentTextLimitExceededError
 from .types.api_key_requester_unconfirmed_error import APIKeyRequesterUnconfirmedError
+from .types.beta_credential_auth_required_error import BetaCredentialAuthRequiredError
 from .types.beta_gcp_project_not_verified_error import BetaGCPProjectNotVerifiedError
 from .types.shared.inference_geo_required_error import InferenceGeoRequiredError
 from .types.available_tools_limit_exceeded_error import AvailableToolsLimitExceededError
 from .types.beta.beta_environment_archived_error import BetaEnvironmentArchivedError
+from .types.beta_credential_already_exists_error import BetaCredentialAlreadyExistsError
+from .types.beta_credential_limit_exceeded_error import BetaCredentialLimitExceededError
 from .types.organization.plugin_name_taken_error import PluginNameTakenError
 from .types.shared.linked_billing_required_error import LinkedBillingRequiredError
 from .types.beta.beta_environment_not_found_error import BetaEnvironmentNotFoundError
 from .types.beta.beta_report_page_too_large_error import BetaReportPageTooLargeError
 from .types.beta_cmek_operation_unsupported_error import BetaCMEKOperationUnsupportedError
+from .types.beta_credential_host_restricted_error import BetaCredentialHostRestrictedError
 from .types.compaction_nothing_to_summarize_error import CompactionNothingToSummarizeError
 from .types.shared.cmek_context_unavailable_error import CMEKContextUnavailableError
 from .types.shared.cmek_key_network_blocked_error import CMEKKeyNetworkBlockedError
 from .types.beta.beta_too_many_report_groups_error import BetaTooManyReportGroupsError
+from .types.beta_credential_host_not_allowed_error import BetaCredentialHostNotAllowedError
 from .types.beta_remote_sessions_not_enabled_error import BetaRemoteSessionsNotEnabledError
 from .types.compaction_tool_changes_mismatch_error import CompactionToolChangesMismatchError
 from .types.shared.sandbox_egress_restricted_error import SandboxEgressRestrictedError
@@ -98,10 +105,13 @@ from .types.organization.external_key_changed_error import ExternalKeyChangedErr
 from .types.organization.key_profile_mismatch_error import KeyProfileMismatchError
 from .types.organization.registration_pending_error import RegistrationPendingError
 from .types.organization.user_profile_cleared_error import UserProfileClearedError
+from .types.beta.beta_resumption_token_invalid_error import BetaResumptionTokenInvalidError
 from .types.organization.compliance_api_in_use_error import ComplianceAPIInUseError
 from .types.organization.invite_already_exists_error import InviteAlreadyExistsError
 from .types.shared.claude_code_version_too_old_error import ClaudeCodeVersionTooOldError
 from .types.beta.beta_organization_not_eligible_error import BetaOrganizationNotEligibleError
+from .types.beta.beta_resumption_token_required_error import BetaResumptionTokenRequiredError
+from .types.beta.beta_resumption_token_unusable_error import BetaResumptionTokenUnusableError
 from .types.beta_external_key_provider_mismatch_error import BetaExternalKeyProviderMismatchError
 from .types.compaction_too_many_tool_references_error import CompactionTooManyToolReferencesError
 from .types.shared.contract_spend_limit_reached_error import ContractSpendLimitReachedError
@@ -111,6 +121,7 @@ from .types.user_profile_billing_not_authorized_error import UserProfileBillingN
 from .types.beta.beta_human_review_not_available_error import BetaHumanReviewNotAvailableError
 from .types.beta.beta_invalid_config_type_change_error import BetaInvalidConfigTypeChangeError
 from .types.beta.beta_legal_attestation_required_error import BetaLegalAttestationRequiredError
+from .types.beta.beta_resumption_request_changed_error import BetaResumptionRequestChangedError
 from .types.shared.request_body_encoding_invalid_error import RequestBodyEncodingInvalidError
 from .types.beta.beta_environment_create_disabled_error import BetaEnvironmentCreateDisabledError
 from .types.beta.beta_environment_update_disabled_error import BetaEnvironmentUpdateDisabledError
@@ -126,6 +137,7 @@ from .types.schema_compilation_rate_limit_exceeded_error import SchemaCompilatio
 from .types.shared.organization_type_not_supported_error import OrganizationTypeNotSupportedError
 from .types.shared.organization_url_fetch_disabled_error import OrganizationURLFetchDisabledError
 from .types.shared.workspace_human_review_disabled_error import WorkspaceHumanReviewDisabledError
+from .types.beta.organization.beta_domain_read_only_error import BetaDomainReadOnlyError
 from .types.organization.org_api_key_limit_exceeded_error import OrgAPIKeyLimitExceededError
 from .types.organization.workspace_policy_violation_error import WorkspacePolicyViolationError
 from .types.shared.organization_media_urls_disabled_error import OrganizationMediaURLsDisabledError
@@ -150,11 +162,15 @@ from .types.beta.organization.beta_rbac_group_not_found_error import BetaRBACGro
 from .types.beta.organization.beta_repository_read_only_error import BetaRepositoryReadOnlyError
 from .types.organization.external_key_validation_failed_error import ExternalKeyValidationFailedError
 from .types.organization.rbac_group_grants_owner_access_error import RBACGroupGrantsOwnerAccessError
+from .types.beta.beta_resumption_token_check_unavailable_error import BetaResumptionTokenCheckUnavailableError
 from .types.beta.organization.apps.beta_tag_key_archived_error import BetaTagKeyArchivedError
 from .types.beta.organization.apps.beta_tag_key_not_list_error import BetaTagKeyNotListError
 from .types.beta.organization.beta_api_key_scope_missing_error import BetaAPIKeyScopeMissingError
+from .types.beta.organization.beta_bundle_limit_exceeded_error import BetaBundleLimitExceededError
 from .types.beta.organization.beta_cannot_sign_out_owner_error import BetaCannotSignOutOwnerError
 from .types.beta.organization.beta_connector_unavailable_error import BetaConnectorUnavailableError
+from .types.beta.organization.beta_domain_already_exists_error import BetaDomainAlreadyExistsError
+from .types.beta.organization.beta_domain_limit_exceeded_error import BetaDomainLimitExceededError
 from .types.beta.organization.beta_plugin_limit_exceeded_error import BetaPluginLimitExceededError
 from .types.organization.storage_attached_during_archive_error import StorageAttachedDuringArchiveError
 from .types.organization.workspace_member_limit_exceeded_error import WorkspaceMemberLimitExceededError
@@ -206,6 +222,9 @@ from .types.beta.organization.beta_bundle_attachment_not_supported_error import 
 from .types.beta.organization.beta_cannot_sign_out_membership_admin_error import BetaCannotSignOutMembershipAdminError
 from .types.beta.organization.apps.beta_too_many_unlisted_tag_values_error import BetaTooManyUnlistedTagValuesError
 from .types.beta.organization.beta_cannot_sign_out_privileged_member_error import BetaCannotSignOutPrivilegedMemberError
+from .types.beta.organization.beta_claude_tag_credentials_not_enabled_error import (
+    BetaClaudeTagCredentialsNotEnabledError,
+)
 from .types.organization.cannot_invite_emails_with_unverified_domains_error import (
     CannotInviteEmailsWithUnverifiedDomainsError,
 )
@@ -273,6 +292,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "available_tools_limit_exceeded"): AvailableToolsLimitExceededError,
     (400, "baa_confirmation_required"): BAAConfirmationRequiredError,
     (400, "bundle_attachment_not_supported"): BetaBundleAttachmentNotSupportedError,
+    (400, "bundle_limit_exceeded"): BetaBundleLimitExceededError,
     (400, "bundle_on_call"): BetaBundleOnCallError,
     (400, "cannot_invite_emails_with_unverified_domains"): CannotInviteEmailsWithUnverifiedDomainsError,
     (400, "cannot_remove_last_member"): CannotRemoveLastMemberError,
@@ -300,7 +320,14 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "connector_request_denied"): BetaConnectorRequestDeniedError,
     (400, "connector_requires_setup"): BetaConnectorRequiresSetupError,
     (400, "connector_unavailable"): BetaConnectorUnavailableError,
+    (400, "credential_auth_required"): BetaCredentialAuthRequiredError,
+    (400, "credential_host_not_allowed"): BetaCredentialHostNotAllowedError,
+    (400, "credential_host_restricted"): BetaCredentialHostRestrictedError,
+    (400, "credential_limit_exceeded"): BetaCredentialLimitExceededError,
+    (400, "credential_read_only"): BetaCredentialReadOnlyError,
     (400, "document_text_limit_exceeded"): DocumentTextLimitExceededError,
+    (400, "domain_limit_exceeded"): BetaDomainLimitExceededError,
+    (400, "domain_read_only"): BetaDomainReadOnlyError,
     (400, "email_domain_not_allowed"): EmailDomainNotAllowedError,
     (400, "environment_archived"): BetaEnvironmentArchivedError,
     (400, "external_key_in_workspace_policy"): ExternalKeyInWorkspacePolicyError,
@@ -359,6 +386,10 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (400, "request_body_encoding_unsupported"): RequestBodyEncodingUnsupportedError,
     (400, "request_body_timeout"): BetaRequestBodyTimeoutError,
     (400, "request_json_values_limit_exceeded"): RequestJSONValuesLimitExceededError,
+    (400, "resumption_request_changed"): BetaResumptionRequestChangedError,
+    (400, "resumption_token_invalid"): BetaResumptionTokenInvalidError,
+    (400, "resumption_token_required"): BetaResumptionTokenRequiredError,
+    (400, "resumption_token_unusable"): BetaResumptionTokenUnusableError,
     (400, "scan_failed"): ScanFailedError,
     (400, "settings_document_limit_exceeded"): BetaSettingsDocumentLimitExceededError,
     (400, "settings_history_limit_exceeded"): BetaSettingsHistoryLimitExceededError,
@@ -405,6 +436,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (403, "cannot_sign_out_membership_admin"): BetaCannotSignOutMembershipAdminError,
     (403, "cannot_sign_out_owner"): BetaCannotSignOutOwnerError,
     (403, "cannot_sign_out_privileged_member"): BetaCannotSignOutPrivilegedMemberError,
+    (403, "claude_tag_credentials_not_enabled"): BetaClaudeTagCredentialsNotEnabledError,
     (403, "claude_tag_writes_not_enabled"): BetaClaudeTagWritesNotEnabledError,
     (403, "compliance_configuration_restricted"): BetaComplianceConfigurationRestrictedError,
     (403, "environment_create_disabled"): BetaEnvironmentCreateDisabledError,
@@ -430,6 +462,9 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (404, "slack_channel_set_up_environment_not_found"): BetaSlackChannelSetUpEnvironmentNotFoundError,
     (404, "thread_not_found"): ThreadNotFoundError,
     (409, "concurrent_membership_change"): ConcurrentMembershipChangeError,
+    (409, "credential_already_exists"): BetaCredentialAlreadyExistsError,
+    (409, "credential_host_in_use"): BetaCredentialHostInUseError,
+    (409, "domain_already_exists"): BetaDomainAlreadyExistsError,
     (409, "external_key_changed"): ExternalKeyChangedError,
     (409, "gcp_project_controlled_by_another_organization"): BetaGCPProjectControlledByAnotherOrganizationError,
     (409, "ip_allowlist_busy"): BetaIPAllowlistBusyError,
@@ -460,6 +495,7 @@ ERROR_CLASSES: dict[tuple[int, str | None], type[APIStatusError]] = {
     (503, "storage_not_ready"): StorageNotReadyError,
     (503, "workspace_created_incomplete"): WorkspaceCreatedIncompleteError,
     (529, "compaction_unavailable"): CompactionUnavailableError,
+    (529, "resumption_token_check_unavailable"): BetaResumptionTokenCheckUnavailableError,
 }
 
 

@@ -68,7 +68,7 @@ class BetaAbstractMemoryTool(BetaBuiltinFunctionTool):
     client = Anthropic()
     memory_tool = MyMemoryTool()
     message = client.beta.messages.tool_runner(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],
@@ -182,7 +182,7 @@ class BetaAsyncAbstractMemoryTool(BetaAsyncBuiltinFunctionTool):
     client = AsyncAnthropic()
     memory_tool = MyMemoryTool()
     message = await client.beta.messages.tool_runner(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         messages=[{"role": "user", "content": "Remember that I like coffee"}],
         tools=[memory_tool],

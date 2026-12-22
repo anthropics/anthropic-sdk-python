@@ -7,10 +7,11 @@ from .beta_usage import BetaUsage
 from .beta_container import BetaContainer
 from .beta_diagnostics import BetaDiagnostics
 from .beta_stop_reason import BetaStopReason
+from .beta_stop_details import BetaStopDetails
 from .beta_content_block import BetaContentBlock
 from .beta_input_transformation import BetaInputTransformation
-from .beta_refusal_stop_details import BetaRefusalStopDetails
 from .beta_assistant_message_param import BetaAssistantMessageParam
+from .beta_incomplete_content_block import BetaIncompleteContentBlock
 from .beta_context_management_response import BetaContextManagementResponse
 
 __all__ = ["BetaMessage"]
@@ -90,7 +91,7 @@ class BetaMessage(BaseModel):
     This will always be `"assistant"`.
     """
 
-    stop_details: Optional[BetaRefusalStopDetails] = None
+    stop_details: Optional[BetaStopDetails] = None
     """Structured information about why model output stopped.
 
     This is `null` when the `stop_reason` has no additional detail to report.
@@ -147,6 +148,14 @@ class BetaMessage(BaseModel):
 
     Total input tokens in a request is the summation of `input_tokens`,
     `cache_creation_input_tokens`, and `cache_read_input_tokens`.
+    """
+
+    incomplete_content: Optional[List[BetaIncompleteContentBlock]] = None
+    """
+    The block that was left out of `content` because the response stopped before the
+    block finished. `[]` when no block was left out or the block is not shown, and
+    in `message_start`: a streaming client builds the list from the block that
+    closes with `incomplete: true`. Do not send an item back in a request.
     """
 
     input_transformations: Optional[List[BetaInputTransformation]] = None

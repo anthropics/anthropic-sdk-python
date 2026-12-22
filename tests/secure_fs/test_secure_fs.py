@@ -384,6 +384,32 @@ async def test_a_call_that_asyncio_itself_cancels_ends_as_canceled_and_removes_w
     assert [os.listdir(base), Path(base + "/f").read_text(), open_descriptors(base)] == [["f"], "old", open_before]
 
 
+@pytest.mark.parametrize("kind", ["absolute", "relative", "child", "from_env"])
+async def test_uploads_and_downloads_go_up_from_where_a_link_leads(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "real/dir").mkdir(parents=True)
+    (tmp_path / "link").symlink_to("real/dir")
+    monkeypatch.setenv("SECURE_FS_FILE", "link/../f")
+    monkeypatch.chdir(tmp_path)
+    path = {
+        "absolute": trust(tmp_path / "link/../f"),
+        "relative": trust("link/../f"),
+        "child": trust("link/..").child("f"),
+        "from_env": S.TrustedPath.from_env("SECURE_FS_FILE"),
+    }[kind]
+    assert path is not None
+    monkeypatch.chdir(tmp_path / "real/dir")
+
+    S.write_download_file(path, [b"sync"], if_exists="replace")
+    with S.open_upload_file(path) as file:
+        assert file.read() == (tmp_path / "real/f").read_bytes() == b"sync"
+
+    await S.async_write_download_file(path, as_async([b"async"]), if_exists="replace")
+    async with await S.async_open_upload_file(path) as async_file:
+        assert await async_file.read() == (tmp_path / "real/f").read_bytes() == b"async"
+
+
 async def test_a_canceled_download_leaves_nothing_open(base: str) -> None:
     async def stuck_stream() -> AsyncIterator[bytes]:
         yield b"ab"

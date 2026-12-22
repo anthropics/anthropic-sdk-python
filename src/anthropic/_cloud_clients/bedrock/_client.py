@@ -19,7 +19,6 @@ from ..aws._auth import get_auth_headers
 from ..._constants import ANTHROPIC_API_VERSION
 from ..._streaming import Stream, SSEDecoder, AsyncStream
 from ...types.beta import BetaMessageTokensCount
-from ..._exceptions import AnthropicError
 from ..._middleware import MiddlewareInput
 from ..._base_client import (
     DEFAULT_MAX_RETRIES,
@@ -34,6 +33,7 @@ from ..._utils._json import openapi_dumps
 from ._stream_decoder import AWSEventStreamDecoder, to_sse_response
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
+from .._unsupported_endpoints import reject_unsupported_endpoint
 
 BETA_HEADER = "anthropic-beta"
 USER_PROFILE_ID_HEADER = "anthropic-user-profile-id"
@@ -116,8 +116,7 @@ def _prepare_options(input_options: FinalRequestOptions, custom_headers: Mapping
         if count_tokens:
             options.json_data = _count_tokens_body(options.json_data)
 
-    if options.url.startswith("/v1/messages/batches"):
-        raise AnthropicError("The Batch API is not supported in Bedrock yet")
+    reject_unsupported_endpoint(options, "Bedrock")
 
     return options
 

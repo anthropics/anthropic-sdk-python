@@ -426,6 +426,14 @@ class TestAPIRequest:
         assert request.stream_cls is None
         assert request.options is options
 
+    @pytest.mark.parametrize(
+        "url",
+        ["/v1/messages", "/v1/messages?beta=true", "https://api.anthropic.com/v1/messages?beta=true"],
+    )
+    def test_path(self, url: str) -> None:
+        request = APIRequest(options=FinalRequestOptions(method="post", url=url), cast_to=Message)
+        assert request.path == "/v1/messages"
+
     def test_headers_default_to_empty_mapping(self) -> None:
         options = FinalRequestOptions(method="get", url="/v1/models")
         request = APIRequest(options=options, cast_to=Message)

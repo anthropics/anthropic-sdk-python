@@ -18,6 +18,7 @@ from anthropic import (
     AsyncAnthropicVertex,
     AsyncAnthropicBedrock,
 )
+from anthropic._base_client import make_request_options
 from anthropic._cloud_clients.bedrock._mantle import USER_PROFILE_ID_BODY_PATHS
 
 MESSAGE_PARAMS: dict[str, Any] = {
@@ -140,10 +141,13 @@ async def test_messages_routes_are_all_handled(
     requests: list[httpx2.Request] = []
     send = getattr(platform_client(platform, sync, requests), http_method)
     body = {"body": dict(MESSAGE_PARAMS)} if http_method == "post" else {}
+    # A method states its route. Without one, this would be a raw request, which the client always sends.
+    options = make_request_options(span_route=path)
 
     # The client refuses a route that the platform does not serve.
     with contextlib.suppress(AnthropicError):
-        response = send(re.sub(r"\{\w+\}", "fake", path) + query, cast_to=httpx2.Response, **body)
+        url = re.sub(r"\{\w+\}", "fake", path) + query
+        response = send(url, cast_to=httpx2.Response, options=options, **body)
         if inspect.isawaitable(response):
             await response
 

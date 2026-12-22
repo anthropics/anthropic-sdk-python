@@ -19,7 +19,6 @@ from ..._middleware import MiddlewareInput
 from ..._base_client import DEFAULT_MAX_RETRIES, BaseClient
 from .._platform_client import copy_platform_client
 from .._extras._google_auth import refresh_credentials, load_default_credentials
-from .._unsupported_endpoints import reject_unsupported_endpoint
 
 # Bind the install-hint extra so a missing google-auth dep points users at
 # `pip install anthropic[google_cloud]` rather than the vertex extra.
@@ -403,8 +402,6 @@ class AnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.Client, Stream[Any]], An
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        reject_unsupported_endpoint(options, "Google Cloud")
-
         if not self._skip_auth and self._base_url_deferred:
             if self._project is None and self._token_provider is None:
                 # An ADC load also resolves the credentials' project; do it here —
@@ -640,8 +637,6 @@ class AsyncAnthropicGoogleCloud(BaseGoogleCloudClient[httpx2.AsyncClient, AsyncS
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        reject_unsupported_endpoint(options, "Google Cloud")
-
         if not self._skip_auth and self._base_url_deferred:
             if self._project is None and self._token_provider is None:
                 # An ADC load also resolves the credentials' project; do it here —

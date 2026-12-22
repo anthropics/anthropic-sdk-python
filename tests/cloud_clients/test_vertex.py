@@ -13,6 +13,7 @@ from google.auth.exceptions import TransportError
 from google.oauth2.credentials import Credentials
 
 from anthropic import (
+    AnthropicError,
     APIStatusError,
     AnthropicVertex,
     BadRequestError,
@@ -244,6 +245,16 @@ class TestAnthropicVertex:
         for call in calls:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
+
+    @pytest.mark.respx()
+    def test_batches_are_refused_unless_the_request_is_raw(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(url__regex=r".*/v1/messages/batches$").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+        with pytest.raises(AnthropicError, match="/v1/messages/batches"):
+            self.client.messages.batches.list()
+
+        assert respx_mock.calls.call_count == 0
+        assert self.client.get("/v1/messages/batches", cast_to=object) == {"data": []}
 
     def test_missing_resources(self) -> None:
         assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
@@ -776,6 +787,16 @@ class TestAsyncAnthropicVertex:
             assert call.request.headers["anthropic-user-profile-id"] == "uprof_test"
             assert "user_profile_id" not in json.loads(call.request.content)
 
+    @pytest.mark.respx()
+    async def test_batches_are_refused_unless_the_request_is_raw(self, respx_mock: MockRouter) -> None:
+        respx_mock.get(url__regex=r".*/v1/messages/batches$").mock(return_value=httpx2.Response(200, json={"data": []}))
+
+        with pytest.raises(AnthropicError, match="/v1/messages/batches"):
+            await self.client.messages.batches.list()
+
+        assert respx_mock.calls.call_count == 0
+        assert await self.client.get("/v1/messages/batches", cast_to=object) == {"data": []}
+
     def test_missing_resources(self) -> None:
         assert [name for name in MISSING_RESOURCES if hasattr(self.client, name)] == []
         assert [name for name in MISSING_BETA_RESOURCES if hasattr(self.client.beta, name)] == []
@@ -1140,3 +1161,36 @@ class TestAsyncAnthropicVertex:
             )
 
         assert route.call_count == 0
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("base_url", "path", "expected"),
+    [
+        (
+            None,
+            "/v1/projects/p/locations/l/x?y=1",
+            "https://region-aiplatform.googleapis.com/v1/projects/p/locations/l/x?y=1",
+        ),
+        (None, "/projects/p/locations/l/x", "https://region-aiplatform.googleapis.com/v1/projects/p/locations/l/x"),
+        ("https://example.test/v1", "/v1/x", "https://example.test/v1/x"),
+        ("https://example.test", "/v1/x", "https://example.test/v1/x"),
+        (None, "https://example.test/v1/x", "https://example.test/v1/x"),
+    ],
+)
+async def test_raw_request_has_one_version_in_its_url(
+    base_url: str | None, path: str, expected: str, sync: bool, respx_mock: MockRouter
+) -> None:
+    respx_mock.get(expected).mock(return_value=httpx2.Response(200, json={"ok": True}))
+
+    if sync:
+        client = AnthropicVertex(region="region", project_id="project", access_token="token", base_url=base_url)
+        response = client.get(path, cast_to=object)
+    else:
+        async_client = AsyncAnthropicVertex(
+            region="region", project_id="project", access_token="token", base_url=base_url
+        )
+        response = await async_client.get(path, cast_to=object)
+
+    assert response == {"ok": True}

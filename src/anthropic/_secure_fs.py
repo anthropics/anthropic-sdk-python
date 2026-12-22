@@ -91,6 +91,10 @@ class TrustedPath:
     def __init__(self, _key: Key, path: str) -> None:
         # abspath keeps two separators at the start, which POSIX lets a system read in its own way.
         self._path = re.sub("^//", "/", os.path.abspath(path))
+        if WINDOWS:
+            self._uncollapsed = self._path
+        else:
+            self._uncollapsed = path if os.path.isabs(path) else join(os.getcwd(), path)
 
     @staticmethod
     def trust(path: str | os.PathLike[str]) -> TrustedPath:
@@ -112,11 +116,11 @@ class TrustedPath:
 
     def child(self, name: str) -> TrustedPath:
         """One more name, from anyone. A link at the name is followed."""
-        return TrustedPath(construct, join(self._path, parse_name(name)))
+        return TrustedPath(construct, join(self._uncollapsed, parse_name(name)))
 
     @property
     def value(self) -> str:
-        """To show to someone, or to hand to a process."""
+        """To show to someone, or to hand to a process. Collapses `..`, which uploads and downloads leave to the OS."""
         return self._path
 
 
@@ -449,24 +453,24 @@ def write_secret_file(path: TrustedPath, data: str | bytes) -> None:
 
 def open_upload_file(path: TrustedPath) -> IO[bytes]:
     """A file to send, read-only. The errors are Python's own. The caller closes it."""
-    return open(path._path, "rb")
+    return open(path._uncollapsed, "rb")
 
 
 async def async_open_upload_file(path: TrustedPath) -> anyio.AsyncFile[bytes]:
-    return await anyio.open_file(path._path, "rb")
+    return await anyio.open_file(path._uncollapsed, "rb")
 
 
 def write_download_file(path: TrustedPath, data: Iterable[bytes], *, if_exists: IfExists) -> None:
     """A response to save, written in place. A new file gets what the umask leaves of 0666. The errors are Python's
     own."""
-    with open(path._path, "wb" if if_exists == "replace" else "xb") as file:
+    with open(path._uncollapsed, "wb" if if_exists == "replace" else "xb") as file:
         for chunk in data:
             file.write(chunk)
 
 
 async def async_write_download_file(path: TrustedPath, data: AsyncIterable[bytes], *, if_exists: IfExists) -> None:
     # Closed without a thread hop, which a canceled task would not be allowed to wait for.
-    with await run_sync(open, path._path, "wb" if if_exists == "replace" else "xb") as file:
+    with await run_sync(open, path._uncollapsed, "wb" if if_exists == "replace" else "xb") as file:
         async for chunk in data:
             await run_sync(file.write, chunk)
 
