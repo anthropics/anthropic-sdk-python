@@ -123,6 +123,28 @@ async def test_decoder_has_what_its_subclass_sets_after_init(sync: bool) -> None
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [b'{"foo":true}\r\n', b'{"bar":false}\r\n'],
+        [b'{"foo":true}\r', b'\n{"bar":false}\r\n'],
+        [b'{"foo":', b'true}\r', b'\n{"bar":false}\n'],
+    ],
+    ids=["intact", "split", "split inside and between lines"],
+)
+async def test_crlf_line_endings(
+    sync: bool, chunks: list[bytes], client: Anthropic, async_client: AsyncAnthropic
+) -> None:
+    body = Body()
+    body.chunks = chunks
+    iterator = await request_jsonl(body, sync=sync, client=client, async_client=async_client)
+
+    assert await iter_next(iterator) == {"foo": True}
+    assert await iter_next(iterator) == {"bar": False}
+    await assert_empty_iter(iterator)
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 @pytest.mark.parametrize("sent", [b"1\n2\n", b'1\n2\n{"foo"'], ids=["between lines", "inside a line"])
 async def test_dropped_connection_raises_connection_error_after_the_complete_lines(
     sync: bool, sent: bytes, client: Anthropic, async_client: AsyncAnthropic

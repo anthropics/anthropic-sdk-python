@@ -52,7 +52,7 @@ class JSONLDecoder(Generic[_T]):
         for chunk in self._raw_iterator:
             for line in chunk.splitlines(keepends=True):
                 buf += line
-                if buf.endswith((b"\r", b"\n", b"\r\n")):
+                if buf.endswith(b"\n"):
                     yield construct_type_unchecked(
                         value=json.loads(buf),
                         type_=self._line_type,
@@ -113,7 +113,7 @@ class AsyncJSONLDecoder(Generic[_T]):
         async for chunk in self._raw_iterator:
             for line in chunk.splitlines(keepends=True):
                 buf += line
-                if buf.endswith((b"\r", b"\n", b"\r\n")):
+                if buf.endswith(b"\n"):
                     yield construct_type_unchecked(
                         value=json.loads(buf),
                         type_=self._line_type,
