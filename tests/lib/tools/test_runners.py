@@ -773,6 +773,34 @@ def test_pause_turn_respects_max_iterations_sync(respx_mock: MockRouter) -> None
     assert len(respx_mock.calls) == 3
 
 
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+def test_until_done_raises_when_max_iterations_is_zero() -> None:
+    with Anthropic(api_key="my-anthropic-api-key", max_retries=0) as client:
+        runner = client.beta.messages.tool_runner(
+            max_tokens=16,
+            model="claude-haiku-4-5",
+            tools=[],
+            messages=[{"role": "user", "content": "hi"}],
+            max_iterations=0,
+        )
+        with pytest.raises(AnthropicError, match="without receiving a message"):
+            runner.until_done()
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+async def test_until_done_raises_when_max_iterations_is_zero_async() -> None:
+    async with AsyncAnthropic(api_key="my-anthropic-api-key", max_retries=0) as client:
+        runner = client.beta.messages.tool_runner(
+            max_tokens=16,
+            model="claude-haiku-4-5",
+            tools=[],
+            messages=[{"role": "user", "content": "hi"}],
+            max_iterations=0,
+        )
+        with pytest.raises(AnthropicError, match="without receiving a message"):
+            await runner.until_done()
+
+
 def test_every_stop_reason_is_classified() -> None:
     # A newly generated stop reason must be mapped to a step before this passes.
     assert set(get_args(BetaStopReason)) == set(_STOP_REASON_STEPS)
