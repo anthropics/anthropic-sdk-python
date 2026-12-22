@@ -48,6 +48,17 @@ async def test_fragmented_large_record(sync: bool) -> None:
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_truncated_final_record_after_complete_records(sync: bool) -> None:
+    chunks = iter([b'"first"\n"second"\n"thi', b"rd"])
+    iterator = make_jsonl_iterator(content=chunks, sync=sync, line_type=str)
+
+    assert await iter_next(iterator) == "first"
+    assert await iter_next(iterator) == "second"
+    with pytest.raises(json.JSONDecodeError):
+        await iter_next(iterator)
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 async def test_new_lines_in_json(
     sync: bool,
 ) -> None:
