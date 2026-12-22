@@ -45,7 +45,7 @@ def main() -> None:
             {
                 "type": "file",
                 "file_id": file.id,
-                "mount_path": "data.csv",
+                "mount_path": "/data.csv",
             }
         ],
     )
@@ -54,24 +54,24 @@ def main() -> None:
     resources = anthropic.beta.sessions.resources.list(session.id)
     print("Listed session resources:", resources.data)
 
-    # Send a prompt asking the agent to read the mounted file and stream events
+    # Open the stream first: it only delivers events emitted after it opens.
+    # A mount_path of /data.csv is readable at /mnt/session/uploads/data.csv.
     print("Streaming events:")
-    anthropic.beta.sessions.events.send(
-        session.id,
-        events=[
-            {
-                "type": "user.message",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": "Read /uploads/data.csv and tell me the column names.",
-                    }
-                ],
-            }
-        ],
-    )
-
     with anthropic.beta.sessions.events.stream(session.id) as stream:
+        anthropic.beta.sessions.events.send(
+            session.id,
+            events=[
+                {
+                    "type": "user.message",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Read /mnt/session/uploads/data.csv and tell me the column names.",
+                        }
+                    ],
+                }
+            ],
+        )
         for event in stream:
             print(event.to_json(indent=2))
             if event.type == "session.status_idle":

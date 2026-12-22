@@ -39,25 +39,24 @@ def main() -> None:
     )
     print("Created session:", session.id)
 
-    # Send a user message.
-    client.beta.sessions.events.send(
-        session.id,
-        events=[
-            {
-                "type": "user.message",
-                "content": [{"type": "text", "text": "Write a short haiku about the ocean."}],
-            }
-        ],
-    )
-
-    # Open the event stream with `event_deltas` enabled so `agent.message`
-    # text arrives incrementally as `event_start` / `event_delta` previews
-    # before the buffered final event.
+    # Open the stream first: it only delivers events emitted after it opens.
+    # `event_deltas` makes `agent.message` text arrive incrementally as
+    # `event_start` / `event_delta` previews before the buffered final event.
     print("\nStreaming:")
     with client.beta.sessions.events.stream(
         session.id,
         event_deltas=["agent.message"],
     ) as stream:
+        client.beta.sessions.events.send(
+            session.id,
+            events=[
+                {
+                    "type": "user.message",
+                    "content": [{"type": "text", "text": "Write a short haiku about the ocean."}],
+                }
+            ],
+        )
+
         # One snapshot per previewed event id.
         previews: dict[str, BetaManagedAgentsAgentMessageEvent] = {}
 

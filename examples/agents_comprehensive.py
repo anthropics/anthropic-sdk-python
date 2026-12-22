@@ -96,14 +96,13 @@ def main() -> None:
     )
     print("Created session:", session.id)
 
-    # Send a prompt and stream events, answering the custom tool if called
+    # Open the stream first: it only delivers events emitted after it opens.
     print("Streaming events:")
-    anthropic.beta.sessions.events.send(
-        session.id,
-        events=[{"type": "user.message", "content": [{"type": "text", "text": PROMPT}]}],
-    )
-
     with anthropic.beta.sessions.events.stream(session.id) as stream:
+        anthropic.beta.sessions.events.send(
+            session.id,
+            events=[{"type": "user.message", "content": [{"type": "text", "text": PROMPT}]}],
+        )
         for event in stream:
             print(event.to_json(indent=2))
             # `get_weather` is a custom (non-builtin) tool, so the agent emits an
