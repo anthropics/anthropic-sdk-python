@@ -458,6 +458,8 @@ class BashSession:
                     max_bytes=0,
                     timeout=_BASH_START_TIMEOUT,
                 )
+                if not session.closed and not session.has_watchdog:
+                    log.warning("Bash watchdog could not start. Cleanup on parent exit is unavailable.")
             except BaseException:
                 # A cancellation can come before the exchange, which then leaves the shell running.
                 await session.close()
