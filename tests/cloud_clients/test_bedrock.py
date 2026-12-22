@@ -1675,7 +1675,7 @@ def test_managed_agents_request_is_signed_over_the_anthropic_path(
 @pytest.mark.parametrize(
     ("env", "argument", "assigned", "copy_argument", "expected"),
     [
-        pytest.param(None, None, None, None, "https://bedrock.us-east-1.amazonaws.com/anthropic", id="derived"),
+        pytest.param(None, None, None, None, "https://bedrock.eu-west-1.amazonaws.com/anthropic", id="derived"),
         pytest.param("https://example.com", None, None, None, "https://example.com", id="environment"),
         pytest.param(
             None,
@@ -1715,12 +1715,12 @@ async def test_copy_keeps_whether_the_base_url_was_supplied(
         client = AnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
         if assigned is not None:
             client.base_url = assigned
-        client.copy(base_url=copy_argument).beta.agents.list()
+        client.copy(aws_region="eu-west-1", base_url=copy_argument).beta.agents.list()
     else:
         aclient = AsyncAnthropicBedrock(aws_region="us-east-1", api_key="test-api-key", base_url=argument)
         if assigned is not None:
             aclient.base_url = assigned
-        await aclient.copy(base_url=copy_argument).beta.agents.list()
+        await aclient.copy(aws_region="eu-west-1", base_url=copy_argument).beta.agents.list()
 
     request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
     assert request.url == f"{expected}/v1/agents"
