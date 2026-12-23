@@ -235,3 +235,73 @@ async def test_cancelled_download_leaves_nothing_behind(
         tg.cancel_scope.cancel()
 
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.respx(base_url=base_url)
+async def test_download_fetches_skills_concurrently(
+    async_client: AsyncAnthropic, respx_mock: MockRouter, tmp_path: Path
+) -> None:
+    first_entered = anyio.Event()
+    second_entered = anyio.Event()
+
+    def _version_json(skill_id: str, name: str) -> dict[str, str]:
+        return {
+            "id": "1",
+            "created_at": "2026-01-01T00:00:00Z",
+            "description": "A skill",
+            "name": name,
+            "skill_id": skill_id,
+            "type": "skill_version",
+        }
+
+    async def retrieve_first(_request: object) -> httpx2.Response:
+        first_entered.set()
+        with anyio.fail_after(2):
+            await second_entered.wait()
+        return httpx2.Response(200, json=_version_json("skill_01", "first"))
+
+    async def retrieve_second(_request: object) -> httpx2.Response:
+        second_entered.set()
+        with anyio.fail_after(2):
+            await first_entered.wait()
+        return httpx2.Response(200, json=_version_json("skill_02", "second"))
+
+    respx_mock.get("/v1/skills/skill_01/versions/latest").mock(side_effect=retrieve_first)
+    respx_mock.get("/v1/skills/skill_02/versions/latest").mock(side_effect=retrieve_second)
+    respx_mock.get("/v1/skills/skill_01/versions/1/content").mock(
+        return_value=_zip({"first/SKILL.md": "one"})
+    )
+    respx_mock.get("/v1/skills/skill_02/versions/1/content").mock(
+        return_value=_zip({"second/SKILL.md": "two"})
+    )
+
+    result = await download_session_skills(
+        async_client, workdir=tmp_path, session=_session_with_skills("skill_01", "skill_02")
+    )
+    assert [p.name for p in result] == ["first", "second"]
+
+
+@pytest.mark.respx(base_url=base_url)
+async def test_download_partial_fetch_failure_installs_remaining_skills(
+    async_client: AsyncAnthropic, respx_mock: MockRouter, tmp_path: Path
+) -> None:
+    respx_mock.get("/v1/skills/skill_01/versions/latest").respond(status_code=500)
+    respx_mock.get("/v1/skills/skill_02/versions/latest").respond(
+        json={
+            "id": "1",
+            "created_at": "2026-01-01T00:00:00Z",
+            "description": "A skill",
+            "name": "broken_dl",
+            "skill_id": "skill_02",
+            "type": "skill_version",
+        }
+    )
+    respx_mock.get("/v1/skills/skill_02/versions/1/content").respond(status_code=500)
+    _mock_skill(respx_mock, "skill_03", name="good").mock(
+        return_value=_zip({"good/SKILL.md": "ok"})
+    )
+
+    result = await download_session_skills(
+        async_client, workdir=tmp_path, session=_session_with_skills("skill_01", "skill_02", "skill_03")
+    )
+    assert [p.name for p in result] == ["good"]

@@ -25,6 +25,7 @@ from ..._secure_fs import Root, TreeDir, TreeFile, TreeEntry, TrustedPath, Secur
 if TYPE_CHECKING:
     from ..._client import AsyncAnthropic
     from ...types.beta import BetaManagedAgentsSession, BetaManagedAgentsSessionAgent
+    from ...types.beta.skills import BetaSkillVersion
     from ...types.beta.beta_managed_agents_session_agent import Skill
 
 __all__ = ["download_session_skills"]
@@ -33,6 +34,7 @@ log = logging.getLogger("anthropic.lib.tools.agent_toolset")
 
 MAX_UNPACKED_ENTRIES = 10_000
 MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
+MAX_CONCURRENT_DOWNLOADS = 8
 
 
 async def download_session_skills(
@@ -72,17 +74,67 @@ async def download_session_skills(
         # The sessions/skills resources inject their anthropic-beta headers
         # (managed-agents / skills) themselves — no need to pass `betas=` here.
         session = await client.beta.sessions.retrieve(session_id)
+    skills = list(skills_with_subagents(session.agent))
+    versions: list[BetaSkillVersion | None] = [None] * len(skills)
+    limiter = anyio.CapacityLimiter(MAX_CONCURRENT_DOWNLOADS)
+
+    async def fetch_version(index: int, skill: Skill) -> None:
+        async with limiter:
+            try:
+                versions[index] = await client.beta.skills.versions.retrieve(
+                    skill.version, skill_id=skill.skill_id
+                )
+            except Exception as e:
+                log.warning("failed to download skill skill_id=%s: %s", skill.skill_id, e)
+
+    async with anyio.create_task_group() as group:
+        for index, skill in enumerate(skills):
+            group.start_soon(fetch_version, index, skill)
+
+    # Download the first skill of each name concurrently; only fall back to later
+    # duplicates if the earlier one fails to download or extract.
+    seen_names: set[str] = set()
+    primary_indices: list[int] = []
+    for index, version in enumerate(versions):
+        if version is not None and version.name not in seen_names:
+            seen_names.add(version.name)
+            primary_indices.append(index)
+
+    archives: dict[int, bytes] = {}
+
+    async def fetch_archive(index: int, skill: Skill, version: BetaSkillVersion) -> None:
+        async with limiter:
+            try:
+                # `skill.version` may be the alias `"latest"`, which only the
+                # retrieve endpoint resolves; download by the concrete id it returned.
+                response = await client.beta.skills.versions.download(version.id, skill_id=skill.skill_id)
+                archives[index] = await response.read()
+            except Exception as e:
+                log.warning("failed to download skill skill_id=%s: %s", skill.skill_id, e)
+
+    async with anyio.create_task_group() as group:
+        for index in primary_indices:
+            version = versions[index]
+            assert version is not None
+            group.start_soon(fetch_archive, index, skills[index], version)
+
     downloaded: list[Path] = []
-    for skill in skills_with_subagents(session.agent):
+    for index, (skill, version) in enumerate(zip(skills, versions)):
+        if version is None:
+            continue
         try:
-            version = await client.beta.skills.versions.retrieve(skill.version, skill_id=skill.skill_id)
             if any(version.name == dest.name for dest in downloaded):
                 log.warning("an earlier skill has the name %r; skipping skill_id=%s", version.name, skill.skill_id)
                 continue
-            # `skill.version` may be the alias `"latest"`, which only the
-            # retrieve endpoint resolves; download by the concrete id it returned.
-            response = await client.beta.skills.versions.download(version.id, skill_id=skill.skill_id)
-            dest = await run_sync(install, await response.read(), workdir, version.name)
+            if index in archives:
+                archive = archives[index]
+            elif index in primary_indices:
+                # Primary fetch already failed and logged its warning.
+                continue
+            else:
+                response = await client.beta.skills.versions.download(version.id, skill_id=skill.skill_id)
+                archive = await response.read()
+            dest = await run_sync(install, archive, workdir, version.name)
             downloaded.append(dest)
             log.info("downloaded skill skill_id=%s version=%s -> %s", skill.skill_id, version.id, dest)
         except Exception as e:
