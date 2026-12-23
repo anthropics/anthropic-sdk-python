@@ -15,13 +15,12 @@ class BetaDreamModelConfigParam(TypedDict, total=False):
     The ID can be 1 to 256 characters long.
 
     The
-    [limits table in the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#limits)
+    [Availability section of the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#feature-availability)
     lists the supported models.
     """
 
     speed: Optional[Literal["standard", "fast"]]
-    """Inference speed mode.
+    """How fast the model generates output for the dream. Defaults to `standard`.
 
-    `fast` provides significantly faster output token generation at premium pricing.
-    Not all models support `fast`; invalid combinations are rejected at create time.
+    Dreams accept only `standard`.
     """

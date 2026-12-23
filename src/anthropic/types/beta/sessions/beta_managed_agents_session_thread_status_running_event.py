@@ -19,9 +19,9 @@ class BetaManagedAgentsSessionThreadStatusRunningEvent(BaseModel):
     """Name of the agent the thread runs."""
 
     processed_at: datetime
-    """A timestamp in RFC 3339 format"""
+    """Timestamp of the status transition."""
 
     session_thread_id: str
-    """Public sthr\\__ ID of the thread that started running."""
+    """Public sthr_ ID of the thread that started running."""
 
     type: Literal["session.thread_status_running"]

@@ -43,7 +43,7 @@ class Rules(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return RulesWithRawResponse(self)
 
@@ -52,7 +52,7 @@ class Rules(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return RulesWithStreamingResponse(self)
 
@@ -103,7 +103,8 @@ class Rules(SyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
@@ -140,13 +141,16 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
         return self._post(
-            "/v1/organizations/federation_rules?beta=true",
+            "/v1/organizations/federation_rules",
             body={
                 "issuer_id": issuer_id,
                 "match": match,
@@ -160,7 +164,14 @@ class Rules(SyncAPIResource):
                 "workspace_id": workspace_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.create",
+                span_route="/v1/organizations/federation_rules",
+                span_created_id="anthropic.organization.federation_rule.id",
             ),
             cast_to=BetaFederationRule,
         )
@@ -206,11 +217,17 @@ class Rules(SyncAPIResource):
         }
         return self._get(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}", federation_rule_id=federation_rule_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.retrieve",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )
@@ -274,11 +291,7 @@ class Rules(SyncAPIResource):
           description: Replaces the description. Omit to leave unchanged; send `null` to clear (the
               field is stored as an empty string).
 
-          match: Does the incoming JWT qualify?
-
-              All populated fields must pass; omitted fields are skipped. At least one of
-              `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+          match: Replaces the entire match object. All populated matcher fields must pass.
 
           name: Replaces the slug identifier (lowercase, digits, hyphens). Unique within the
               organization; a duplicate name returns 409.
@@ -287,7 +300,7 @@ class Rules(SyncAPIResource):
               callers may only set `workspace:developer` or `workspace:inference`; other
               scopes (such as `org:admin`) require a Console session.
 
-          target: Bind to a fixed service account by ID.
+          target: Replaces the entire target object. Currently always a `service_account` target.
 
           token_lifetime_seconds: Replaces the lifetime in seconds for access tokens minted via this rule
               (60-86400). Minted tokens are capped at
@@ -306,6 +319,9 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -315,8 +331,7 @@ class Rules(SyncAPIResource):
         }
         return self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}", federation_rule_id=federation_rule_id
             ),
             body={
                 "applies_to_all_workspaces": applies_to_all_workspaces,
@@ -330,7 +345,14 @@ class Rules(SyncAPIResource):
                 "workspace_id": workspace_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.update",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )
@@ -385,7 +407,7 @@ class Rules(SyncAPIResource):
             **(extra_headers or {}),
         }
         return self._get_api_list(
-            "/v1/organizations/federation_rules?beta=true",
+            "/v1/organizations/federation_rules",
             page=SyncPageCursor[BetaFederationRule],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -398,6 +420,9 @@ class Rules(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.list",
+                span_route="/v1/organizations/federation_rules",
             ),
             model=BetaFederationRule,
         )
@@ -441,6 +466,9 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -450,11 +478,17 @@ class Rules(SyncAPIResource):
         }
         return self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/archive?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}/archive", federation_rule_id=federation_rule_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.archive",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/archive",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )
@@ -471,7 +505,7 @@ class AsyncRules(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncRulesWithRawResponse(self)
 
@@ -480,7 +514,7 @@ class AsyncRules(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncRulesWithStreamingResponse(self)
 
@@ -531,7 +565,8 @@ class AsyncRules(AsyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
@@ -568,13 +603,16 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
         return await self._post(
-            "/v1/organizations/federation_rules?beta=true",
+            "/v1/organizations/federation_rules",
             body={
                 "issuer_id": issuer_id,
                 "match": match,
@@ -588,7 +626,14 @@ class AsyncRules(AsyncAPIResource):
                 "workspace_id": workspace_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.create",
+                span_route="/v1/organizations/federation_rules",
+                span_created_id="anthropic.organization.federation_rule.id",
             ),
             cast_to=BetaFederationRule,
         )
@@ -634,11 +679,17 @@ class AsyncRules(AsyncAPIResource):
         }
         return await self._get(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}", federation_rule_id=federation_rule_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.retrieve",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )
@@ -702,11 +753,7 @@ class AsyncRules(AsyncAPIResource):
           description: Replaces the description. Omit to leave unchanged; send `null` to clear (the
               field is stored as an empty string).
 
-          match: Does the incoming JWT qualify?
-
-              All populated fields must pass; omitted fields are skipped. At least one of
-              `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+          match: Replaces the entire match object. All populated matcher fields must pass.
 
           name: Replaces the slug identifier (lowercase, digits, hyphens). Unique within the
               organization; a duplicate name returns 409.
@@ -715,7 +762,7 @@ class AsyncRules(AsyncAPIResource):
               callers may only set `workspace:developer` or `workspace:inference`; other
               scopes (such as `org:admin`) require a Console session.
 
-          target: Bind to a fixed service account by ID.
+          target: Replaces the entire target object. Currently always a `service_account` target.
 
           token_lifetime_seconds: Replaces the lifetime in seconds for access tokens minted via this rule
               (60-86400). Minted tokens are capped at
@@ -734,6 +781,9 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -743,8 +793,7 @@ class AsyncRules(AsyncAPIResource):
         }
         return await self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}", federation_rule_id=federation_rule_id
             ),
             body={
                 "applies_to_all_workspaces": applies_to_all_workspaces,
@@ -758,7 +807,14 @@ class AsyncRules(AsyncAPIResource):
                 "workspace_id": workspace_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.update",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )
@@ -813,7 +869,7 @@ class AsyncRules(AsyncAPIResource):
             **(extra_headers or {}),
         }
         return self._get_api_list(
-            "/v1/organizations/federation_rules?beta=true",
+            "/v1/organizations/federation_rules",
             page=AsyncPageCursor[BetaFederationRule],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -826,6 +882,9 @@ class AsyncRules(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.list",
+                span_route="/v1/organizations/federation_rules",
             ),
             model=BetaFederationRule,
         )
@@ -869,6 +928,9 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -878,11 +940,17 @@ class AsyncRules(AsyncAPIResource):
         }
         return await self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/archive?beta=true",
-                federation_rule_id=federation_rule_id,
+                "/v1/organizations/federation_rules/{federation_rule_id}/archive", federation_rule_id=federation_rule_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.archive",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/archive",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             cast_to=BetaFederationRule,
         )

@@ -8,6 +8,7 @@ from ...types.beta import (
     BetaRawMessageStopEvent,
     BetaRawMessageDeltaEvent,
     BetaRawMessageStartEvent,
+    BetaIncompleteContentBlock,
     BetaRawContentBlockStopEvent,
     BetaRawContentBlockDeltaEvent,
     BetaRawContentBlockStartEvent,
@@ -26,6 +27,9 @@ class ParsedBetaTextEvent(BaseModel):
     snapshot: str
     """The entire accumulated text"""
 
+    replayed: bool | None = None
+    """Whether the response that this one resumes already sent this output"""
+
     def parsed_snapshot(self) -> Dict[str, Any]:
         return cast(Dict[str, Any], jiter.from_json(self.snapshot.encode("utf-8"), partial_mode="trailing-strings"))
 
@@ -39,6 +43,9 @@ class BetaCitationEvent(BaseModel):
     snapshot: List[Citation]
     """All of the accumulated citations"""
 
+    replayed: bool | None = None
+    """Whether the response that this one resumes already sent this output"""
+
 
 class BetaThinkingEvent(BaseModel):
     type: Literal["thinking"]
@@ -48,6 +55,9 @@ class BetaThinkingEvent(BaseModel):
 
     snapshot: str
     """The accumulated thinking so far"""
+
+    replayed: bool | None = None
+    """Whether the response that this one resumes already sent this output"""
 
 
 class BetaSignatureEvent(BaseModel):
@@ -73,6 +83,9 @@ class BetaInputJsonEvent(BaseModel):
     e.g. `{'location': 'San Francisco, CA'}`
     """
 
+    replayed: bool | None = None
+    """Whether the response that this one resumes already sent this output"""
+
 
 class BetaCompactionEvent(BaseModel):
     type: Literal["compaction"]
@@ -87,19 +100,18 @@ class BetaCompactionEvent(BaseModel):
 class ParsedBetaMessageStopEvent(BetaRawMessageStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["message_stop"]
 
-    if TYPE_CHECKING:
-        message: ParsedBetaMessage[ResponseFormatT]
-    else:
+    message: "ParsedBetaMessage[ResponseFormatT]"
+    if not TYPE_CHECKING:
         message: ParsedBetaMessage
 
 
 class ParsedBetaContentBlockStopEvent(BetaRawContentBlockStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["content_block_stop"]
 
-    if TYPE_CHECKING:
-        content_block: ParsedBetaContentBlock[ResponseFormatT]
-    else:
-        content_block: ParsedBetaContentBlock
+    content_block: "ParsedBetaContentBlock[ResponseFormatT] | BetaIncompleteContentBlock"
+    """The finished block, or an `incomplete_*` block if it was cut off"""
+    if not TYPE_CHECKING:
+        content_block: ParsedBetaContentBlock | BetaIncompleteContentBlock
 
 
 ParsedBetaMessageStreamEvent = Annotated[

@@ -19,6 +19,10 @@ Content: TypeAlias = Annotated[
     ],
     UnionDiscriminator("type"),
 ]
+"""Content block in a tool result.
+
+Can be `text`, `image`, `document`, or `search_result`.
+"""
 
 
 class BetaManagedAgentsAgentToolResultEvent(BaseModel):
@@ -28,7 +32,7 @@ class BetaManagedAgentsAgentToolResultEvent(BaseModel):
     """Unique identifier for this event."""
 
     processed_at: datetime
-    """A timestamp in RFC 3339 format"""
+    """Timestamp when this event was processed."""
 
     tool_use_id: str
     """The id of the `agent.tool_use` event this result corresponds to."""

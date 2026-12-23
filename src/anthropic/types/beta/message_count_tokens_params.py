@@ -7,14 +7,17 @@ from ..model_param import ModelParam
 from .beta_tool_param import BetaToolParam
 from .beta_message_param import BetaMessageParam
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_mcp_toolset_param import BetaMCPToolsetParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param
 from .beta_tool_bash_20250124_param import BetaToolBash20250124Param
+from .beta_wait_tool_20261101_param import BetaWaitTool20261101Param
 from .beta_memory_tool_20250818_param import BetaMemoryTool20250818Param
 from .beta_advisor_tool_20260301_param import BetaAdvisorTool20260301Param
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam
@@ -62,7 +65,10 @@ class MessageCountTokensParams(TypedDict, total=False):
 
     If the final message uses the `assistant` role, the response content will
     continue immediately from the content in that message. This can be used to
-    constrain part of the model's response.
+    constrain part of the model's response. This is called prefill. On models that
+    don't support prefill, creating a message that ends with a partial `assistant`
+    response returns a 400 error. See
+    [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).
 
     Example with a single `user` message:
 
@@ -80,7 +86,8 @@ class MessageCountTokensParams(TypedDict, total=False):
     ]
     ```
 
-    Example with a partially-filled response from Claude:
+    Example with a partially-filled response from Claude, for models that support
+    prefill:
 
     ```json
     [
@@ -110,8 +117,7 @@ class MessageCountTokensParams(TypedDict, total=False):
 
     Note that if you want to include a
     [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role),
-    you can use the top-level `system` parameter — there is no `"system"` role for
-    input messages in the Messages API.
+    you can use the top-level `system` parameter.
 
     There is a limit of 100,000 messages in a single request.
     """
@@ -123,6 +129,14 @@ class MessageCountTokensParams(TypedDict, total=False):
     details and options.
     """
 
+    billing_policy: Optional[BetaBillingPolicyParam]
+    """Declares which organization is billed when this body is sent to `/v1/messages`.
+
+    Accepted here so that you can count the tokens of the exact body you will send,
+    and otherwise ignored: counting tokens bills nobody, so no user profile is
+    required.
+    """
+
     cache_control: Optional[BetaCacheControlEphemeralParam]
     """
     Top-level cache control automatically applies a cache_control marker to the last
@@ -130,15 +144,15 @@ class MessageCountTokensParams(TypedDict, total=False):
     """
 
     compaction: Optional[BetaCompactionConfigParam]
-    """
-    Compact the whole conversation and return a signed `compaction` block, alone,
-    that a later request sends back first in `messages`, in place of the messages it
-    summarizes. There is no trigger and no pause flag: sending the parameter
-    compacts, and nothing is sampled after the block.
+    """Compaction configuration.
 
-    The summarization prompt is the server's own unless `instructions` are given,
-    which then replace it for this request; a value that is empty or only whitespace
-    counts as absent.
+    When set on `POST /v1/messages`, the request is a compaction request: the
+    conversation in `messages` is summarized and the response holds only the
+    resulting `compaction` block (`stop_reason` `"compaction"`), which later
+    requests send first in `messages` in place of the messages it summarizes.
+    `POST /v1/messages/count_tokens` accepts this parameter and ignores it: the
+    count it returns is for the conversation in `messages` as sent. Cannot be
+    combined with `context_management`.
     """
 
     context_management: Optional[BetaContextManagementConfigParam]
@@ -154,11 +168,23 @@ class MessageCountTokensParams(TypedDict, total=False):
     output_config: BetaOutputConfigParam
     """Configuration options for the model's output, such as the output format."""
 
-    speed: Optional[Literal["standard", "fast"]]
-    """Inference speed mode.
+    resumption: Optional[BetaResumptionParam]
+    """Accepted here so that you can count the request that continues a paused turn.
 
-    `fast` provides significantly faster output token generation at premium pricing.
-    Not all models support `fast`; invalid combinations are rejected at create time.
+    The request must match the paused request in the fields that this endpoint
+    accepts. The block that the token stands for is counted. Counting does not use
+    the token up.
+    """
+
+    speed: Optional[Literal["standard", "fast"]]
+    """The inference speed mode for this request.
+
+    `"fast"` enables high output-tokens-per-second inference.
+
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
+    [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
+    which models.
     """
 
     system: Union[str, Iterable[BetaTextBlockParam]]
@@ -170,15 +196,16 @@ class MessageCountTokensParams(TypedDict, total=False):
     """
 
     thinking: BetaThinkingConfigParam
-    """Configuration for enabling Claude's extended thinking.
+    """Configuration for Claude's thinking.
 
-    When enabled, responses include `thinking` content blocks showing Claude's
-    thinking process before the final answer. Requires a minimum budget of 1,024
-    tokens and counts towards your `max_tokens` limit.
+    With `{"type": "adaptive"}`, Claude decides when and how much to think. With
+    `{"type": "enabled"}` (manual extended thinking), you set a `budget_tokens` of
+    at least 1,024. Thinking tokens count toward your `max_tokens` limit.
 
-    See
-    [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
-    for details.
+    Which `type` values are accepted, and what happens when you omit `thinking`,
+    depend on the model. See
+    [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking)
+    for each model's behavior.
     """
 
     tool_choice: BetaToolChoiceParam
@@ -274,8 +301,7 @@ class MessageCountTokensParams(TypedDict, total=False):
     user_profile_id: str
     """The user profile ID to attribute this request to.
 
-    Use when acting on behalf of a party other than your organization. Requires the
-    `user-profiles` beta header.
+    Use when acting on behalf of a party other than your organization.
     """
 
     workspace_id: str
@@ -318,4 +344,5 @@ Tool: TypeAlias = Union[
     BetaToolSearchToolBm25_20251119Param,
     BetaToolSearchToolRegex20251119Param,
     BetaMCPToolsetParam,
+    BetaWaitTool20261101Param,
 ]

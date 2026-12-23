@@ -16,6 +16,7 @@ Source: TypeAlias = Union[
     BetaManagedAgentsURLDocumentSourceParam,
     BetaManagedAgentsFileDocumentSourceParam,
 ]
+"""The source of the document data."""
 
 
 class BetaManagedAgentsDocumentBlockParam(TypedDict, total=False):
@@ -24,7 +25,7 @@ class BetaManagedAgentsDocumentBlockParam(TypedDict, total=False):
     """
 
     source: Required[Source]
-    """Union type for document source variants."""
+    """The source of the document data."""
 
     type: Required[Literal["document"]]
 

@@ -6,15 +6,12 @@ __all__ = ["BetaManagedAgentsScheduleParams"]
 
 
 class BetaManagedAgentsScheduleParams(TypedDict, total=False):
-    """5-field POSIX cron schedule.
-
-    Literal wall-clock matching in the configured timezone.
-    """
+    """A recurring schedule. Discriminated union — only cron is supported currently."""
 
     expression: Required[str]
     """
     5-field POSIX cron expression: minute hour day-of-month month day-of-week (e.g.,
-    "0 9 \\** \\** 1-5" for weekdays at 9am). Day-of-week is 0-7 where 0 and 7 both mean
+    "0 9 * * 1-5" for weekdays at 9am). Day-of-week is 0-7 where 0 and 7 both mean
     Sunday. Extended cron syntax - seconds or year fields, and the special
     characters L, W, #, and ? - is not supported, nor are predefined shortcuts
     (@daily).

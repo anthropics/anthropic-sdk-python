@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Dict, List, Union, Optional
-from datetime import datetime
+from typing import Dict, List, Optional
 from typing_extensions import Literal, TypedDict
 
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_user_profile_policy_attestation_params import BetaUserProfilePolicyAttestationParams
 from .beta_user_profile_external_user_details_params import BetaUserProfileExternalUserDetailsParams
 
 __all__ = ["UserProfileUpdateParams"]
@@ -12,12 +12,7 @@ __all__ = ["UserProfileUpdateParams"]
 
 class UserProfileUpdateParams(TypedDict, total=False):
     access_type: Optional[Literal["application", "passthrough"]]
-    """How the platform uses the API on behalf of the entity this profile represents.
-
-    `application`: the platform sells a product that uses the API behind the scenes,
-    and the profile represents an individual end-user of that product.
-    `passthrough`: the platform resells raw inference, and the profile identifies
-    the resold-to company.
+    """If present, replaces the stored access type. Omit to leave unchanged.
 
     - `application` - The user profile represents an individual end-user of a
       product that the platform builds on the API. New profiles get this value by
@@ -26,24 +21,14 @@ class UserProfileUpdateParams(TypedDict, total=False):
       resells Claude access to.
     """
 
-    external_id: Optional[str]
-    """If present, replaces the stored external_id.
-
-    Omit to leave unchanged. Maximum 255 characters. Accepted under the
-    `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers; under
-    `user-profiles-2026-09-04` send `external_user_details.reference_id` instead.
-    """
-
     external_user_details: BetaUserProfileExternalUserDetailsParams
     """Details about the entity this profile represents, as the platform states them.
 
     Each field sent replaces the stored value; omit a field to leave it unchanged.
-    Once set, a value cannot be cleared and `null` is rejected. Accepted under the
-    `user-profiles-2026-09-04` beta header only.
+    Once set, a value cannot be cleared and `null` is rejected. Not accepted under
+    the legacy `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta
+    headers.
     """
-
-    external_user_onboarded_at: Union[str, datetime]
-    """A timestamp in RFC 3339 format"""
 
     metadata: Dict[str, str]
     """Key-value pairs to merge into the stored metadata.
@@ -57,6 +42,17 @@ class UserProfileUpdateParams(TypedDict, total=False):
     """If present, replaces the stored name.
 
     Omit to leave unchanged. Maximum 255 characters.
+    """
+
+    policy_attestations: Dict[str, Optional[BetaUserProfilePolicyAttestationParams]]
+    """
+    Policy attestations to merge into the stored set, keyed by attestation key (for
+    example `efs_edc_20261119`). Each value says how the platform established the
+    attestation, and replaces the stored value whole. A key sent with `null` is
+    withdrawn. Keys not provided are left unchanged. Keys must be attestation keys
+    that Anthropic has published; any other key is rejected. Needs the
+    `platform-efs-attestation-2026-11-05` beta header, and only platforms that
+    Anthropic has approved for this can send it.
     """
 
     betas: List[AnthropicBetaParam]

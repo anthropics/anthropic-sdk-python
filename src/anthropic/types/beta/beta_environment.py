@@ -8,13 +8,14 @@ from .beta_self_hosted_config import BetaSelfHostedConfig
 __all__ = ["BetaEnvironment", "Config"]
 
 Config: TypeAlias = Annotated[Union[BetaCloudConfig, BetaSelfHostedConfig], UnionDiscriminator("type")]
+"""Environment configuration (either Anthropic Cloud or self-hosted)"""
 
 
 class BetaEnvironment(BaseModel):
     """Unified Environment resource for both cloud and self-hosted environments."""
 
     id: str
-    """Environment identifier (e.g., 'env\\__...')"""
+    """Environment identifier (e.g., 'env_...')"""
 
     archived_at: Optional[str] = None
     """RFC 3339 timestamp when environment was archived, or null if not archived"""

@@ -12,6 +12,7 @@ __all__ = ["BetaManagedAgentsMCPToolConfigParams", "PermissionPolicy"]
 PermissionPolicy: TypeAlias = Union[
     BetaManagedAgentsAlwaysAllowPolicyParam, BetaManagedAgentsAlwaysAskPolicyParam, BetaManagedAgentsAutoPolicyParam
 ]
+"""Permission policy for this tool. Overrides the `default_config` setting."""
 
 
 class BetaManagedAgentsMCPToolConfigParams(TypedDict, total=False):
@@ -24,4 +25,4 @@ class BetaManagedAgentsMCPToolConfigParams(TypedDict, total=False):
     """Whether this tool is enabled. Overrides the `default_config` setting."""
 
     permission_policy: Optional[PermissionPolicy]
-    """Permission policy for tool execution."""
+    """Permission policy for this tool. Overrides the `default_config` setting."""

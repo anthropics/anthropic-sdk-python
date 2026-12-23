@@ -1,6 +1,8 @@
+import io
 from pathlib import Path
 
 import anyio
+import httpx2
 import pytest
 from dirty_equals import IsDict, IsList, IsBytes, IsTuple
 
@@ -62,6 +64,27 @@ async def test_async_pathlib_in_file_tuple() -> None:
     assert result == IsDict({"file": IsTuple("custom.md", IsBytes(), "text/markdown", {"X-Custom": "1"})})
 
 
+def test_file_tuple_headers_are_not_mutated() -> None:
+    headers = {"X-Custom": "1"}
+    files = to_httpx_files({"file": ("a.txt", b"content", "text/plain", headers)})
+
+    body = httpx2.Request("POST", "http://localhost", files=files).read()
+
+    assert b"X-Custom: 1\r\nContent-Type: text/plain\r\n" in body
+    assert headers == {"X-Custom": "1"}
+
+
+@pytest.mark.asyncio
+async def test_async_file_tuple_headers_are_not_mutated() -> None:
+    headers = {"X-Custom": "1"}
+    files = await async_to_httpx_files({"file": ("a.txt", b"content", "text/plain", headers)})
+
+    body = await httpx2.Request("POST", "http://localhost", files=files).aread()
+
+    assert b"X-Custom: 1\r\nContent-Type: text/plain\r\n" in body
+    assert headers == {"X-Custom": "1"}
+
+
 def test_unnamed_file_tuple_uses_base_name() -> None:
     with open(readme_path, "rb") as f:
         result = to_httpx_files({"file": (None, f, "text/markdown")})
@@ -82,6 +105,19 @@ async def test_async_unnamed_file_tuple_uses_base_name() -> None:
 
     result = await async_to_httpx_files({"file": (None, anyio.Path(readme_path))})
     assert result == IsDict({"file": IsTuple("README.md", IsBytes())})
+
+
+def test_file_without_a_name_is_sent_unnamed() -> None:
+    for content in (b"content", io.BytesIO(b"content")):
+        result = to_httpx_files({"file": content})
+        assert result == IsDict({"file": IsTuple(None, content, "application/octet-stream")})
+
+
+@pytest.mark.asyncio
+async def test_async_file_without_a_name_is_sent_unnamed() -> None:
+    for content in (b"content", io.BytesIO(b"content")):
+        result = await async_to_httpx_files({"file": content})
+        assert result == IsDict({"file": IsTuple(None, content, "application/octet-stream")})
 
 
 def test_string_not_allowed() -> None:

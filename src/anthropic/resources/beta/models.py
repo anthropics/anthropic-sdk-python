@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import List
+from typing_extensions import Literal
 
 import httpx2
 
@@ -29,7 +30,7 @@ class Models(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ModelsWithRawResponse(self)
 
@@ -38,7 +39,7 @@ class Models(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ModelsWithStreamingResponse(self)
 
@@ -80,6 +81,11 @@ class Models(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not model_id:
             raise ValueError(f"Expected a non-empty value for `model_id` but received {model_id!r}")
@@ -93,9 +99,16 @@ class Models(SyncAPIResource):
             **(extra_headers or {}),
         }
         return self._get(
-            path_template("/v1/models/{model_id}?beta=true", model_id=model_id),
+            path_template("/v1/models/{model_id}", model_id=model_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.models.retrieve",
+                span_route="/v1/models/{model_id}",
+                span_attributes={"anthropic.model.id": model_id},
             ),
             cast_to=BetaModelInfo,
         )
@@ -105,6 +118,7 @@ class Models(SyncAPIResource):
         *,
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
+        lifecycle: List[Literal["active", "deprecated", "retired"]] | Omit = omit,
         limit: int | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         workspace_id: str | Omit = omit,
@@ -128,6 +142,11 @@ class Models(SyncAPIResource):
           before_id: ID of the object to use as a cursor for pagination. When provided, returns the
               page of results immediately before this object.
 
+          lifecycle: Filter the list to models in any of the given lifecycle stages (`active`,
+              `deprecated`, or `retired`). Up to 3 values. When omitted, the list contains the
+              `active` and `deprecated` models; `retired` models appear only when `retired` is
+              requested explicitly.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
@@ -148,6 +167,11 @@ class Models(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         extra_headers = {
             **strip_not_given(
@@ -159,7 +183,7 @@ class Models(SyncAPIResource):
             **(extra_headers or {}),
         }
         return self._get_api_list(
-            "/v1/models?beta=true",
+            "/v1/models",
             page=SyncPage[BetaModelInfo],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -169,8 +193,12 @@ class Models(SyncAPIResource):
                 query={
                     "after_id": after_id,
                     "before_id": before_id,
+                    "lifecycle": lifecycle,
                     "limit": limit,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.models.list",
+                span_route="/v1/models",
             ),
             model=BetaModelInfo,
         )
@@ -183,7 +211,7 @@ class AsyncModels(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncModelsWithRawResponse(self)
 
@@ -192,7 +220,7 @@ class AsyncModels(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncModelsWithStreamingResponse(self)
 
@@ -234,6 +262,11 @@ class AsyncModels(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         if not model_id:
             raise ValueError(f"Expected a non-empty value for `model_id` but received {model_id!r}")
@@ -247,9 +280,16 @@ class AsyncModels(AsyncAPIResource):
             **(extra_headers or {}),
         }
         return await self._get(
-            path_template("/v1/models/{model_id}?beta=true", model_id=model_id),
+            path_template("/v1/models/{model_id}", model_id=model_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.models.retrieve",
+                span_route="/v1/models/{model_id}",
+                span_attributes={"anthropic.model.id": model_id},
             ),
             cast_to=BetaModelInfo,
         )
@@ -259,6 +299,7 @@ class AsyncModels(AsyncAPIResource):
         *,
         after_id: str | Omit = omit,
         before_id: str | Omit = omit,
+        lifecycle: List[Literal["active", "deprecated", "retired"]] | Omit = omit,
         limit: int | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         workspace_id: str | Omit = omit,
@@ -282,6 +323,11 @@ class AsyncModels(AsyncAPIResource):
           before_id: ID of the object to use as a cursor for pagination. When provided, returns the
               page of results immediately before this object.
 
+          lifecycle: Filter the list to models in any of the given lifecycle stages (`active`,
+              `deprecated`, or `retired`). Up to 3 values. When omitted, the list contains the
+              `active` and `deprecated` models; `retired` models appear only when `retired` is
+              requested explicitly.
+
           limit: Number of items to return per page.
 
               Defaults to `20`. Ranges from `1` to `1000`.
@@ -302,6 +348,11 @@ class AsyncModels(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ClaudeCodeKeyCreatorNotMemberError:
+
+          OrganizationOnHoldError:
         """
         extra_headers = {
             **strip_not_given(
@@ -313,7 +364,7 @@ class AsyncModels(AsyncAPIResource):
             **(extra_headers or {}),
         }
         return self._get_api_list(
-            "/v1/models?beta=true",
+            "/v1/models",
             page=AsyncPage[BetaModelInfo],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -323,8 +374,12 @@ class AsyncModels(AsyncAPIResource):
                 query={
                     "after_id": after_id,
                     "before_id": before_id,
+                    "lifecycle": lifecycle,
                     "limit": limit,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.models.list",
+                span_route="/v1/models",
             ),
             model=BetaModelInfo,
         )

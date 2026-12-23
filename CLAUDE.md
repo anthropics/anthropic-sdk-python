@@ -6,14 +6,14 @@ Context for contributors (human or AI) on how this SDK is put together, plus the
 
 The official Python SDK for the Claude API (`anthropic` on PyPI). This is the v1 line: it is built on `httpx2` and needs Python 3.10 or later (`requires-python` in `pyproject.toml`).
 
-Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, middleware, and platform clients sit on top.
+Most of it is generated from the OpenAPI spec. Hand-written helpers, tool runners, credentials, and middleware sit on top.
 
 ### Who owns which files
 
 - **`src/anthropic/lib/`, `examples/`, and `tests/lib/` are hand-written.** The generator never touches them.
 - **Everything else comes from the generator, with custom code mixed in.** Generated files carry no marker comment. Hand-written methods, imports, and whole blocks sit inside many of them, including core modules such as `_client.py` and `_base_client.py`. So a file's location doesn't tell you who owns a given line. The next section says how to tell.
 - **`.stats.yml` and `.github/workflows` are generator-owned too.** Avoid editing them, because the next codegen push rewrites them and a change tends to conflict.
-- **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it.
+- **`src/anthropic/_vendor/` is vendored.** Re-copy it from upstream rather than editing it. Each package's `NOTICE.md` lists any local changes, so carry those over when you re-copy.
 - **Release-please writes `src/anthropic/_version.py`, `.release-please-manifest.json`, and `CHANGELOG.md`.** It rewrites them in each release PR, so a manual edit is overwritten or conflicts with it.
 
 ### Editing generated files
@@ -112,7 +112,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ## Platform clients
 
-- **Where they live.** Platform clients live in `lib/{aws,bedrock,vertex,google_cloud}/` and `lib/foundry.py`. A new one gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
+- **Where they live.** The generator writes the platform clients to `src/anthropic/_cloud_clients/`, and their tests to `tests/cloud_clients/`. The modules of the same names in `lib/` only re-export them. A new client gets its own package with `_client.py` and an `__init__.py` that exports only the client classes.
 - **Override `copy()`.** Each platform client overrides `copy()`, sets `with_options = copy`, and builds the copy with `self.__class__(...)`, or with `super().copy(...)`, which does the same, as `AnthropicAWS` does. This is how its own auth survives a copy. A new client or a new constructor argument needs the same treatment.
 - **`_is_base_client()`** keeps subclasses of `Anthropic` (`AnthropicAWS`, `AnthropicFoundry`, `AnthropicGoogleCloud`) off the first-party credential chain, because they have their own auth.
 
@@ -135,7 +135,7 @@ Each example is a runnable script under `examples/` against a real backend.
 
 ### Layout
 
-- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, `_parse/`, and `_extras/`. The platform clients sit beside them. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
+- **`src/anthropic/lib/` holds the hand-written code.** The helper packages are `streaming/`, `tools/`, `credentials/`, `environments/`, `middleware/`, `sessions/`, and `_parse/`. The shared modules are `_files.py`, `_retry.py`, `_scoped_client.py`, and `_stainless_helpers.py`.
 - **Shared code goes in a shared module.** Code used by several tools goes in a module such as `lib/tools/_files.py`, not in a private class in one tool's file.
 - **Order a file by importance.** The classes a reader came for go at the top, and small internal helpers go at the bottom.
 
@@ -229,8 +229,7 @@ Underscore prefixes are for public modules only.
 - **Failing open on unknown values.** A permission or security decision treats an unrecognized value as a denial. Data is different: accumulators match the event types they know and return everything else unchanged, as `lib/sessions/_accumulate.py` does.
 - **Careless file I/O in tools.**
   - Read and write exact bytes.
-  - Create files with `_FILE_CREATE_MODE` and directories with `_DIR_CREATE_MODE`. Memory files hold private data, and container umasks are often permissive.
-  - Call `os.fsync(fd)`, not `os.sync()`.
+  - Go through `_secure_fs.py`.
   - In async paths, move blocking work to a thread with `run_sync`.
 
 ### Streaming accumulators
@@ -279,6 +278,33 @@ New code uses modern syntax and names.
 - **Inline a helper that has one caller.** Keep one helper when the same logic appears twice.
 - **Use the named constant.** A default that appears in a signature or docstring uses the named constant, not a copy of its value.
 
+### Whitespace
+
+- **Attribute docstrings decide the spacing.** If any attribute in a class body has a docstring, put a blank line between every attribute, documented or not. If none has one, keep them packed with no blank lines.
+
+  ```python
+  class RetryConfig(BaseModel):
+      max_retries: int = DEFAULT_MAX_RETRIES
+      """How many times a failed request is retried."""
+
+      timeout: float | None = None
+
+      retry_on: tuple[type[Exception], ...] = TRANSIENT_ERRORS
+      """Errors worth retrying. Anything else is raised on the first failure."""
+  ```
+
+- **One blank line between conceptual blocks.** In a function body, keep the statements that do one step together and put a single blank line between steps: the guard clauses, the setup, the call, the handling of its result. A `return` stays with the statements that compute its value. A short body that does one thing stays packed. Don't use a comment as a separator where a blank line will do.
+
+  ```python
+  def retry_delay(self, attempt: int, *, response: httpx2.Response | None = None) -> float:
+      if response is not None and (retry_after := parse_retry_after(response)) is not None:
+          return min(retry_after, MAX_RETRY_DELAY)
+
+      delay = min(INITIAL_RETRY_DELAY * 2**attempt, MAX_RETRY_DELAY)
+      jitter = 1 - 0.25 * random()
+      return delay * jitter
+  ```
+
 ### Comments and docstrings
 
 - **Write no comment by default.** When one is needed, keep it to a line or two stating a non-obvious why. Prefer a clearer name to a comment.
@@ -286,7 +312,8 @@ New code uses modern syntax and names.
 - **Non-obvious attributes get a docstring.** An attribute whose use isn't obvious, such as a lock or a completion flag, gets a short `"""` docstring under it saying what it is for.
 - **Document constructor arguments in `__init__`.** Put them in the `__init__` docstring, even when that repeats the class docstring, so that IDEs show them.
 - **Link, don't name a file.** A docstring points users at a docs page or a file's GitHub URL, not at a bare repository file name such as `tools.md`.
-- **Keep docs accurate.** Keep docstrings, `helpers.md`, and `tools.md` accurate when the API changes. Public docs are for users: call the package "Claude SDK for Python" and leave out internal layout.
+- **Keep docs accurate.** Keep docstrings, `helpers.md`, and `tools.md` accurate when the API changes. Public docs are for users: call the package "Anthropic SDK for Python" and leave out internal layout.
+- **Keep documentation out of `README.md`.** Don't add documentation there, or links to individual docs pages or to Markdown guides in this repository. The only documentation link is the one to the docs site. Documentation goes on [platform.claude.com/docs](https://platform.claude.com/docs).
 
 ### Markdown, not reStructuredText
 

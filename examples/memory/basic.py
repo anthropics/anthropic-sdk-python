@@ -4,11 +4,10 @@ from typing import Optional
 
 from pydantic import TypeAdapter
 
-from anthropic import Anthropic
+from anthropic import Anthropic, BaseModel
 from anthropic.tools import BetaLocalFilesystemMemoryTool
 from anthropic.types.beta import (
     BetaMessageParam,
-    BetaContentBlockParam,
     BetaMemoryTool20250818Command,
     BetaMemoryTool20250818ViewCommand,
 )
@@ -141,19 +140,20 @@ def conversation_loop():
                 print(f"\n[{i + 1}] {role}:")
                 print("-" * 40)
 
-                content = message["content"]
+                content = message.get("content")
                 if isinstance(content, str):
                     print(content[:500] + "..." if len(content) > 500 else content)
                 elif isinstance(content, list):
                     for block in content:
-                        if isinstance(block, dict):
-                            if block.get("type") in ["tool_use", "server_tool_use"]:
-                                print(f"Tool: {block.get('name', 'unknown')}")
-                            elif block.get("type") == "tool_result":
-                                print(f"Tool Result: [content]")
-                            elif block.get("type") == "text":
-                                text = block.get("text", "")
-                                print(f"Text: {text[:200]}..." if len(text) > 200 else f"Text: {text}")
+                        if isinstance(block, BaseModel):
+                            block = block.model_dump()
+                        if block.get("type") in ["tool_use", "server_tool_use"]:
+                            print(f"Tool: {block.get('name', 'unknown')}")
+                        elif block.get("type") == "tool_result":
+                            print(f"Tool Result: [content]")
+                        elif block.get("type") == "text":
+                            text = block.get("text", "")
+                            print(f"Text: {text[:200]}..." if len(text) > 200 else f"Text: {text}")
             print("=" * 80)
             continue
         elif not user_input:
@@ -169,7 +169,7 @@ def conversation_loop():
         try:
             runner = client.beta.messages.tool_runner(
                 betas=["context-management-2025-06-27"],
-                model="claude-sonnet-5",
+                model="claude-sonnet-5-6",
                 max_tokens=2048,
                 system=DEFAULT_MEMORY_SYSTEM_PROMPT,
                 messages=messages,
@@ -192,11 +192,9 @@ def conversation_loop():
                 for edit in message.context_management.applied_edits:
                     print(f"\n🧹 [Context Management: {edit.type} applied]")
 
-            assistant_content: list[BetaContentBlockParam] = []
             for content in message.content:
                 if content.type == "text":
                     print(content.text, end="", flush=True)
-                    assistant_content.append({"type": "text", "text": content.text})
 
                 elif content.type == "tool_use" and content.name == "memory":
                     tool_input = TypeAdapter[BetaMemoryTool20250818Command](
@@ -204,17 +202,9 @@ def conversation_loop():
                     ).validate_python(content.input)
 
                     print(f"\n[Memory tool called: {tool_input.command}]")
-                    assistant_content.append(
-                        {
-                            "type": "tool_use",
-                            "id": content.id,
-                            "name": content.name,
-                            "input": content.input,
-                        }
-                    )
 
-            if assistant_content:
-                messages.append({"role": "assistant", "content": assistant_content})
+            if message.content:
+                messages.append(message.to_param())
 
             tool_response = runner.generate_tool_call_response()
             if tool_response and tool_response["content"]:

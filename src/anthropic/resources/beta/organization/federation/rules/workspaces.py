@@ -30,7 +30,7 @@ class Workspaces(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkspacesWithRawResponse(self)
 
@@ -39,7 +39,7 @@ class Workspaces(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return WorkspacesWithStreamingResponse(self)
 
@@ -96,7 +96,7 @@ class Workspaces(SyncAPIResource):
         }
         return self._get_api_list(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
                 federation_rule_id=federation_rule_id,
             ),
             page=SyncPageCursor[BetaFederationRuleWorkspace],
@@ -109,6 +109,10 @@ class Workspaces(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.list",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             model=BetaFederationRuleWorkspace,
         )
@@ -156,6 +160,9 @@ class Workspaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -165,12 +172,20 @@ class Workspaces(SyncAPIResource):
         }
         return self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
                 federation_rule_id=federation_rule_id,
             ),
             body={"workspace_id": workspace_id},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.add",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
+                span_created_id=("anthropic.organization.federation_rule.workspace.id", "workspace_id"),
             ),
             cast_to=BetaFederationRuleWorkspace,
         )
@@ -214,6 +229,9 @@ class Workspaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -225,12 +243,22 @@ class Workspaces(SyncAPIResource):
         }
         return self._delete(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}",
                 federation_rule_id=federation_rule_id,
                 workspace_id=workspace_id,
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.remove",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}",
+                span_attributes={
+                    "anthropic.organization.federation_rule.id": federation_rule_id,
+                    "anthropic.organization.federation_rule.workspace.id": workspace_id,
+                },
             ),
             cast_to=WorkspaceRemoveResponse,
         )
@@ -243,7 +271,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkspacesWithRawResponse(self)
 
@@ -252,7 +280,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncWorkspacesWithStreamingResponse(self)
 
@@ -309,7 +337,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         }
         return self._get_api_list(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
                 federation_rule_id=federation_rule_id,
             ),
             page=AsyncPageCursor[BetaFederationRuleWorkspace],
@@ -322,6 +350,10 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.list",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
             ),
             model=BetaFederationRuleWorkspace,
         )
@@ -369,6 +401,9 @@ class AsyncWorkspaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -378,12 +413,20 @@ class AsyncWorkspaces(AsyncAPIResource):
         }
         return await self._post(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
                 federation_rule_id=federation_rule_id,
             ),
             body={"workspace_id": workspace_id},
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.add",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces",
+                span_attributes={"anthropic.organization.federation_rule.id": federation_rule_id},
+                span_created_id=("anthropic.organization.federation_rule.workspace.id", "workspace_id"),
             ),
             cast_to=BetaFederationRuleWorkspace,
         )
@@ -427,6 +470,9 @@ class AsyncWorkspaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -438,12 +484,22 @@ class AsyncWorkspaces(AsyncAPIResource):
         }
         return await self._delete(
             path_template(
-                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}?beta=true",
+                "/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}",
                 federation_rule_id=federation_rule_id,
                 workspace_id=workspace_id,
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.federation.rules.workspaces.remove",
+                span_route="/v1/organizations/federation_rules/{federation_rule_id}/workspaces/{workspace_id}",
+                span_attributes={
+                    "anthropic.organization.federation_rule.id": federation_rule_id,
+                    "anthropic.organization.federation_rule.workspace.id": workspace_id,
+                },
             ),
             cast_to=WorkspaceRemoveResponse,
         )

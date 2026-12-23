@@ -14,6 +14,7 @@ from .beta_managed_agents_file_rubric import BetaManagedAgentsFileRubric as Beta
 from .beta_managed_agents_image_block import BetaManagedAgentsImageBlock as BetaManagedAgentsImageBlock
 from .beta_managed_agents_text_rubric import BetaManagedAgentsTextRubric as BetaManagedAgentsTextRubric
 from .beta_managed_agents_event_params import BetaManagedAgentsEventParams as BetaManagedAgentsEventParams
+from .beta_managed_agents_inline_agent import BetaManagedAgentsInlineAgent as BetaManagedAgentsInlineAgent
 from .beta_managed_agents_billing_error import BetaManagedAgentsBillingError as BetaManagedAgentsBillingError
 from .beta_managed_agents_file_resource import BetaManagedAgentsFileResource as BetaManagedAgentsFileResource
 from .beta_managed_agents_session_event import BetaManagedAgentsSessionEvent as BetaManagedAgentsSessionEvent
@@ -21,6 +22,7 @@ from .beta_managed_agents_unknown_error import BetaManagedAgentsUnknownError as 
 from .beta_managed_agents_document_block import BetaManagedAgentsDocumentBlock as BetaManagedAgentsDocumentBlock
 from .beta_managed_agents_redacted_block import BetaManagedAgentsRedactedBlock as BetaManagedAgentsRedactedBlock
 from .beta_managed_agents_session_thread import BetaManagedAgentsSessionThread as BetaManagedAgentsSessionThread
+from .beta_managed_agents_session_refusal import BetaManagedAgentsSessionRefusal as BetaManagedAgentsSessionRefusal
 from .beta_managed_agents_session_end_turn import BetaManagedAgentsSessionEndTurn as BetaManagedAgentsSessionEndTurn
 from .beta_managed_agents_session_resource import BetaManagedAgentsSessionResource as BetaManagedAgentsSessionResource
 from .beta_managed_agents_span_model_usage import BetaManagedAgentsSpanModelUsage as BetaManagedAgentsSpanModelUsage
@@ -31,11 +33,20 @@ from .beta_managed_agents_image_block_param import BetaManagedAgentsImageBlockPa
 from .beta_managed_agents_file_rubric_params import (
     BetaManagedAgentsFileRubricParams as BetaManagedAgentsFileRubricParams,
 )
+from .beta_managed_agents_session_event_type import (
+    BetaManagedAgentsSessionEventType as BetaManagedAgentsSessionEventType,
+)
 from .beta_managed_agents_text_rubric_params import (
     BetaManagedAgentsTextRubricParams as BetaManagedAgentsTextRubricParams,
 )
 from .beta_managed_agents_user_message_event import (
     BetaManagedAgentsUserMessageEvent as BetaManagedAgentsUserMessageEvent,
+)
+from .beta_managed_agents_workflow_run_error import (
+    BetaManagedAgentsWorkflowRunError as BetaManagedAgentsWorkflowRunError,
+)
+from .beta_managed_agents_workflow_run_phase import (
+    BetaManagedAgentsWorkflowRunPhase as BetaManagedAgentsWorkflowRunPhase,
 )
 from .beta_managed_agents_agent_message_event import (
     BetaManagedAgentsAgentMessageEvent as BetaManagedAgentsAgentMessageEvent,
@@ -55,11 +66,17 @@ from .beta_managed_agents_session_error_event import (
 from .beta_managed_agents_url_document_source import (
     BetaManagedAgentsURLDocumentSource as BetaManagedAgentsURLDocumentSource,
 )
+from .beta_managed_agents_workflow_run_result import (
+    BetaManagedAgentsWorkflowRunResult as BetaManagedAgentsWorkflowRunResult,
+)
 from .beta_managed_agents_agent_thinking_event import (
     BetaManagedAgentsAgentThinkingEvent as BetaManagedAgentsAgentThinkingEvent,
 )
 from .beta_managed_agents_agent_tool_use_event import (
     BetaManagedAgentsAgentToolUseEvent as BetaManagedAgentsAgentToolUseEvent,
+)
+from .beta_managed_agents_billing_error_object import (
+    BetaManagedAgentsBillingErrorObject as BetaManagedAgentsBillingErrorObject,
 )
 from .beta_managed_agents_document_block_param import (
     BetaManagedAgentsDocumentBlockParam as BetaManagedAgentsDocumentBlockParam,
@@ -75,6 +92,9 @@ from .beta_managed_agents_session_thread_stats import (
 )
 from .beta_managed_agents_session_thread_usage import (
     BetaManagedAgentsSessionThreadUsage as BetaManagedAgentsSessionThreadUsage,
+)
+from .beta_managed_agents_unknown_error_object import (
+    BetaManagedAgentsUnknownErrorObject as BetaManagedAgentsUnknownErrorObject,
 )
 from .beta_managed_agents_user_interrupt_event import (
     BetaManagedAgentsUserInterruptEvent as BetaManagedAgentsUserInterruptEvent,
@@ -109,6 +129,9 @@ from .beta_managed_agents_base64_document_source import (
 from .beta_managed_agents_model_overloaded_error import (
     BetaManagedAgentsModelOverloadedError as BetaManagedAgentsModelOverloadedError,
 )
+from .beta_managed_agents_repository_clone_error import (
+    BetaManagedAgentsRepositoryCloneError as BetaManagedAgentsRepositoryCloneError,
+)
 from .beta_managed_agents_retry_status_exhausted import (
     BetaManagedAgentsRetryStatusExhausted as BetaManagedAgentsRetryStatusExhausted,
 )
@@ -142,8 +165,14 @@ from .beta_managed_agents_agent_mcp_tool_use_event import (
 from .beta_managed_agents_model_rate_limited_error import (
     BetaManagedAgentsModelRateLimitedError as BetaManagedAgentsModelRateLimitedError,
 )
+from .beta_managed_agents_workflow_run_error_event import (
+    BetaManagedAgentsWorkflowRunErrorEvent as BetaManagedAgentsWorkflowRunErrorEvent,
+)
 from .beta_managed_agents_base64_image_source_param import (
     BetaManagedAgentsBase64ImageSourceParam as BetaManagedAgentsBase64ImageSourceParam,
+)
+from .beta_managed_agents_repository_checkout_error import (
+    BetaManagedAgentsRepositoryCheckoutError as BetaManagedAgentsRepositoryCheckoutError,
 )
 from .beta_managed_agents_search_result_block_param import (
     BetaManagedAgentsSearchResultBlockParam as BetaManagedAgentsSearchResultBlockParam,
@@ -163,6 +192,12 @@ from .beta_managed_agents_user_define_outcome_event import (
 from .beta_managed_agents_user_message_event_params import (
     BetaManagedAgentsUserMessageEventParams as BetaManagedAgentsUserMessageEventParams,
 )
+from .beta_managed_agents_workflow_run_error_object import (
+    BetaManagedAgentsWorkflowRunErrorObject as BetaManagedAgentsWorkflowRunErrorObject,
+)
+from .beta_managed_agents_workflow_run_result_error import (
+    BetaManagedAgentsWorkflowRunResultError as BetaManagedAgentsWorkflowRunResultError,
+)
 from .beta_managed_agents_agent_evaluated_permission import (
     BetaManagedAgentsAgentEvaluatedPermission as BetaManagedAgentsAgentEvaluatedPermission,
 )
@@ -181,14 +216,38 @@ from .beta_managed_agents_model_request_failed_error import (
 from .beta_managed_agents_plain_text_document_source import (
     BetaManagedAgentsPlainTextDocumentSource as BetaManagedAgentsPlainTextDocumentSource,
 )
+from .beta_managed_agents_program_workflow_run_error import (
+    BetaManagedAgentsProgramWorkflowRunError as BetaManagedAgentsProgramWorkflowRunError,
+)
+from .beta_managed_agents_repository_forbidden_error import (
+    BetaManagedAgentsRepositoryForbiddenError as BetaManagedAgentsRepositoryForbiddenError,
+)
+from .beta_managed_agents_repository_not_found_error import (
+    BetaManagedAgentsRepositoryNotFoundError as BetaManagedAgentsRepositoryNotFoundError,
+)
+from .beta_managed_agents_timeout_workflow_run_error import (
+    BetaManagedAgentsTimeoutWorkflowRunError as BetaManagedAgentsTimeoutWorkflowRunError,
+)
+from .beta_managed_agents_unknown_workflow_run_error import (
+    BetaManagedAgentsUnknownWorkflowRunError as BetaManagedAgentsUnknownWorkflowRunError,
+)
+from .beta_managed_agents_workflow_run_created_event import (
+    BetaManagedAgentsWorkflowRunCreatedEvent as BetaManagedAgentsWorkflowRunCreatedEvent,
+)
 from .beta_managed_agents_agent_custom_tool_use_event import (
     BetaManagedAgentsAgentCustomToolUseEvent as BetaManagedAgentsAgentCustomToolUseEvent,
 )
 from .beta_managed_agents_agent_mcp_tool_result_event import (
     BetaManagedAgentsAgentMCPToolResultEvent as BetaManagedAgentsAgentMCPToolResultEvent,
 )
+from .beta_managed_agents_file_not_found_error_object import (
+    BetaManagedAgentsFileNotFoundErrorObject as BetaManagedAgentsFileNotFoundErrorObject,
+)
 from .beta_managed_agents_mcp_connection_failed_error import (
     BetaManagedAgentsMCPConnectionFailedError as BetaManagedAgentsMCPConnectionFailedError,
+)
+from .beta_managed_agents_media_rejected_error_object import (
+    BetaManagedAgentsMediaRejectedErrorObject as BetaManagedAgentsMediaRejectedErrorObject,
 )
 from .beta_managed_agents_search_result_content_param import (
     BetaManagedAgentsSearchResultContentParam as BetaManagedAgentsSearchResultContentParam,
@@ -199,8 +258,14 @@ from .beta_managed_agents_system_message_event_params import (
 from .beta_managed_agents_user_interrupt_event_params import (
     BetaManagedAgentsUserInterruptEventParams as BetaManagedAgentsUserInterruptEventParams,
 )
+from .beta_managed_agents_workflow_run_result_stopped import (
+    BetaManagedAgentsWorkflowRunResultStopped as BetaManagedAgentsWorkflowRunResultStopped,
+)
 from .beta_managed_agents_base64_document_source_param import (
     BetaManagedAgentsBase64DocumentSourceParam as BetaManagedAgentsBase64DocumentSourceParam,
+)
+from .beta_managed_agents_session_refusal_stop_details import (
+    BetaManagedAgentsSessionRefusalStopDetails as BetaManagedAgentsSessionRefusalStopDetails,
 )
 from .beta_managed_agents_session_status_running_event import (
     BetaManagedAgentsSessionStatusRunningEvent as BetaManagedAgentsSessionStatusRunningEvent,
@@ -214,8 +279,17 @@ from .beta_managed_agents_span_model_request_end_event import (
 from .beta_managed_agents_stream_session_thread_events import (
     BetaManagedAgentsStreamSessionThreadEvents as BetaManagedAgentsStreamSessionThreadEvents,
 )
+from .beta_managed_agents_tool_use_limit_reached_error import (
+    BetaManagedAgentsToolUseLimitReachedError as BetaManagedAgentsToolUseLimitReachedError,
+)
 from .beta_managed_agents_user_tool_confirmation_event import (
     BetaManagedAgentsUserToolConfirmationEvent as BetaManagedAgentsUserToolConfirmationEvent,
+)
+from .beta_managed_agents_model_overloaded_error_object import (
+    BetaManagedAgentsModelOverloadedErrorObject as BetaManagedAgentsModelOverloadedErrorObject,
+)
+from .beta_managed_agents_repository_clone_error_object import (
+    BetaManagedAgentsRepositoryCloneErrorObject as BetaManagedAgentsRepositoryCloneErrorObject,
 )
 from .beta_managed_agents_search_result_citations_param import (
     BetaManagedAgentsSearchResultCitationsParam as BetaManagedAgentsSearchResultCitationsParam,
@@ -226,8 +300,20 @@ from .beta_managed_agents_user_custom_tool_result_event import (
 from .beta_managed_agents_user_tool_result_event_params import (
     BetaManagedAgentsUserToolResultEventParams as BetaManagedAgentsUserToolResultEventParams,
 )
+from .beta_managed_agents_workflow_run_result_completed import (
+    BetaManagedAgentsWorkflowRunResultCompleted as BetaManagedAgentsWorkflowRunResultCompleted,
+)
+from .beta_managed_agents_compaction_limit_reached_error import (
+    BetaManagedAgentsCompactionLimitReachedError as BetaManagedAgentsCompactionLimitReachedError,
+)
 from .beta_managed_agents_span_model_request_start_event import (
     BetaManagedAgentsSpanModelRequestStartEvent as BetaManagedAgentsSpanModelRequestStartEvent,
+)
+from .beta_managed_agents_workflow_run_phase_ended_event import (
+    BetaManagedAgentsWorkflowRunPhaseEndedEvent as BetaManagedAgentsWorkflowRunPhaseEndedEvent,
+)
+from .beta_managed_agents_workflow_run_status_idle_event import (
+    BetaManagedAgentsWorkflowRunStatusIdleEvent as BetaManagedAgentsWorkflowRunStatusIdleEvent,
 )
 from .beta_managed_agents_agent_auto_evaluated_permission import (
     BetaManagedAgentsAgentAutoEvaluatedPermission as BetaManagedAgentsAgentAutoEvaluatedPermission,
@@ -238,14 +324,29 @@ from .beta_managed_agents_agent_thread_message_sent_event import (
 from .beta_managed_agents_mcp_authentication_failed_error import (
     BetaManagedAgentsMCPAuthenticationFailedError as BetaManagedAgentsMCPAuthenticationFailedError,
 )
+from .beta_managed_agents_model_rate_limited_error_object import (
+    BetaManagedAgentsModelRateLimitedErrorObject as BetaManagedAgentsModelRateLimitedErrorObject,
+)
+from .beta_managed_agents_repository_authentication_error import (
+    BetaManagedAgentsRepositoryAuthenticationError as BetaManagedAgentsRepositoryAuthenticationError,
+)
 from .beta_managed_agents_session_status_terminated_event import (
     BetaManagedAgentsSessionStatusTerminatedEvent as BetaManagedAgentsSessionStatusTerminatedEvent,
+)
+from .beta_managed_agents_thread_limit_workflow_run_error import (
+    BetaManagedAgentsThreadLimitWorkflowRunError as BetaManagedAgentsThreadLimitWorkflowRunError,
+)
+from .beta_managed_agents_workflow_run_status_ended_event import (
+    BetaManagedAgentsWorkflowRunStatusEndedEvent as BetaManagedAgentsWorkflowRunStatusEndedEvent,
 )
 from .beta_managed_agents_agent_tool_evaluation_always_ask import (
     BetaManagedAgentsAgentToolEvaluationAlwaysAsk as BetaManagedAgentsAgentToolEvaluationAlwaysAsk,
 )
 from .beta_managed_agents_plain_text_document_source_param import (
     BetaManagedAgentsPlainTextDocumentSourceParam as BetaManagedAgentsPlainTextDocumentSourceParam,
+)
+from .beta_managed_agents_repository_checkout_error_object import (
+    BetaManagedAgentsRepositoryCheckoutErrorObject as BetaManagedAgentsRepositoryCheckoutErrorObject,
 )
 from .beta_managed_agents_session_status_rescheduled_event import (
     BetaManagedAgentsSessionStatusRescheduledEvent as BetaManagedAgentsSessionStatusRescheduledEvent,
@@ -256,14 +357,47 @@ from .beta_managed_agents_session_thread_status_idle_event import (
 from .beta_managed_agents_user_define_outcome_event_params import (
     BetaManagedAgentsUserDefineOutcomeEventParams as BetaManagedAgentsUserDefineOutcomeEventParams,
 )
+from .beta_managed_agents_workflow_run_phase_started_event import (
+    BetaManagedAgentsWorkflowRunPhaseStartedEvent as BetaManagedAgentsWorkflowRunPhaseStartedEvent,
+)
+from .beta_managed_agents_workflow_run_result_error_object import (
+    BetaManagedAgentsWorkflowRunResultErrorObject as BetaManagedAgentsWorkflowRunResultErrorObject,
+)
 from .beta_managed_agents_credential_host_unreachable_error import (
     BetaManagedAgentsCredentialHostUnreachableError as BetaManagedAgentsCredentialHostUnreachableError,
+)
+from .beta_managed_agents_model_request_failed_error_object import (
+    BetaManagedAgentsModelRequestFailedErrorObject as BetaManagedAgentsModelRequestFailedErrorObject,
+)
+from .beta_managed_agents_program_workflow_run_error_object import (
+    BetaManagedAgentsProgramWorkflowRunErrorObject as BetaManagedAgentsProgramWorkflowRunErrorObject,
+)
+from .beta_managed_agents_repository_forbidden_error_object import (
+    BetaManagedAgentsRepositoryForbiddenErrorObject as BetaManagedAgentsRepositoryForbiddenErrorObject,
+)
+from .beta_managed_agents_repository_not_found_error_object import (
+    BetaManagedAgentsRepositoryNotFoundErrorObject as BetaManagedAgentsRepositoryNotFoundErrorObject,
 )
 from .beta_managed_agents_span_outcome_evaluation_end_event import (
     BetaManagedAgentsSpanOutcomeEvaluationEndEvent as BetaManagedAgentsSpanOutcomeEvaluationEndEvent,
 )
+from .beta_managed_agents_timeout_workflow_run_error_object import (
+    BetaManagedAgentsTimeoutWorkflowRunErrorObject as BetaManagedAgentsTimeoutWorkflowRunErrorObject,
+)
+from .beta_managed_agents_unknown_workflow_run_error_object import (
+    BetaManagedAgentsUnknownWorkflowRunErrorObject as BetaManagedAgentsUnknownWorkflowRunErrorObject,
+)
+from .beta_managed_agents_workflow_run_status_running_event import (
+    BetaManagedAgentsWorkflowRunStatusRunningEvent as BetaManagedAgentsWorkflowRunStatusRunningEvent,
+)
 from .beta_managed_agents_agent_tool_evaluation_always_allow import (
     BetaManagedAgentsAgentToolEvaluationAlwaysAllow as BetaManagedAgentsAgentToolEvaluationAlwaysAllow,
+)
+from .beta_managed_agents_mcp_connection_failed_error_object import (
+    BetaManagedAgentsMCPConnectionFailedErrorObject as BetaManagedAgentsMCPConnectionFailedErrorObject,
+)
+from .beta_managed_agents_media_download_failed_error_object import (
+    BetaManagedAgentsMediaDownloadFailedErrorObject as BetaManagedAgentsMediaDownloadFailedErrorObject,
 )
 from .beta_managed_agents_agent_auto_evaluated_permission_ask import (
     BetaManagedAgentsAgentAutoEvaluatedPermissionAsk as BetaManagedAgentsAgentAutoEvaluatedPermissionAsk,
@@ -277,6 +411,9 @@ from .beta_managed_agents_session_thread_status_running_event import (
 from .beta_managed_agents_span_outcome_evaluation_start_event import (
     BetaManagedAgentsSpanOutcomeEvaluationStartEvent as BetaManagedAgentsSpanOutcomeEvaluationStartEvent,
 )
+from .beta_managed_agents_tool_use_limit_reached_error_object import (
+    BetaManagedAgentsToolUseLimitReachedErrorObject as BetaManagedAgentsToolUseLimitReachedErrorObject,
+)
 from .beta_managed_agents_user_tool_confirmation_event_params import (
     BetaManagedAgentsUserToolConfirmationEventParams as BetaManagedAgentsUserToolConfirmationEventParams,
 )
@@ -286,18 +423,45 @@ from .beta_managed_agents_agent_auto_evaluated_permission_deny import (
 from .beta_managed_agents_agent_thread_context_compacted_event import (
     BetaManagedAgentsAgentThreadContextCompactedEvent as BetaManagedAgentsAgentThreadContextCompactedEvent,
 )
+from .beta_managed_agents_max_workflow_runs_workflow_run_error import (
+    BetaManagedAgentsMaxWorkflowRunsWorkflowRunError as BetaManagedAgentsMaxWorkflowRunsWorkflowRunError,
+)
+from .beta_managed_agents_media_processing_failed_error_object import (
+    BetaManagedAgentsMediaProcessingFailedErrorObject as BetaManagedAgentsMediaProcessingFailedErrorObject,
+)
 from .beta_managed_agents_user_custom_tool_result_event_params import (
     BetaManagedAgentsUserCustomToolResultEventParams as BetaManagedAgentsUserCustomToolResultEventParams,
 )
 from .beta_managed_agents_agent_auto_evaluated_permission_allow import (
     BetaManagedAgentsAgentAutoEvaluatedPermissionAllow as BetaManagedAgentsAgentAutoEvaluatedPermissionAllow,
 )
+from .beta_managed_agents_compaction_limit_reached_error_object import (
+    BetaManagedAgentsCompactionLimitReachedErrorObject as BetaManagedAgentsCompactionLimitReachedErrorObject,
+)
 from .beta_managed_agents_span_outcome_evaluation_ongoing_event import (
     BetaManagedAgentsSpanOutcomeEvaluationOngoingEvent as BetaManagedAgentsSpanOutcomeEvaluationOngoingEvent,
+)
+from .beta_managed_agents_mcp_authentication_failed_error_object import (
+    BetaManagedAgentsMCPAuthenticationFailedErrorObject as BetaManagedAgentsMCPAuthenticationFailedErrorObject,
+)
+from .beta_managed_agents_repository_authentication_error_object import (
+    BetaManagedAgentsRepositoryAuthenticationErrorObject as BetaManagedAgentsRepositoryAuthenticationErrorObject,
 )
 from .beta_managed_agents_session_thread_status_terminated_event import (
     BetaManagedAgentsSessionThreadStatusTerminatedEvent as BetaManagedAgentsSessionThreadStatusTerminatedEvent,
 )
+from .beta_managed_agents_thread_limit_workflow_run_error_object import (
+    BetaManagedAgentsThreadLimitWorkflowRunErrorObject as BetaManagedAgentsThreadLimitWorkflowRunErrorObject,
+)
+from .beta_managed_agents_image_dimensions_too_large_error_object import (
+    BetaManagedAgentsImageDimensionsTooLargeErrorObject as BetaManagedAgentsImageDimensionsTooLargeErrorObject,
+)
 from .beta_managed_agents_session_thread_status_rescheduled_event import (
     BetaManagedAgentsSessionThreadStatusRescheduledEvent as BetaManagedAgentsSessionThreadStatusRescheduledEvent,
+)
+from .beta_managed_agents_credential_host_unreachable_error_object import (
+    BetaManagedAgentsCredentialHostUnreachableErrorObject as BetaManagedAgentsCredentialHostUnreachableErrorObject,
+)
+from .beta_managed_agents_max_workflow_runs_workflow_run_error_object import (
+    BetaManagedAgentsMaxWorkflowRunsWorkflowRunErrorObject as BetaManagedAgentsMaxWorkflowRunsWorkflowRunErrorObject,
 )

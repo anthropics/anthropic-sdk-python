@@ -32,7 +32,7 @@ class ExternalKeys(SyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ExternalKeysWithRawResponse(self)
 
@@ -41,7 +41,7 @@ class ExternalKeys(SyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return ExternalKeysWithStreamingResponse(self)
 
@@ -51,6 +51,7 @@ class ExternalKeys(SyncAPIResource):
         provider_config: external_key_create_params.ProviderConfig,
         display_name: Optional[str] | Omit = omit,
         geo: Literal["us"] | Omit = omit,
+        user_profile_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -68,6 +69,14 @@ class ExternalKeys(SyncAPIResource):
 
           geo: Data residency geo. Only `us` is supported.
 
+          user_profile_id: ID of a user profile to bind the key to. A user profile represents one of your
+              customers: bind a customer's key to that customer's user profile. A key bound to
+              a user profile can only be attached to a Workspace that has the same user
+              profile, and the binding cannot be changed later. Omit this field only for your
+              organization's own key, never a customer's. A key created without a user profile
+              ID can't be attached to a Workspace that has a user profile, and you can't add
+              one to the key later.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -75,16 +84,29 @@ class ExternalKeys(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          UserProfileNotFoundError:
+
+          SandboxEgressRestrictedError:
         """
         return self._post(
-            "/v1/organizations/external_keys?beta=true",
+            "/v1/organizations/external_keys",
             body={
                 "provider_config": provider_config,
                 "display_name": display_name,
                 "geo": geo,
+                "user_profile_id": user_profile_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.create",
+                span_route="/v1/organizations/external_keys",
+                span_created_id="anthropic.organization.external_key.id",
             ),
             cast_to=BetaExternalKey,
         )
@@ -117,11 +139,16 @@ class ExternalKeys(SyncAPIResource):
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return self._get(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.retrieve",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=BetaExternalKey,
         )
@@ -145,8 +172,8 @@ class ExternalKeys(SyncAPIResource):
         Omitted fields are left unchanged.
 
         `display_name` is always editable. `geo` and `provider_config` cannot be changed
-        once any workspace references this config, because previously encrypted data
-        requires the original key identity to decrypt.
+        once any workspace references this config, and a Google Cloud key's provider and
+        `key_name` cannot be changed at all.
 
         Args:
           external_key_id: ID of the External Key.
@@ -164,20 +191,30 @@ class ExternalKeys(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ExternalKeyInWorkspacePolicyError:
+
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return self._post(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             body={
                 "display_name": display_name,
                 "geo": geo,
                 "provider_config": provider_config,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.update",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=BetaExternalKey,
         )
@@ -214,7 +251,7 @@ class ExternalKeys(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/external_keys?beta=true",
+            "/v1/organizations/external_keys",
             page=SyncPageCursor[BetaExternalKey],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -225,6 +262,9 @@ class ExternalKeys(SyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.list",
+                span_route="/v1/organizations/external_keys",
             ),
             model=BetaExternalKey,
         )
@@ -255,15 +295,25 @@ class ExternalKeys(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ExternalKeyInWorkspacePolicyError:
+
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return self._delete(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.delete",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=ExternalKeyDeleteResponse,
         )
@@ -297,15 +347,25 @@ class ExternalKeys(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return self._post(
             path_template(
-                "/v1/organizations/external_keys/{external_key_id}/validate?beta=true", external_key_id=external_key_id
+                "/v1/organizations/external_keys/{external_key_id}/validate", external_key_id=external_key_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.validate",
+                span_route="/v1/organizations/external_keys/{external_key_id}/validate",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=ExternalKeyValidateResponse,
         )
@@ -318,7 +378,7 @@ class AsyncExternalKeys(AsyncAPIResource):
         This property can be used as a prefix for any HTTP method call to return
         the raw response object instead of the parsed content.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#accessing-raw-response-data-eg-headers
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncExternalKeysWithRawResponse(self)
 
@@ -327,7 +387,7 @@ class AsyncExternalKeys(AsyncAPIResource):
         """
         An alternative to `.with_raw_response` that doesn't eagerly read the response body.
 
-        For more information, see https://www.github.com/anthropics/anthropic-sdk-python#with_streaming_response
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
         """
         return AsyncExternalKeysWithStreamingResponse(self)
 
@@ -337,6 +397,7 @@ class AsyncExternalKeys(AsyncAPIResource):
         provider_config: external_key_create_params.ProviderConfig,
         display_name: Optional[str] | Omit = omit,
         geo: Literal["us"] | Omit = omit,
+        user_profile_id: Optional[str] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -354,6 +415,14 @@ class AsyncExternalKeys(AsyncAPIResource):
 
           geo: Data residency geo. Only `us` is supported.
 
+          user_profile_id: ID of a user profile to bind the key to. A user profile represents one of your
+              customers: bind a customer's key to that customer's user profile. A key bound to
+              a user profile can only be attached to a Workspace that has the same user
+              profile, and the binding cannot be changed later. Omit this field only for your
+              organization's own key, never a customer's. A key created without a user profile
+              ID can't be attached to a Workspace that has a user profile, and you can't add
+              one to the key later.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -361,16 +430,29 @@ class AsyncExternalKeys(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          UserProfileNotFoundError:
+
+          SandboxEgressRestrictedError:
         """
         return await self._post(
-            "/v1/organizations/external_keys?beta=true",
+            "/v1/organizations/external_keys",
             body={
                 "provider_config": provider_config,
                 "display_name": display_name,
                 "geo": geo,
+                "user_profile_id": user_profile_id,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.create",
+                span_route="/v1/organizations/external_keys",
+                span_created_id="anthropic.organization.external_key.id",
             ),
             cast_to=BetaExternalKey,
         )
@@ -403,11 +485,16 @@ class AsyncExternalKeys(AsyncAPIResource):
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return await self._get(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.retrieve",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=BetaExternalKey,
         )
@@ -431,8 +518,8 @@ class AsyncExternalKeys(AsyncAPIResource):
         Omitted fields are left unchanged.
 
         `display_name` is always editable. `geo` and `provider_config` cannot be changed
-        once any workspace references this config, because previously encrypted data
-        requires the original key identity to decrypt.
+        once any workspace references this config, and a Google Cloud key's provider and
+        `key_name` cannot be changed at all.
 
         Args:
           external_key_id: ID of the External Key.
@@ -450,20 +537,30 @@ class AsyncExternalKeys(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ExternalKeyInWorkspacePolicyError:
+
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return await self._post(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             body={
                 "display_name": display_name,
                 "geo": geo,
                 "provider_config": provider_config,
             },
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.update",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=BetaExternalKey,
         )
@@ -500,7 +597,7 @@ class AsyncExternalKeys(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         return self._get_api_list(
-            "/v1/organizations/external_keys?beta=true",
+            "/v1/organizations/external_keys",
             page=AsyncPageCursor[BetaExternalKey],
             options=make_request_options(
                 extra_headers=extra_headers,
@@ -511,6 +608,9 @@ class AsyncExternalKeys(AsyncAPIResource):
                     "limit": limit,
                     "page": page,
                 },
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.list",
+                span_route="/v1/organizations/external_keys",
             ),
             model=BetaExternalKey,
         )
@@ -541,15 +641,25 @@ class AsyncExternalKeys(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          ExternalKeyInWorkspacePolicyError:
+
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return await self._delete(
-            path_template(
-                "/v1/organizations/external_keys/{external_key_id}?beta=true", external_key_id=external_key_id
-            ),
+            path_template("/v1/organizations/external_keys/{external_key_id}", external_key_id=external_key_id),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.delete",
+                span_route="/v1/organizations/external_keys/{external_key_id}",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=ExternalKeyDeleteResponse,
         )
@@ -583,15 +693,25 @@ class AsyncExternalKeys(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not external_key_id:
             raise ValueError(f"Expected a non-empty value for `external_key_id` but received {external_key_id!r}")
         return await self._post(
             path_template(
-                "/v1/organizations/external_keys/{external_key_id}/validate?beta=true", external_key_id=external_key_id
+                "/v1/organizations/external_keys/{external_key_id}/validate", external_key_id=external_key_id
             ),
             options=make_request_options(
-                extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.external_keys.validate",
+                span_route="/v1/organizations/external_keys/{external_key_id}/validate",
+                span_attributes={"anthropic.organization.external_key.id": external_key_id},
             ),
             cast_to=ExternalKeyValidateResponse,
         )
