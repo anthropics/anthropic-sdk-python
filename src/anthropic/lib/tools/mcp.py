@@ -99,16 +99,42 @@ class _TaggedTuple(tuple):  # type: ignore[type-arg]
     """A tuple subclass that can carry a `_stainless_helper` attribute."""
 
 
+def _normalize_mime_type(mime_type: str | None) -> str | None:
+    """The bare ``type/subtype`` of a MIME type, lowercased, or ``None``.
+
+    MIME types are case-insensitive and may carry parameters, as in
+    text/plain; charset=utf-8, which MCP servers commonly send. The
+    Claude API only accepts the bare type as a media_type, so parameters
+    are dropped here (the charset is read separately where it matters).
+    """
+    if mime_type is None:
+        return None
+    bare = mime_type.split(";", 1)[0].strip().lower()
+    return bare or None
+
+
+def _mime_charset(mime_type: str | None) -> str | None:
+    """The charset parameter of a MIME type, if it declares one."""
+    if mime_type is None:
+        return None
+    for parameter in mime_type.split(";")[1:]:
+        name, separator, value = parameter.partition("=")
+        if separator and name.strip().lower() == "charset":
+            return value.strip().strip('"') or None
+    return None
+
+
 def _is_supported_image_type(mime_type: str) -> bool:
-    return mime_type in _SUPPORTED_IMAGE_TYPES
+    return _normalize_mime_type(mime_type) in _SUPPORTED_IMAGE_TYPES
 
 
 def _is_supported_resource_mime_type(mime_type: str | None) -> bool:
+    normalized = _normalize_mime_type(mime_type)
     return (
-        mime_type is None
-        or mime_type.startswith("text/")
-        or mime_type == "application/pdf"
-        or _is_supported_image_type(mime_type)
+        normalized is None
+        or normalized.startswith("text/")
+        or normalized == "application/pdf"
+        or normalized in _SUPPORTED_IMAGE_TYPES
     )
 
 
@@ -134,9 +160,10 @@ def mcp_content(
         return block  # type: ignore[return-value]
 
     if isinstance(content, ImageContent):
-        mime_type = _mcp_field_v1_or_v2(content, "mime_type")
-        if not _is_supported_image_type(mime_type):
-            raise UnsupportedMCPValueError(f"Unsupported image MIME type: {mime_type}")
+        raw_mime_type = _mcp_field_v1_or_v2(content, "mime_type")
+        mime_type = _normalize_mime_type(raw_mime_type)
+        if mime_type is None or mime_type not in _SUPPORTED_IMAGE_TYPES:
+            raise UnsupportedMCPValueError(f"Unsupported image MIME type: {raw_mime_type}")
         image_block = _TaggedDict(
             {
                 "type": "image",
@@ -166,9 +193,10 @@ def _resource_contents_to_block(
     cache_control: BetaCacheControlEphemeralParam | None = None,
 ) -> BetaContent:
     """Convert MCP resource contents to an Anthropic content block."""
-    mime_type = _mcp_field_v1_or_v2(resource, "mime_type")
+    raw_mime_type = _mcp_field_v1_or_v2(resource, "mime_type")
+    mime_type = _normalize_mime_type(raw_mime_type)
 
-    if mime_type is not None and _is_supported_image_type(mime_type):
+    if mime_type is not None and mime_type in _SUPPORTED_IMAGE_TYPES:
         if not isinstance(resource, BlobResourceContents):
             raise UnsupportedMCPValueError(f"Image resource must have blob data, not text. URI: {resource.uri}")
         image_block = _TaggedDict(
@@ -208,7 +236,11 @@ def _resource_contents_to_block(
         if isinstance(resource, TextResourceContents):
             data = resource.text
         else:
-            data = base64.b64decode(resource.blob).decode("utf-8")
+            charset = _mime_charset(raw_mime_type) or "utf-8"
+            try:
+                data = base64.b64decode(resource.blob).decode(charset)
+            except (LookupError, UnicodeDecodeError) as e:
+                raise UnsupportedMCPValueError(f"Cannot decode text resource as {charset}: {resource.uri}") from e
         text_block = _TaggedDict(
             {
                 "type": "document",
@@ -224,7 +256,7 @@ def _resource_contents_to_block(
         tag_helper(text_block, "mcp_resource_to_content")
         return text_block  # type: ignore[return-value]
 
-    raise UnsupportedMCPValueError(f'Unsupported MIME type "{mime_type}" for resource: {resource.uri}')
+    raise UnsupportedMCPValueError(f'Unsupported MIME type "{raw_mime_type}" for resource: {resource.uri}')
 
 
 def mcp_message(
@@ -296,7 +328,7 @@ def mcp_resource_to_file(
     else:
         content_bytes = resource.text.encode("utf-8")
 
-    file_tuple = _TaggedTuple((name, content_bytes, _mcp_field_v1_or_v2(resource, "mime_type")))
+    file_tuple = _TaggedTuple((name, content_bytes, _normalize_mime_type(_mcp_field_v1_or_v2(resource, "mime_type"))))
     tag_helper(file_tuple, "mcp_resource_to_file")
     return file_tuple
 

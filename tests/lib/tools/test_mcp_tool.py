@@ -135,6 +135,34 @@ class TestMCPContent:
         assert "media_type" in result["source"]
         assert result["source"]["media_type"] == "image/png"
 
+    @pytest.mark.parametrize("mime", ["IMAGE/PNG", "image/png; charset=binary", " image/png "])
+    def test_image_mime_type_case_and_parameters(self, mime: str) -> None:
+        # MIME types are case-insensitive and may carry parameters; the
+        # block sent to the API carries the bare lowercase type.
+        result = mcp_content(ImageContent(type="image", data="abc", mimeType=mime))
+        assert result["type"] == "image"
+        assert result["source"]["media_type"] == "image/png"
+
+    def test_embedded_resource_pdf_mime_parameters(self) -> None:
+        pdf_data = base64.b64encode(b"pdf bytes").decode()
+        resource = _blob_resource(uri="file:///doc.pdf", blob=pdf_data, mime="Application/PDF; version=1.7")
+        result = mcp_content(EmbeddedResource(type="resource", resource=resource))
+        assert result["type"] == "document"
+        assert result["source"]["media_type"] == "application/pdf"
+
+    def test_embedded_text_blob_decodes_declared_charset(self) -> None:
+        blob = base64.b64encode("café".encode("iso-8859-1")).decode()
+        resource = _blob_resource(uri="file:///x.txt", blob=blob, mime="text/plain; charset=iso-8859-1")
+        result = mcp_content(EmbeddedResource(type="resource", resource=resource))
+        assert result["type"] == "document"
+        assert result["source"]["data"] == "café"
+
+    def test_embedded_text_blob_unknown_charset_raises(self) -> None:
+        blob = base64.b64encode(b"hello").decode()
+        resource = _blob_resource(uri="file:///x.txt", blob=blob, mime="text/plain; charset=no-such-codec")
+        with pytest.raises(UnsupportedMCPValueError, match="no-such-codec"):
+            mcp_content(EmbeddedResource(type="resource", resource=resource))
+
     def test_audio_unsupported(self) -> None:
         with pytest.raises(UnsupportedMCPValueError, match="audio"):
             mcp_content(AudioContent(type="audio", data="base64data", mimeType="audio/mpeg"))
@@ -230,6 +258,14 @@ class TestMCPResourceToContent:
     def test_image_resource(self) -> None:
         result = mcp_resource_to_content(_read_result([_blob_resource(blob="aW1n", mime="image/png").model_dump()]))
         assert result["type"] == "image"
+
+    def test_selects_resource_with_mime_parameters(self) -> None:
+        pdf_data = base64.b64encode(b"pdf content").decode()
+        result = mcp_resource_to_content(
+            _read_result([_blob_resource(blob=pdf_data, mime="application/pdf; version=1.7").model_dump()])
+        )
+        assert result["type"] == "document"
+        assert result["source"]["media_type"] == "application/pdf"
 
     def test_empty_contents_raises(self) -> None:
         with pytest.raises(UnsupportedMCPValueError, match="at least one item"):
