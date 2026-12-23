@@ -274,6 +274,33 @@ class TestEnvironmentVariables:
         assert client.aws_region == "ap-southeast-1"
 
 
+MISSING_RESOURCES = [
+    "models",
+    "files",
+    "skills",
+    "user_profiles",
+    "organization",
+]
+MISSING_BETA_RESOURCES = [
+    "models",
+    "agents",
+    "environments",
+    "sessions",
+    "deployments",
+    "deployment_runs",
+    "vaults",
+    "memory_stores",
+    "files",
+    "skills",
+    "user_profiles",
+    "dreams",
+    "tunnels",
+    "compliance",
+    "organization",
+    "bedrock",
+]
+
+
 class TestEndpointRestrictions:
     def _make_client(self) -> AnthropicBedrockMantle:
         return AnthropicBedrockMantle(
@@ -285,9 +312,10 @@ class TestEndpointRestrictions:
         client = self._make_client()
         assert not hasattr(client, "completions")
 
-    def test_models_not_available(self) -> None:
+    def test_missing_resources(self) -> None:
         client = self._make_client()
-        assert not hasattr(client, "models")
+        assert [name for name in MISSING_RESOURCES if hasattr(client, name)] == []
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(client.beta, name)] == []
 
     def test_messages_available(self) -> None:
         client = self._make_client()
@@ -296,23 +324,6 @@ class TestEndpointRestrictions:
     def test_beta_messages_available(self) -> None:
         client = self._make_client()
         assert client.beta.messages is not None
-
-    def test_beta_models_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "models")
-
-    def test_beta_files_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "files")
-
-    def test_beta_skills_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client.beta, "skills")
-
-    def test_user_profiles_not_available(self) -> None:
-        client = self._make_client()
-        assert not hasattr(client, "user_profiles")
-        assert not hasattr(client.beta, "user_profiles")
 
 
 class TestAuthPrecedence:
@@ -354,6 +365,17 @@ class TestAuthPrecedence:
             base_url="https://example.com",
         )
         assert client.auth_headers == {}
+
+
+class TestDefaultHeaders:
+    @pytest.mark.parametrize("client_class", [AnthropicBedrockMantle, AsyncAnthropicBedrockMantle])
+    def test_later_changes_to_the_dict_are_ignored(
+        self, client_class: type[AnthropicBedrockMantle | AsyncAnthropicBedrockMantle]
+    ) -> None:
+        default_headers = {"x-team": "a"}
+        client = client_class(api_key="test-key", aws_region="us-east-1", default_headers=default_headers)
+        default_headers["x-team"] = "b"
+        assert client.default_headers["x-team"] == "a"
 
 
 class TestVersionHeader:
@@ -441,14 +463,10 @@ class TestAsyncClient:
             base_url="https://example.com",
         )
         assert not hasattr(client, "completions")
-        assert not hasattr(client, "models")
+        assert [name for name in MISSING_RESOURCES if hasattr(client, name)] == []
         assert client.messages is not None
         assert client.beta.messages is not None
-        assert not hasattr(client.beta, "models")
-        assert not hasattr(client.beta, "files")
-        assert not hasattr(client.beta, "skills")
-        assert not hasattr(client, "user_profiles")
-        assert not hasattr(client.beta, "user_profiles")
+        assert [name for name in MISSING_BETA_RESOURCES if hasattr(client.beta, name)] == []
 
     def test_async_base_url_from_region(self) -> None:
         client = AsyncAnthropicBedrockMantle(
@@ -643,26 +661,8 @@ async def async_beta_count_tokens(
     )
 
 
-def create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-def beta_create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_beta_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
 SendMessage = Callable[[AnthropicBedrockMantle, str | Omit, object], None]
 AsyncSendMessage = Callable[[AsyncAnthropicBedrockMantle, str | Omit, object], Awaitable[None]]
-SendBatch = Callable[[AnthropicBedrockMantle, str | Omit], None]
-AsyncSendBatch = Callable[[AsyncAnthropicBedrockMantle, str | Omit], Awaitable[None]]
 
 send_message = pytest.mark.parametrize(
     "send",
@@ -767,55 +767,3 @@ class TestUserProfileID:
         [request] = sent_requests(respx_mock)
         assert json.loads(request.content)["user_profile_id"] == "uprof_extra_headers"
         assert "anthropic-user-profile-id" not in request.headers
-
-    @pytest.mark.parametrize("send", [create_batch, beta_create_batch])
-    @pytest.mark.respx()
-    def test_batches_keep_the_header(
-        self, send: SendBatch, client: AnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        send(client, "uprof_test")
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [async_create_batch, async_beta_create_batch])
-    @pytest.mark.respx()
-    async def test_async_batches_keep_the_header(
-        self, send: AsyncSendBatch, async_client: AsyncAnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        await send(async_client, "uprof_test")
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == "uprof_test"
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [create_batch, beta_create_batch])
-    @pytest.mark.respx()
-    def test_batches_send_no_header_when_no_profile_is_set(
-        self, send: SendBatch, client: AnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        send(client, omit)
-
-        [request] = sent_requests(respx_mock)
-        assert "anthropic-user-profile-id" not in request.headers
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize("send", [async_create_batch, async_beta_create_batch])
-    @pytest.mark.respx()
-    async def test_async_batches_send_no_header_when_no_profile_is_set(
-        self, send: AsyncSendBatch, async_client: AsyncAnthropicBedrockMantle, respx_mock: MockRouter
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-
-        await send(async_client, omit)
-
-        [request] = sent_requests(respx_mock)
-        assert "anthropic-user-profile-id" not in request.headers
-        assert "user_profile_id" not in json.loads(request.content)

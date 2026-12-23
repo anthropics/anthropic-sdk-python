@@ -52,6 +52,14 @@ from .external_keys import (
     AsyncExternalKeysWithStreamingResponse,
 )
 from ..._base_client import make_request_options
+from .academy.academy import (
+    Academy,
+    AsyncAcademy,
+    AcademyWithRawResponse,
+    AsyncAcademyWithRawResponse,
+    AcademyWithStreamingResponse,
+    AsyncAcademyWithStreamingResponse,
+)
 from .plugins.plugins import (
     Plugins,
     AsyncPlugins,
@@ -211,6 +219,10 @@ class Organization(SyncAPIResource):
         return TelemetryDestinations(self._client)
 
     @cached_property
+    def academy(self) -> Academy:
+        return Academy(self._client)
+
+    @cached_property
     def with_raw_response(self) -> OrganizationWithRawResponse:
         """
         This property can be used as a prefix for any HTTP method call to return
@@ -321,6 +333,10 @@ class AsyncOrganization(AsyncAPIResource):
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinations:
         return AsyncTelemetryDestinations(self._client)
+
+    @cached_property
+    def academy(self) -> AsyncAcademy:
+        return AsyncAcademy(self._client)
 
     @cached_property
     def with_raw_response(self) -> AsyncOrganizationWithRawResponse:
@@ -441,6 +457,10 @@ class OrganizationWithRawResponse:
     def telemetry_destinations(self) -> TelemetryDestinationsWithRawResponse:
         return TelemetryDestinationsWithRawResponse(self._organization.telemetry_destinations)
 
+    @cached_property
+    def academy(self) -> AcademyWithRawResponse:
+        return AcademyWithRawResponse(self._organization.academy)
+
 
 class AsyncOrganizationWithRawResponse:
     def __init__(self, organization: AsyncOrganization) -> None:
@@ -513,6 +533,10 @@ class AsyncOrganizationWithRawResponse:
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithRawResponse:
         return AsyncTelemetryDestinationsWithRawResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def academy(self) -> AsyncAcademyWithRawResponse:
+        return AsyncAcademyWithRawResponse(self._organization.academy)
 
 
 class OrganizationWithStreamingResponse:
@@ -587,6 +611,10 @@ class OrganizationWithStreamingResponse:
     def telemetry_destinations(self) -> TelemetryDestinationsWithStreamingResponse:
         return TelemetryDestinationsWithStreamingResponse(self._organization.telemetry_destinations)
 
+    @cached_property
+    def academy(self) -> AcademyWithStreamingResponse:
+        return AcademyWithStreamingResponse(self._organization.academy)
+
 
 class AsyncOrganizationWithStreamingResponse:
     def __init__(self, organization: AsyncOrganization) -> None:
@@ -659,3 +687,7 @@ class AsyncOrganizationWithStreamingResponse:
     @cached_property
     def telemetry_destinations(self) -> AsyncTelemetryDestinationsWithStreamingResponse:
         return AsyncTelemetryDestinationsWithStreamingResponse(self._organization.telemetry_destinations)
+
+    @cached_property
+    def academy(self) -> AsyncAcademyWithStreamingResponse:
+        return AsyncAcademyWithStreamingResponse(self._organization.academy)

@@ -38,9 +38,10 @@ class WorkspaceUpdateParams(TypedDict, total=False):
     Changes to where the Workspace's retained inference data and transcript copies
     go, and to whether Anthropic's human review applies. Requires the
     `efs-2026-10-01` `anthropic-beta` value. An omitted member is unchanged. Cannot
-    be null. An Admin API key can't set this field, because it doesn't belong to a
-    user or a service account. Use an API key that belongs to one, or an OAuth
-    token.
+    be null. To set this field, use an OAuth token or an API key that belongs to a
+    user or a service account. An Admin API key can only set `safeguards_storage` to
+    `none`, and only if the organization is on zero data retention and the change
+    doesn't detach storage.
     """
 
     name: str

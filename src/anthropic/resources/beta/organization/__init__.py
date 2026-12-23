@@ -14,6 +14,14 @@ from .users import (
     UsersWithStreamingResponse,
     AsyncUsersWithStreamingResponse,
 )
+from .academy import (
+    Academy,
+    AsyncAcademy,
+    AcademyWithRawResponse,
+    AsyncAcademyWithRawResponse,
+    AcademyWithStreamingResponse,
+    AsyncAcademyWithStreamingResponse,
+)
 from .invites import (
     Invites,
     AsyncInvites,
@@ -324,6 +332,12 @@ __all__ = [
     "AsyncPluginMarketplacesWithRawResponse",
     "PluginMarketplacesWithStreamingResponse",
     "AsyncPluginMarketplacesWithStreamingResponse",
+    "Academy",
+    "AsyncAcademy",
+    "AcademyWithRawResponse",
+    "AsyncAcademyWithRawResponse",
+    "AcademyWithStreamingResponse",
+    "AsyncAcademyWithStreamingResponse",
     "Connectors",
     "AsyncConnectors",
     "ConnectorsWithRawResponse",

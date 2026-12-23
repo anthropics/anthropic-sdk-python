@@ -229,8 +229,7 @@ Underscore prefixes are for public modules only.
 - **Failing open on unknown values.** A permission or security decision treats an unrecognized value as a denial. Data is different: accumulators match the event types they know and return everything else unchanged, as `lib/sessions/_accumulate.py` does.
 - **Careless file I/O in tools.**
   - Read and write exact bytes.
-  - Create files with `_FILE_CREATE_MODE` and directories with `_DIR_CREATE_MODE`. Memory files hold private data, and container umasks are often permissive.
-  - Call `os.fsync(fd)`, not `os.sync()`.
+  - Go through `_secure_fs.py`.
   - In async paths, move blocking work to a thread with `run_sync`.
 
 ### Streaming accumulators

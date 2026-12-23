@@ -55,7 +55,9 @@ message = client.messages.create(
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
-print(message.content[0].text)
+for block in message.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
 `project` may be omitted: it is taken from an explicit `credentials=` object when

@@ -43,11 +43,14 @@ class WorkspaceCreateParams(TypedDict, total=False):
     inference_data_privacy: Optional[BetaInferenceDataPrivacyCreateParam]
     """
     Where the Workspace's retained inference data and transcript copies go, and
-    whether Anthropic's human review applies. Requires the `efs-2026-10-01`
-    `anthropic-beta` value. When omitted, `safeguards_storage` and
-    `transcripts_storage` are `internal` and `human_review` is `enabled`. Cannot be
-    null. An Admin API key can't set this field, because it doesn't belong to a user
-    or a service account. Use an API key that belongs to one, or an OAuth token.
+    whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+    `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+    defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+    default to `internal`. With zero data retention, `safeguards_storage` defaults
+    to `none` instead. To set this field, use an OAuth token or an API key that
+    belongs to a user or a service account. An Admin API key can only set
+    `safeguards_storage` to `none`, and only if the organization is on zero data
+    retention and the change doesn't detach storage.
     """
 
     tags: Optional[Dict[str, str]]

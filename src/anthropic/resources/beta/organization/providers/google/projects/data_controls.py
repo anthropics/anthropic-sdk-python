@@ -164,7 +164,7 @@ class DataControls(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
-          BetaCMEKNotApprovedError:
+          CMEKNotApprovedError:
 
           BetaExternalKeyNotFoundError:
 
@@ -360,7 +360,7 @@ class AsyncDataControls(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
-          BetaCMEKNotApprovedError:
+          CMEKNotApprovedError:
 
           BetaExternalKeyNotFoundError:
 

@@ -117,8 +117,9 @@ tomli==2.4.0 ; python_full_version < '3.11'
     # via
     #   inline-snapshot
     #   pytest
-truststore==0.10.4
+truststore==0.10.5
     # via
+    #   anthropic
     #   httpcore2
     #   httpx2
 types-awscrt==0.31.3

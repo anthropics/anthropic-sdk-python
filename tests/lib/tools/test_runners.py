@@ -90,6 +90,7 @@ ParsedBetaMessage(
     context_management=None,
     diagnostics=None,
     id='msg_01BZsMQjer9AFLgmdRKJ8NcA',
+    incomplete_content=None,
     input_transformations=None,
     model='claude-haiku-4-5-20251001',
     role='assistant',
@@ -131,6 +132,7 @@ ParsedBetaMessage(
     context_management=None,
     diagnostics=None,
     id='msg_0158JyopQTFaomteeJoDpS5q',
+    incomplete_content=None,
     input_transformations=None,
     model='claude-haiku-4-5-20251001',
     role='assistant',
@@ -782,8 +784,10 @@ def test_every_stop_reason_is_classified() -> None:
         "end_turn": "stop",
         "stop_sequence": "stop",
         "max_tokens": "stop",
+        "server_timeout": "stop",
         "model_context_window_exceeded": "stop",
         "refusal": "stop",
+        "schema_enforcement_failed": "stop",
     }
     assert {
         stop_reason: _determine_next_step_from_stop_reason(stop_reason) for stop_reason in get_args(BetaStopReason)

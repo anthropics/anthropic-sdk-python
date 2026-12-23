@@ -179,26 +179,8 @@ async def async_beta_tool_runner(
     ).until_done()
 
 
-def create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-def beta_create_batch(client: AnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
-async def async_beta_create_batch(client: AsyncAnthropicBedrockMantle, user_profile_id: str | Omit) -> None:
-    await client.beta.messages.batches.create(requests=[], user_profile_id=user_profile_id)
-
-
 SendMessage = Callable[[AnthropicBedrockMantle, str | Omit, object], None]
 AsyncSendMessage = Callable[[AsyncAnthropicBedrockMantle, str | Omit, object], Awaitable[None]]
-SendBatch = Callable[[AnthropicBedrockMantle, str | Omit], None]
-AsyncSendBatch = Callable[[AsyncAnthropicBedrockMantle, str | Omit], Awaitable[None]]
 
 needs_pydantic_v2 = pytest.mark.skipif(PYDANTIC_V1, reason="parse and the tool runner need pydantic v2")
 
@@ -274,50 +256,6 @@ class TestUserProfileID:
         assert json.loads(request.content)["user_profile_id"] == sent
         assert "anthropic-user-profile-id" not in request.headers
 
-    @pytest.mark.parametrize(
-        ("user_profile_id", "sent"), [(omit, "uprof_default"), ("uprof_argument", "uprof_argument")]
-    )
-    @pytest.mark.parametrize("send", [create_batch, beta_create_batch])
-    @pytest.mark.respx()
-    def test_batches_send_the_client_default_header_unless_the_request_names_one(
-        self,
-        send: SendBatch,
-        user_profile_id: str | Omit,
-        sent: str,
-        client: AnthropicBedrockMantle,
-        respx_mock: MockRouter,
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-        client = client.with_options(default_headers={"Anthropic-User-Profile-Id": "uprof_default"})
-
-        send(client, user_profile_id)
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == sent
-        assert "user_profile_id" not in json.loads(request.content)
-
-    @pytest.mark.parametrize(
-        ("user_profile_id", "sent"), [(omit, "uprof_default"), ("uprof_argument", "uprof_argument")]
-    )
-    @pytest.mark.parametrize("send", [async_create_batch, async_beta_create_batch])
-    @pytest.mark.respx()
-    async def test_async_batches_send_the_client_default_header_unless_the_request_names_one(
-        self,
-        send: AsyncSendBatch,
-        user_profile_id: str | Omit,
-        sent: str,
-        async_client: AsyncAnthropicBedrockMantle,
-        respx_mock: MockRouter,
-    ) -> None:
-        respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(return_value=httpx2.Response(200, json={}))
-        async_client = async_client.with_options(default_headers={"Anthropic-User-Profile-Id": "uprof_default"})
-
-        await send(async_client, user_profile_id)
-
-        [request] = sent_requests(respx_mock)
-        assert request.headers["anthropic-user-profile-id"] == sent
-        assert "user_profile_id" not in json.loads(request.content)
-
     @pytest.mark.respx()
     def test_client_workspace_id_is_kept(self, client: AnthropicBedrockMantle, respx_mock: MockRouter) -> None:
         respx_mock.post(url__startswith=MANTLE_MESSAGES_URL).mock(side_effect=respond_with_message)
@@ -327,12 +265,10 @@ class TestUserProfileID:
         client.messages.create(
             max_tokens=16, messages=[{"role": "user", "content": "Hi"}], model=MODEL, workspace_id="wrkspc_argument"
         )
-        client.messages.batches.create(requests=[])
 
-        default_request, argument_request, batch_request = sent_requests(respx_mock)
+        default_request, argument_request = sent_requests(respx_mock)
         assert default_request.headers["anthropic-workspace-id"] == "wrkspc_default"
         assert argument_request.headers["anthropic-workspace-id"] == "wrkspc_argument"
-        assert batch_request.headers["anthropic-workspace-id"] == "wrkspc_default"
 
     @pytest.mark.respx()
     async def test_async_client_workspace_id_is_kept(
@@ -345,12 +281,10 @@ class TestUserProfileID:
         await async_client.messages.create(
             max_tokens=16, messages=[{"role": "user", "content": "Hi"}], model=MODEL, workspace_id="wrkspc_argument"
         )
-        await async_client.messages.batches.create(requests=[])
 
-        default_request, argument_request, batch_request = sent_requests(respx_mock)
+        default_request, argument_request = sent_requests(respx_mock)
         assert default_request.headers["anthropic-workspace-id"] == "wrkspc_default"
         assert argument_request.headers["anthropic-workspace-id"] == "wrkspc_argument"
-        assert batch_request.headers["anthropic-workspace-id"] == "wrkspc_default"
 
     @pytest.mark.respx()
     def test_per_request_omit_keeps_the_client_default(
@@ -365,11 +299,9 @@ class TestUserProfileID:
             model=MODEL,
             extra_headers={"Anthropic-User-Profile-Id": omit},
         )
-        client.messages.batches.create(requests=[], extra_headers={"Anthropic-User-Profile-Id": omit})
 
-        message_request, batch_request = sent_requests(respx_mock)
-        assert json.loads(message_request.content)["user_profile_id"] == "uprof_default"
-        assert batch_request.headers["anthropic-user-profile-id"] == "uprof_default"
+        [request] = sent_requests(respx_mock)
+        assert json.loads(request.content)["user_profile_id"] == "uprof_default"
 
     @pytest.mark.respx()
     async def test_async_per_request_omit_keeps_the_client_default(
@@ -384,8 +316,6 @@ class TestUserProfileID:
             model=MODEL,
             extra_headers={"Anthropic-User-Profile-Id": omit},
         )
-        await async_client.messages.batches.create(requests=[], extra_headers={"Anthropic-User-Profile-Id": omit})
 
-        message_request, batch_request = sent_requests(respx_mock)
-        assert json.loads(message_request.content)["user_profile_id"] == "uprof_default"
-        assert batch_request.headers["anthropic-user-profile-id"] == "uprof_default"
+        [request] = sent_requests(respx_mock)
+        assert json.loads(request.content)["user_profile_id"] == "uprof_default"

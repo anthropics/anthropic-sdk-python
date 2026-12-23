@@ -35,6 +35,7 @@ from ..aws._credentials import (
     validate_credentials,
 )
 from ...resources.messages import Messages, AsyncMessages
+from .._unsupported_endpoints import reject_unsupported_endpoint
 from ...resources.beta.messages import Messages as BetaMessages, AsyncMessages as AsyncBetaMessages
 
 DEFAULT_SERVICE_NAME = "bedrock-mantle"
@@ -109,11 +110,10 @@ def _resolve_mantle_config(
     aws_profile: str | None,
     skip_auth: bool,
     base_url: str | httpx2.URL | None,
-    default_headers: Mapping[str, str] | None,
-) -> tuple[str | None, str | None, str | httpx2.URL, bool, dict[str, str]]:
+) -> tuple[str | None, str | None, str | httpx2.URL, bool]:
     """Resolve and validate all Mantle client configuration.
 
-    Returns (resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers).
+    Returns (resolved_api_key, resolved_region, resolved_base_url, use_sigv4).
     """
     if skip_auth:
         use_sigv4 = False
@@ -149,7 +149,7 @@ def _resolve_mantle_config(
             )
         base_url = f"https://bedrock-mantle.{resolved_region}.api.aws/anthropic"
 
-    return resolved_api_key, resolved_region, base_url, use_sigv4, dict(with_environment_headers(default_headers) or {})
+    return resolved_api_key, resolved_region, base_url, use_sigv4
 
 
 class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncAPIClient):
@@ -183,11 +183,22 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
         # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
         # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#client) for more details.
         http_client: httpx2.Client | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
-        resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
+        resolved_api_key, resolved_region, resolved_base_url, use_sigv4 = _resolve_mantle_config(
             api_key=api_key,
             aws_access_key=aws_access_key,
             aws_secret_key=aws_secret_key,
@@ -195,18 +206,18 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
             aws_profile=aws_profile,
             skip_auth=skip_auth,
             base_url=base_url,
-            default_headers=default_headers,
         )
 
+        default_headers = dict(default_headers or {})
         super().__init__(
             version=__version__,
             base_url=resolved_base_url,
-            timeout=timeout,
             max_retries=max_retries,
+            timeout=timeout,
             open_telemetry=open_telemetry,
-            custom_headers=merged_headers,
-            custom_query=default_query,
             http_client=http_client,
+            custom_headers=with_environment_headers(default_headers),
+            custom_query=default_query,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
         )
@@ -259,6 +270,7 @@ class AnthropicBedrockMantle(BaseMantleClient[httpx2.Client, Stream[Any]], SyncA
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        reject_unsupported_endpoint(options, "Bedrock Mantle")
         return self._move_user_profile_id_to_body(options)
 
     @override
@@ -374,11 +386,22 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
         # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
         # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultAsyncHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#asyncclient) for more details.
         http_client: httpx2.AsyncClient | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
-        resolved_api_key, resolved_region, resolved_base_url, use_sigv4, merged_headers = _resolve_mantle_config(
+        resolved_api_key, resolved_region, resolved_base_url, use_sigv4 = _resolve_mantle_config(
             api_key=api_key,
             aws_access_key=aws_access_key,
             aws_secret_key=aws_secret_key,
@@ -386,18 +409,18 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
             aws_profile=aws_profile,
             skip_auth=skip_auth,
             base_url=base_url,
-            default_headers=default_headers,
         )
 
+        default_headers = dict(default_headers or {})
         super().__init__(
             version=__version__,
             base_url=resolved_base_url,
-            timeout=timeout,
             max_retries=max_retries,
+            timeout=timeout,
             open_telemetry=open_telemetry,
-            custom_headers=merged_headers,
-            custom_query=default_query,
             http_client=http_client,
+            custom_headers=with_environment_headers(default_headers),
+            custom_query=default_query,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
         )
@@ -450,6 +473,7 @@ class AsyncAnthropicBedrockMantle(BaseMantleClient[httpx2.AsyncClient, AsyncStre
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        reject_unsupported_endpoint(options, "Bedrock Mantle")
         return self._move_user_profile_id_to_body(options)
 
     @override

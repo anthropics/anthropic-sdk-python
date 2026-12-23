@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-import ntpath
-from types import SimpleNamespace
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 import pytest
 
@@ -17,12 +15,12 @@ from anthropic.tools.browser import (
     BetaLocalFilePolicy,
     beta_check_upload_path,
 )
-from anthropic.lib.tools._toolsets import _security
 
 # The refusal texts the model reads for an upload path; pinned because they must never name a root.
 UPLOAD_OUTSIDE_ROOTS = "file_upload path is outside the configured upload roots"
 UPLOAD_NO_ROOTS = "file_upload has no configured upload roots"
 UPLOAD_EMPTY_PATH = "file_upload path is empty or contains a NUL byte"
+UPLOAD_MISSING = "file_upload path does not exist"
 UPLOAD_DOTDOT = "file_upload path must not contain a '..' component"
 
 
@@ -35,12 +33,12 @@ def test_upload_path_table(tmp_path: Path) -> None:
     (tmp_path / "secret").write_text("s")
     os.symlink(tmp_path / "secret", root / "link-out")
     os.symlink(root / "link-out", root / "chain")
+    os.symlink("missing/../../secret", root / "dangling")
     roots = [str(root)]
 
     assert beta_check_upload_path(str(root / "ok.txt"), roots) == str((root / "ok.txt").resolve())
     assert beta_check_upload_path(str(root), roots) == str(root.resolve())
     assert beta_check_upload_path(str(root / "."), roots) == str(root.resolve())
-    assert beta_check_upload_path(str(root / "new" / "file.bin"), roots) == str(root.resolve() / "new" / "file.bin")
     assert beta_check_upload_path(str(root / "ok.txt"), [str(tmp_path / "nope"), str(root)]) == str(
         (root / "ok.txt").resolve()
     )
@@ -54,6 +52,10 @@ def test_upload_path_table(tmp_path: Path) -> None:
         with pytest.raises(ToolError) as info:
             beta_check_upload_path(bad, roots)
         assert info.value.content == UPLOAD_OUTSIDE_ROOTS, bad
+    for missing in [root / "new" / "file.bin", root / "dangling"]:
+        with pytest.raises(ToolError) as info:
+            beta_check_upload_path(missing, roots)
+        assert info.value.content == UPLOAD_MISSING, missing
     for dots in [str(root / ".." / "uploads-old" / "x"), str(root / ".." / ".." / "secret")]:
         with pytest.raises(ToolError) as info:
             beta_check_upload_path(dots, roots)
@@ -104,9 +106,7 @@ def test_a_single_path_string_is_a_config_error() -> None:
         beta_check_upload_path("/etc/passwd", "/srv/uploads")
 
 
-def test_a_dangling_symlink_in_a_root_is_judged_by_its_target_and_a_cycle_resolves_as_written(tmp_path: Path) -> None:
-    """A symlink under a root that names a missing file elsewhere resolves to that target, so the root check
-    refuses it; a symlink cycle has no target and stays as written (opening it fails with ELOOP)."""
+def test_a_symlink_in_a_root_has_to_be_relative_and_stay_in_the_root(tmp_path: Path) -> None:
     root = tmp_path / "upload"
     root.mkdir()
     outside = tmp_path / "outside"
@@ -114,169 +114,48 @@ def test_a_dangling_symlink_in_a_root_is_judged_by_its_target_and_a_cycle_resolv
     os.symlink(outside / "gone.txt", root / "dangling")
     os.symlink(root / "b", root / "a")
     os.symlink(root / "a", root / "b")
+    os.symlink("c", root / "c")
+    (root / "file.txt").write_text("x")
+    os.symlink(root / "file.txt", root / "absolute")
+    os.symlink("file.txt", root / "relative")
+    policy = BetaLocalFilePolicy(download_dir=str(root), expose_download_paths=True)
 
-    with pytest.raises(ToolError) as info:
-        beta_check_upload_path(str(root / "dangling"), [str(root)])
-    assert info.value.content == UPLOAD_OUTSIDE_ROOTS
+    assert beta_check_upload_path(str(root / "relative"), [str(root)]) == str(root.resolve() / "file.txt")
+    assert policy.is_path_visible(str(root / "relative"))
+    os.symlink("../outside", root / "out")
+    for refused in ["dangling", "a", "c", "absolute", "out"]:
+        assert not policy.is_path_visible(str(root / refused))
+        with pytest.raises(ToolError) as info:
+            beta_check_upload_path(str(root / refused), [str(root)])
+        assert info.value.content == UPLOAD_OUTSIDE_ROOTS
 
-    for loop in ["a", "b"]:
-        assert beta_check_upload_path(str(root / loop), [str(root)]) == str(root.resolve() / loop)
 
-    # a genuinely absent child still resolves
-    assert beta_check_upload_path(str(root / "new.bin"), [str(root)]) == str(root.resolve() / "new.bin")
-
-
-def test_an_upload_path_outside_every_root_is_refused_without_touching_the_filesystem(
+def test_without_strict_roots_neither_the_path_nor_the_root_has_to_exist(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A path that does not even claim to be under an upload root is refused on its text: the SDK never stats or
-    # resolves a path of the model's choosing (an existence probe, an automounted share). A path that does claim to
-    # be under a root is still resolved, so a symlink inside the root that points out of it is refused.
-    root = tmp_path / "uploads"
+    root = tmp_path / "upload"
+    missing = root / "new" / "file.bin"
+    assert beta_check_upload_path(missing, [root], strict_roots=False) == str(missing.resolve())
+
     root.mkdir()
-    os.symlink(tmp_path, root / "escape")
-    resolved: list[str] = []
-    real_realpath_lenient = _security.realpath_lenient
-
-    def spy(path: str) -> Path:
-        resolved.append(path)
-        return real_realpath_lenient(path)
-
-    monkeypatch.setattr(_security, "realpath_lenient", spy)
-    with pytest.raises(ToolError, match="outside the configured upload roots"):
-        beta_check_upload_path("/net/elsewhere.example/share/f", [str(root)])
-    assert not [path for path in resolved if "elsewhere" in path]  # only the deployer's root was looked at
-
-    escape = str(root / "escape" / "secret")
-    with pytest.raises(ToolError, match="outside the configured upload roots"):
-        beta_check_upload_path(escape, [str(root)])
-    assert escape in resolved  # the spy sees a path that is resolved, so the empty result above means something
-    assert beta_check_upload_path(str(root / "f.txt"), [str(root)]) == str(root.resolve() / "f.txt")
-
-
-def test_a_download_path_outside_the_download_dir_is_hidden_without_touching_the_filesystem(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # As for uploads: a path that does not claim to be under the download directory is judged on its text alone, so a
-    # page cannot make the SDK resolve a path of its choosing by getting it into a download event.
-    download_dir = tmp_path / "downloads"
-    download_dir.mkdir()
-    policy = BetaLocalFilePolicy(download_dir=str(download_dir), expose_download_paths=True)
-    resolved: list[str] = []
-    real_realpath_lenient = _security.realpath_lenient
-
-    def spy(path: str) -> Path:
-        resolved.append(path)
-        return real_realpath_lenient(path)
-
-    monkeypatch.setattr(_security, "realpath_lenient", spy)
-    assert policy.is_path_visible("/net/elsewhere.example/share/f.bin") is False
-    # A ".." component is refused on its text alone, since resolving this path would touch the share it names.
-    assert policy.is_path_visible(f"/net/elsewhere.example/share/../../..{download_dir}/f.bin") is False
-    assert not [path for path in resolved if "elsewhere" in path]
-
-    inside = str(download_dir / "f.bin")
-    assert policy.is_path_visible(inside) is True
-    assert inside in resolved  # the spy sees a path that is resolved
-
-
-@pytest.mark.parametrize(
-    "candidate",
-    [
-        r"\\attacker.example\share\f.txt",
-        "//attacker.example/share/f.txt",
-        "/\\attacker.example\\share\\f.txt",  # mixed separators are UNC to Windows too
-        "\\/?\\C:\\x",
-        r"\\?\C:\x",
-        "CON",
-        "com1.tar",
-        "NUL.txt",
-        r"sub\COM1.txt",  # backslash-separated device: the check splits on '\' too
-        r"C:CON",  # drive-relative spelling: split on ':' too
-        r"C:NUL.txt",
-        "COM1 ",  # Win32 strips a trailing space before resolving the device name
-        r"f.txt:CON",  # alternate-data-stream spelling
-        "CON .txt",  # Win32 truncates the name at the extension dot after stripping the trailing space
-        "NUL   .bin",
-        "COM1 .log",
-        "CONIN$",  # console device handles
-        "CONOUT$",
-        "COM0",  # may name a device on some Windows versions
-        "lpt0.txt",
-    ],
-)
-def test_windows_network_and_device_paths_are_refused_lexically_on_windows(
-    candidate: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Refused before the filesystem is touched: resolving a UNC path makes the Windows redirector
-    authenticate to the named host, and a DOS device name opens the device, not a file."""
-
-    def _resolved(_path: str) -> str:
-        raise AssertionError("the candidate must be refused before it is resolved")
-
-    monkeypatch.setattr(_security, "ON_WINDOWS", True)
-    monkeypatch.setattr(_security, "realpath_lenient", _resolved)
+    os.symlink("new.txt", root / "relative")
+    os.symlink(root / "new.txt", root / "absolute")
+    os.symlink("missing/../../secret", root / "out")
+    os.symlink("missing/../../UPLOAD/secret", root / "look-alike")
+    os.symlink("upload", tmp_path / "link-in")
+    assert beta_check_upload_path(root / "relative", [root], strict_roots=False) == str(root.resolve() / "new.txt")
+    for refused in [root / "absolute", root / "out", root / "look-alike", tmp_path / "link-in" / "new.txt"]:
+        with pytest.raises(ToolError) as info:
+            beta_check_upload_path(refused, [root], strict_roots=False)
+        assert info.value.content == UPLOAD_OUTSIDE_ROOTS, refused
     with pytest.raises(ToolError) as info:
-        beta_check_upload_path(
-            str(tmp_path / candidate) if candidate[:1] not in ("\\", "/") else candidate, [str(tmp_path)]
-        )
-    assert info.value.content == UPLOAD_OUTSIDE_ROOTS
+        beta_check_upload_path(root / ".." / "upload" / "new.txt", [root], strict_roots=False)
+    assert info.value.content == UPLOAD_DOTDOT
 
-
-@pytest.mark.skipif(os.name == "nt", reason="POSIX path semantics")
-def test_elsewhere_a_device_named_file_is_an_ordinary_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_security, "ON_WINDOWS", False)
-    root = os.path.realpath(tmp_path)
-    (tmp_path / "aux").mkdir()
-
-    for name in ("CON", "con.pdf", "aux/notes.txt", "COM1 .log"):
-        assert beta_check_upload_path(os.path.join(root, name), [root]) == os.path.join(root, name)
-
-    # two leading slashes name no network location here; such a path is judged by containment like any other
-    with pytest.raises(ToolError):
-        beta_check_upload_path("//attacker.example/share/f.txt", [root])
-
-    policy = BetaLocalFilePolicy(download_dir=root, expose_download_paths=True)
-    assert policy.is_path_visible(os.path.join(root, "nul.bin")) is True
-
-    monkeypatch.setattr(_security, "ON_WINDOWS", True)
-    assert policy.is_path_visible(os.path.join(root, "nul.bin")) is False
-
-
-@pytest.fixture
-def windows_path_rules(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Runs `_security` on `ntpath` and `PureWindowsPath`. Off Windows, `ntpath.realpath` only normalises the text."""
-    windows_os = SimpleNamespace(path=ntpath, sep=ntpath.sep, fspath=os.fspath, PathLike=os.PathLike)
-    monkeypatch.setattr(_security, "os", windows_os)
-    monkeypatch.setattr(_security, "Path", PureWindowsPath)
-    monkeypatch.setattr(_security, "PurePath", PureWindowsPath)
-    monkeypatch.setattr(_security, "ON_WINDOWS", True)
-
-
-@pytest.mark.skipif(os.name == "nt", reason="on Windows `ntpath.realpath` needs the root to exist")
-@pytest.mark.usefixtures("windows_path_rules")
-@pytest.mark.parametrize("strict_roots", [True, False])
-@pytest.mark.parametrize(
-    ("root", "candidate"),
-    [
-        ("C:\\up\\k", "C:\\up\\\u212a\\f.txt"),
-        ("C:\\up\\i\u0307", "C:\\up\\\u0130\\f.txt"),
-    ],
-)
-def test_a_look_alike_sibling_of_an_upload_root_is_refused_under_windows_path_rules(
-    root: str, candidate: str, strict_roots: bool
-) -> None:
+    monkeypatch.setattr(os.path, "normcase", str.lower)  # as on Windows
     with pytest.raises(ToolError) as info:
-        beta_check_upload_path(candidate, [root], strict_roots=strict_roots)
-
+        beta_check_upload_path(tmp_path / "UPLOAD" / "new.txt", [root], strict_roots=False)
     assert info.value.content == UPLOAD_OUTSIDE_ROOTS
-
-
-@pytest.mark.skipif(os.name == "nt", reason="on Windows `ntpath.realpath` needs the root to exist")
-@pytest.mark.usefixtures("windows_path_rules")
-@pytest.mark.parametrize("candidate", ["C:\\up\\k", "C:\\up\\k\\sub\\f.txt"])
-def test_a_path_under_an_upload_root_is_granted_under_windows_path_rules(candidate: str) -> None:
-    assert beta_check_upload_path(candidate, ["C:\\up\\k"]) == candidate
 
 
 def test_upload_root_that_does_not_exist_grants_nothing(tmp_path: Path) -> None:
@@ -344,7 +223,7 @@ def test_local_file_policy_vets_document_ids_against_its_allowlist() -> None:
         BetaLocalFilePolicy(upload_document_ids="file_abc")
 
 
-def test_local_file_policy_download_visibility(tmp_path: Path) -> None:
+def test_local_file_policy_download_visibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     downloads = tmp_path / "downloads"
     downloads.mkdir()
 
@@ -357,6 +236,9 @@ def test_local_file_policy_download_visibility(tmp_path: Path) -> None:
     # A server-suggested name that climbs out, or a path elsewhere, stays hidden.
     assert exposing.is_path_visible(str(downloads / ".." / "a.bin")) is False
     assert exposing.is_path_visible("/etc/passwd") is False
+
+    monkeypatch.chdir(downloads)
+    assert exposing.is_path_visible("a.bin") is False
 
 
 def test_local_file_policy_construction_rules(tmp_path: Path) -> None:
@@ -413,6 +295,11 @@ def test_local_file_policy_construction_rules(tmp_path: Path) -> None:
     root_link.symlink_to(real_downloads)
     with pytest.raises(ToolsetConfigError, match="outside every upload root"):
         BetaLocalFilePolicy(upload_roots=[str(root_link)], download_dir=str(real_downloads / "sub"))
+
+    loop = tmp_path / "loop"
+    loop.symlink_to(loop)
+    with pytest.raises(ToolsetConfigError, match="does not resolve"):
+        BetaLocalFilePolicy(upload_roots=[str(uploads)], download_dir=str(loop))
 
     policy = BetaLocalFilePolicy(upload_roots=[str(tmp_path / "up")], download_dir=str(tmp_path / "dl"))
     assert policy.upload_roots == (str(tmp_path / "up"),) and policy.download_dir == str(tmp_path / "dl")

@@ -19,7 +19,6 @@ from ....pagination import SyncPage, AsyncPage
 from ...._base_client import AsyncPaginator, make_request_options
 from ....types.beta.organization.beta_api_key import BetaAPIKey
 from ....types.beta.organization.beta_api_key_type import BetaAPIKeyType
-from ....types.beta.organization.beta_deleted_api_key import BetaDeletedAPIKey
 
 __all__ = ["APIKeys", "AsyncAPIKeys"]
 
@@ -223,54 +222,6 @@ class APIKeys(SyncAPIResource):
             model=BetaAPIKey,
         )
 
-    def delete(
-        self,
-        api_key_id: str,
-        *,
-        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
-        # The extra values given here take precedence over values defined on the client or passed to this method.
-        extra_headers: Headers | None = None,
-        extra_query: Query | None = None,
-        extra_body: Body | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
-    ) -> BetaDeletedAPIKey:
-        """Only an Admin API key can be deleted.
-
-        Archive any other API key instead.
-
-        Requires an API key that acts as a user or service account.
-
-        Args:
-          api_key_id: ID of the API key.
-
-          extra_headers: Send extra headers
-
-          extra_query: Add additional query parameters to the request
-
-          extra_body: Add additional JSON properties to the request
-
-          timeout: Override the client-level default timeout for this request, in seconds
-
-        Raises:
-          SandboxEgressRestrictedError:
-        """
-        if not api_key_id:
-            raise ValueError(f"Expected a non-empty value for `api_key_id` but received {api_key_id!r}")
-        return self._delete(
-            path_template("/v1/organizations/api_keys/{api_key_id}", api_key_id=api_key_id),
-            options=make_request_options(
-                extra_headers=extra_headers,
-                extra_query=extra_query,
-                extra_body=extra_body,
-                timeout=timeout,
-                qualifiers={"beta": "true"},
-                span_name="anthropic.organization.api_keys.delete",
-                span_route="/v1/organizations/api_keys/{api_key_id}",
-                span_attributes={"anthropic.organization.api_key.id": api_key_id},
-            ),
-            cast_to=BetaDeletedAPIKey,
-        )
-
 
 class AsyncAPIKeys(AsyncAPIResource):
     @cached_property
@@ -471,54 +422,6 @@ class AsyncAPIKeys(AsyncAPIResource):
             model=BetaAPIKey,
         )
 
-    async def delete(
-        self,
-        api_key_id: str,
-        *,
-        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
-        # The extra values given here take precedence over values defined on the client or passed to this method.
-        extra_headers: Headers | None = None,
-        extra_query: Query | None = None,
-        extra_body: Body | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
-    ) -> BetaDeletedAPIKey:
-        """Only an Admin API key can be deleted.
-
-        Archive any other API key instead.
-
-        Requires an API key that acts as a user or service account.
-
-        Args:
-          api_key_id: ID of the API key.
-
-          extra_headers: Send extra headers
-
-          extra_query: Add additional query parameters to the request
-
-          extra_body: Add additional JSON properties to the request
-
-          timeout: Override the client-level default timeout for this request, in seconds
-
-        Raises:
-          SandboxEgressRestrictedError:
-        """
-        if not api_key_id:
-            raise ValueError(f"Expected a non-empty value for `api_key_id` but received {api_key_id!r}")
-        return await self._delete(
-            path_template("/v1/organizations/api_keys/{api_key_id}", api_key_id=api_key_id),
-            options=make_request_options(
-                extra_headers=extra_headers,
-                extra_query=extra_query,
-                extra_body=extra_body,
-                timeout=timeout,
-                qualifiers={"beta": "true"},
-                span_name="anthropic.organization.api_keys.delete",
-                span_route="/v1/organizations/api_keys/{api_key_id}",
-                span_attributes={"anthropic.organization.api_key.id": api_key_id},
-            ),
-            cast_to=BetaDeletedAPIKey,
-        )
-
 
 class APIKeysWithRawResponse:
     def __init__(self, api_keys: APIKeys) -> None:
@@ -532,9 +435,6 @@ class APIKeysWithRawResponse:
         )
         self.list = to_raw_response_wrapper(
             api_keys.list,
-        )
-        self.delete = to_raw_response_wrapper(
-            api_keys.delete,
         )
 
 
@@ -551,9 +451,6 @@ class AsyncAPIKeysWithRawResponse:
         self.list = async_to_raw_response_wrapper(
             api_keys.list,
         )
-        self.delete = async_to_raw_response_wrapper(
-            api_keys.delete,
-        )
 
 
 class APIKeysWithStreamingResponse:
@@ -569,9 +466,6 @@ class APIKeysWithStreamingResponse:
         self.list = to_streamed_response_wrapper(
             api_keys.list,
         )
-        self.delete = to_streamed_response_wrapper(
-            api_keys.delete,
-        )
 
 
 class AsyncAPIKeysWithStreamingResponse:
@@ -586,7 +480,4 @@ class AsyncAPIKeysWithStreamingResponse:
         )
         self.list = async_to_streamed_response_wrapper(
             api_keys.list,
-        )
-        self.delete = async_to_streamed_response_wrapper(
-            api_keys.delete,
         )

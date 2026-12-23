@@ -1,3 +1,4 @@
+from typing import Optional
 from typing_extensions import Literal
 
 from ..._models import BaseModel
@@ -12,3 +13,6 @@ class BetaRawContentBlockDeltaEvent(BaseModel):
     index: int
 
     type: Literal["content_block_delta"]
+
+    replayed: Optional[bool] = None
+    """`true` when the response that returned the token already showed this output."""

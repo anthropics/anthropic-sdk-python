@@ -538,11 +538,11 @@ async def test_sigv4_binary_file_upload(sync: bool, respx_mock: MockRouter) -> N
 def test_user_profile_action_urls_are_rejected(respx_mock: MockRouter) -> None:
     client = AnthropicAWS(api_key="test-key", aws_region="us-east-1", workspace_id="ws-123")
 
-    with pytest.raises(AnthropicError, match="action URLs are not supported in the AWS client"):
+    with pytest.raises(AnthropicError, match="action_urls"):
         client.user_profiles.action_urls.create("uprof_test", action={"type": "enroll_end_user"})
-    with pytest.raises(AnthropicError, match="action URLs are not supported in the AWS client"):
+    with pytest.raises(AnthropicError, match="action_urls"):
         client.user_profiles.action_urls.with_raw_response.create("uprof_test", action={"type": "enroll_end_user"})
-    with pytest.raises(AnthropicError, match="action URLs are not supported in the AWS client"):
+    with pytest.raises(AnthropicError, match="action_urls"):
         client.beta.user_profiles.action_urls.create("uprof_test", action={"type": "enroll_end_user"})
 
     assert respx_mock.calls.call_count == 0
@@ -553,12 +553,30 @@ def test_user_profile_action_urls_are_rejected(respx_mock: MockRouter) -> None:
 async def test_async_user_profile_action_urls_are_rejected(respx_mock: MockRouter) -> None:
     client = AsyncAnthropicAWS(api_key="test-key", aws_region="us-east-1", workspace_id="ws-123")
 
-    with pytest.raises(AnthropicError, match="action URLs are not supported in the AWS client"):
+    with pytest.raises(AnthropicError, match="action_urls"):
         await client.user_profiles.action_urls.create("uprof_test", action={"type": "enroll_end_user"})
-    with pytest.raises(AnthropicError, match="action URLs are not supported in the AWS client"):
+    with pytest.raises(AnthropicError, match="action_urls"):
         await client.beta.user_profiles.action_urls.create("uprof_test", action={"type": "enroll_end_user"})
 
     assert respx_mock.calls.call_count == 0
+
+
+@pytest.mark.respx()
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_raw_user_profile_action_urls_request_is_sent(sync: bool, respx_mock: MockRouter) -> None:
+    path = "/v1/user_profiles/uprof_test/action_urls"
+    route = respx_mock.post(f"https://aws-external-anthropic.us-east-1.api.aws{path}")
+    route.mock(return_value=httpx2.Response(200, json={"url": "https://example.com"}))
+
+    if sync:
+        client = AnthropicAWS(api_key="test-key", aws_region="us-east-1", workspace_id="ws-123")
+        response = client.post(path, cast_to=object)
+    else:
+        async_client = AsyncAnthropicAWS(api_key="test-key", aws_region="us-east-1", workspace_id="ws-123")
+        response = await async_client.post(path, cast_to=object)
+
+    assert response == {"url": "https://example.com"}
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")

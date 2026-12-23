@@ -3,12 +3,10 @@ from __future__ import annotations
 import os
 import copy
 import json
-import stat
 import time
 import logging
-import pathlib
-import tempfile
 from typing import TYPE_CHECKING, Any, Dict, Union, Optional, cast
+from pathlib import Path
 from typing_extensions import override
 
 import httpx2
@@ -46,7 +44,15 @@ from ._constants import (
     _credentials_file_path,
     resolve_identity_token_path,
 )
-from ..._exceptions import AnthropicError, CredentialsError, IdentityTokenFileError
+from ..._secure_fs import (
+    TrustedPath,
+    SecureFSError,
+    read_config_file,
+    read_secret_file,
+    write_secret_file,
+    read_unchecked_file,
+)
+from ..._exceptions import CredentialsError, IdentityTokenFileError
 
 log: logging.Logger = logging.getLogger(__name__)
 
@@ -56,7 +62,7 @@ if TYPE_CHECKING:
 __all__ = ["StaticToken", "EnvToken", "CredentialsFile", "InMemoryConfig", "IdentityTokenFile"]
 
 
-def _coerce_expires_at(value: Any, source: Optional[pathlib.Path]) -> Optional[int]:
+def _coerce_expires_at(value: Any, source: Optional[Path]) -> Optional[int]:
     """Parse a credentials-file `expires_at` field into Unix seconds."""
     if value is None:
         return None
@@ -202,7 +208,7 @@ class CredentialsFile:
         # Populated on first __call__ — keeps construction cheap and exception-free
         # so the chain can construct us optimistically after an existence check.
         self._config: Optional[Dict[str, Any]] = None
-        self._credentials_path: Optional[pathlib.Path] = None
+        self._credentials_path: Optional[Path] = None
         self._base_url: str = DEFAULT_BASE_URL
         self._workload_delegate: Optional[WorkloadIdentityCredentials] = None
 
@@ -211,7 +217,7 @@ class CredentialsFile:
         return self._profile
 
     @property
-    def config_path(self) -> pathlib.Path:
+    def config_path(self) -> Path:
         return self._config_path
 
     @property
@@ -306,32 +312,25 @@ class CredentialsFile:
     def _load_config(self) -> Dict[str, Any]:
         """Read and cache the config file, resolving `base_url` and `credentials_path`.
 
-        On Unix, refuses a file that group or others can write.
+        On Unix, refuses a file that group or others can write, and one that
+        belongs to another user who is not root.
         """
         if self._config is not None:
             return self._config
 
         try:
-            with self._config_path.open(encoding="utf-8") as config_file:
-                if os.name == "posix":
-                    mode = stat.S_IMODE(os.fstat(config_file.fileno()).st_mode)
-                    if mode & 0o022:
-                        raise CredentialsError(
-                            f"Config file at {self._config_path} is writable by group or others (mode {mode:#o}); "
-                            f"run `chmod go-w {self._config_path}` before retrying."
-                        )
-                raw = config_file.read()
-        except FileNotFoundError as err:
+            raw = read_config_file(TrustedPath.trust(self._config_path))
+        except SecureFSError as err:
+            raise CredentialsError(f"Config file could not be read: {err}") from err
+        if raw is None:
             raise CredentialsError(
                 f"Config file not found at {self._config_path} (profile {self._profile!r}). "
                 f"Set {ENV_PROFILE} to select a different profile, or set {ENV_CONFIG_DIR} "
                 f"to relocate the config directory."
-            ) from err
-        except (OSError, UnicodeDecodeError) as err:
-            raise CredentialsError(f"Config file at {self._config_path} could not be read: {err}") from err
+            )
         try:
             raw_config: Any = json.loads(raw)
-        except json.JSONDecodeError as err:
+        except (json.JSONDecodeError, UnicodeDecodeError) as err:
             raise CredentialsError(f"Config file at {self._config_path} is not valid JSON: {err}") from err
 
         if not isinstance(raw_config, dict):
@@ -358,7 +357,7 @@ class CredentialsFile:
 
         override = auth.get("credentials_path")
         if override:
-            self._credentials_path = pathlib.Path(str(override)).expanduser()
+            self._credentials_path = Path(str(override)).expanduser()
         else:
             self._credentials_path = _credentials_file_path(self._profile)
 
@@ -366,45 +365,26 @@ class CredentialsFile:
         return config
 
     def _read_credentials(self) -> Dict[str, Any]:
-        """Read the credentials file. Re-reads on every call — daemons rotate it.
+        """Read the credentials file, or return `{}` if there is none. Re-reads on every call — daemons rotate it.
 
         Secret values in the returned dict (every string field not in
         `_secrets._PLAIN_KEYS`) are `SecretStr`-wrapped — unwrap
         with `_unwrap_secret` at the point of use. Writing the dict back
         through `_atomic_write_credentials` unwraps automatically.
 
-        On Unix, refuses symlinks and any file readable or writable by group
-        or others (`mode & 0o077`). The check is skipped on Windows where
-        POSIX mode bits don't carry the same meaning.
+        On Unix, refuses a file that anyone but its owner can access, and one
+        that belongs to another user who is not root.
         """
         assert self._credentials_path is not None  # set by _load_config
         path = self._credentials_path
-        if os.name == "posix":
-            try:
-                file_stat = os.stat(path, follow_symlinks=False)
-            except FileNotFoundError as err:
-                raise CredentialsError(f"Credentials file not found at {path} (profile {self._profile!r}).") from err
-            except OSError as err:
-                raise CredentialsError(f"Credentials file at {path} could not be accessed: {err}") from err
-            if stat.S_ISLNK(file_stat.st_mode):
-                raise CredentialsError(
-                    f"Credentials file at {path} is a symlink; refusing to follow "
-                    f"(move the real file into place to keep secret material on the expected filesystem)."
-                )
-            mode = stat.S_IMODE(file_stat.st_mode)
-            if mode & 0o077:
-                raise CredentialsError(
-                    f"Credentials file at {path} is accessible by group or others (mode {mode:#o}); "
-                    f"run `chmod 600 {path}` before retrying."
-                )
         try:
             # Read → parse → wrap in one expression: neither the raw file text
             # nor an unwrapped token dict is ever bound to a local in this
             # frame, so traceback frame locals stay free of credential
             # material on every error path in and below this method.
-            creds: Dict[str, Any] = _wrap_secret_fields(json.loads(path.read_text(encoding="utf-8")))
-        except FileNotFoundError as err:
-            raise CredentialsError(f"Credentials file not found at {path} (profile {self._profile!r}).") from err
+            creds: Dict[str, Any] = _wrap_secret_fields(json.loads(read_secret_file(TrustedPath.trust(path)) or b"{}"))
+        except SecureFSError as err:
+            raise CredentialsError(f"Credentials file could not be read: {err}") from _strip_traceback(err)
         except json.JSONDecodeError as err:
             # The JSONDecodeError message carries only position info.
             raise CredentialsError(f"Credentials file at {path} is not valid JSON: {err}") from _strip_traceback(err)
@@ -414,7 +394,7 @@ class CredentialsFile:
             raise CredentialsError(
                 f"Credentials file at {path} must contain a JSON object, not {err.type_name}."
             ) from None
-        except (OSError, UnicodeDecodeError) as err:
+        except UnicodeDecodeError as err:
             raise CredentialsError(f"Credentials file at {path} could not be read: {err}") from err
 
         # Validate discriminator if present; lenient if absent so hand-written
@@ -466,39 +446,13 @@ class CredentialsFile:
         the write fails (e.g. ENOSPC) with a crash reporter capturing them.
         """
         assert self._credentials_path is not None
-        parent = self._credentials_path.parent
-        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # mkstemp gives a unique temp name so concurrent writers (e.g.
-        # gunicorn workers cold-starting together) don't race on a fixed
-        # `.tmp` path; whichever os.replace lands last wins, which is fine
-        # for a best-effort cache.
-        fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{self._credentials_path.name}.", suffix=".tmp")
         try:
-            try:
-                if os.name == "posix":
-                    os.fchmod(fd, 0o600)
-                os.write(fd, _json_dumps_secrets(data, indent=2))
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            os.replace(tmp, self._credentials_path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-        # fsync the parent directory so the rename itself survives a crash on
-        # filesystems that defer directory-entry writes. Best-effort: Windows
-        # and some POSIX flavours don't support directory fds.
-        try:
-            dir_fd = os.open(parent, os.O_RDONLY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        except OSError:
-            pass
+            write_secret_file(TrustedPath.trust(self._credentials_path), _json_dumps_secrets(data, indent=2))
+            return
+        except SecureFSError as err:
+            failure = CredentialsError(f"Credentials file could not be written: {err}")
+        # Not chained, because the frames behind the cause hold the secrets.
+        raise failure
 
     def _auth_block(self) -> Dict[str, Any]:
         """Return the cached `authentication` sub-object from the config file."""
@@ -533,6 +487,10 @@ class CredentialsFile:
         )
 
         creds = self._read_credentials()
+        if not creds:
+            raise CredentialsError(
+                f"Credentials file not found or empty at {self._credentials_path} (profile {self._profile!r})."
+            )
         access_token = creds.get("access_token")
         if not access_token:
             raise CredentialsError(f"Credentials file at {self._credentials_path} is missing 'access_token'.")
@@ -636,21 +594,6 @@ class CredentialsFile:
         self._last_served_token = new_access
         return AccessToken(token=_unwrap_secret(new_access), expires_at=new_expires_at)
 
-    def _read_credentials_if_exists(self) -> Optional[Dict[str, Any]]:
-        """`_read_credentials` variant that returns `None` on absence
-        instead of raising — used by the federation disk-cache path where a
-        missing credentials file just means "exchange now".
-        """
-        assert self._credentials_path is not None
-        if not self._credentials_path.exists():
-            return None
-        try:
-            return self._read_credentials()
-        except AnthropicError as err:
-            if isinstance(err.__cause__, FileNotFoundError):
-                return None
-            raise
-
     def _call_oidc_federation(self, auth: Dict[str, Any], *, force_refresh: bool = False) -> AccessToken:
         if self._workload_delegate is None:
             self._workload_delegate = self._build_workload_delegate(auth)
@@ -667,8 +610,8 @@ class CredentialsFile:
 
         # force_refresh (set by TokenCache after a 401) bypasses
         # the disk-cache short-circuit so a revoked token isn't re-served.
-        cached = self._read_credentials_if_exists()
-        if not force_refresh and cached is not None:
+        cached = self._read_credentials()
+        if not force_refresh:
             access_token = cached.get("access_token")
             expires_at = cached.get("expires_at")
             try:
@@ -686,7 +629,7 @@ class CredentialsFile:
         try:
             self._atomic_write_credentials(
                 {
-                    **(cached or {}),
+                    **cached,
                     "version": CREDENTIALS_FILE_VERSION,
                     "type": CREDENTIALS_FILE_TYPE,
                     # Wrapped so a failing write never holds the raw token in
@@ -695,7 +638,7 @@ class CredentialsFile:
                     "expires_at": token.expires_at,
                 }
             )
-        except OSError as err:
+        except CredentialsError as err:
             log.debug("federation token disk-cache write-back failed (best-effort): %s", err)
         return token
 
@@ -770,30 +713,19 @@ class IdentityTokenFile:
         self._path = resolved
 
     @property
-    def path(self) -> pathlib.Path:
+    def path(self) -> Path:
         return self._path
 
     def __call__(self) -> str:
         try:
-            content = self._path.read_text(encoding="utf-8").strip()
-        except FileNotFoundError as err:
-            raise IdentityTokenFileError(f"Identity token file not found at {self._path}.", path=self._path) from err
-        except PermissionError as err:
-            raise IdentityTokenFileError(
-                f"Identity token file at {self._path} is not readable by this process: {err}. "
-                f"Check the file mode and the effective uid of the process.",
-                path=self._path,
-            ) from err
-        except IsADirectoryError as err:
-            raise IdentityTokenFileError(
-                f"Identity token path {self._path} is a directory, not a file. "
-                f"Point at the projected token file itself.",
-                path=self._path,
-            ) from err
-        except (OSError, UnicodeDecodeError) as err:
+            raw = read_unchecked_file(TrustedPath.trust(self._path))
+            content = None if raw is None else raw.decode("utf-8").strip()
+        except (SecureFSError, UnicodeDecodeError) as err:
             raise IdentityTokenFileError(
                 f"Identity token file at {self._path} could not be read: {err}", path=self._path
             ) from err
+        if content is None:
+            raise IdentityTokenFileError(f"Identity token file not found at {self._path}.", path=self._path)
         if not content:
             raise IdentityTokenFileError(
                 f"Identity token file at {self._path} is empty. "
@@ -830,7 +762,7 @@ class InMemoryConfig(CredentialsFile):
     only config loading and identity-token resolution are overridden.
     """
 
-    _IN_MEMORY_PATH = pathlib.Path("<in-memory config>")
+    _IN_MEMORY_PATH = Path("<in-memory config>")
 
     def __init__(
         self,
@@ -874,7 +806,7 @@ class InMemoryConfig(CredentialsFile):
         self._identity_token_provider_override = identity_token_provider
 
         self._config = config
-        self._credentials_path = pathlib.Path(str(credentials_path)).expanduser() if credentials_path else None
+        self._credentials_path = Path(str(credentials_path)).expanduser() if credentials_path else None
         self._base_url = self._resolve_base_url(config)
         _require_https(self._base_url, field="config: base_url")
 

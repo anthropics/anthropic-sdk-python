@@ -15,13 +15,13 @@ from typing import (
     cast,
     overload,
 )
-from pathlib import Path
 from datetime import date, datetime
 from typing_extensions import TypeGuard, get_args
 
 import sniffio
 
 from .._types import Omit, NotGiven, FileTypes, ArrayFormat, HeadersLike
+from .._secure_fs import TrustedPath, open_upload_file
 
 _T = TypeVar("_T")
 _TupleT = TypeVar("_TupleT", bound=Tuple[object, ...])
@@ -403,7 +403,8 @@ def removesuffix(string: str, suffix: str) -> str:
 
 
 def file_from_path(path: str) -> FileTypes:
-    contents = Path(path).read_bytes()
+    with open_upload_file(TrustedPath.trust(path)) as file:
+        contents = file.read()
     file_name = os.path.basename(path)
     return (file_name, contents)
 
