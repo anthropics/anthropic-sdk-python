@@ -342,6 +342,8 @@ class TestToolRunnerSpans:
             "gen_ai.provider.name": "anthropic",
             "gen_ai.request.model": "claude-test",
             "gen_ai.conversation.id": "conv_1",
+            "gen_ai.usage.input_tokens": 6,
+            "gen_ai.usage.output_tokens": 8,
         }
 
         calls = spans.named("anthropic.messages.create")

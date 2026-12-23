@@ -4,8 +4,10 @@ from ._tools import (
     tool_use_span as tool_use_span,
     as_current_span as as_current_span,
     end_tool_runner_span as end_tool_runner_span,
+    set_tool_runner_usage as set_tool_runner_usage,
     set_tool_runner_status as set_tool_runner_status,
     start_tool_runner_span as start_tool_runner_span,
+    record_tool_runner_message_usage as record_tool_runner_message_usage,
 )
 from ._utils import get as get
 from ._config import OpenTelemetryConfig as OpenTelemetryConfig
