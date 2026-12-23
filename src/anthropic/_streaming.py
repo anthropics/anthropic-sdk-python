@@ -363,15 +363,20 @@ class SSEDecoder:
 
     def _iter_chunks(self, iterator: Iterator[bytes]) -> Iterator[bytes]:
         """Given an iterator that yields raw binary data, iterate over it and yield individual SSE chunks"""
-        data = b""
+        parts: list[bytes] = []
+        # Only the last few bytes can hold a boundary, so this stays O(N) instead of
+        # re-concatenating the whole event on every line.
+        tail = b""
         for chunk in iterator:
             for line in chunk.splitlines(keepends=True):
-                data += line
-                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
-                    yield data
-                    data = b""
-        if data:
-            yield data
+                parts.append(line)
+                tail = (tail + line)[-4:]
+                if tail.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
+                    yield b"".join(parts)
+                    parts = []
+                    tail = b""
+        if parts:
+            yield b"".join(parts)
 
     async def aiter_bytes(self, iterator: AsyncIterator[bytes]) -> AsyncIterator[ServerSentEvent]:
         """Given an iterator that yields raw binary data, iterate over it & yield every event encountered"""
@@ -385,15 +390,18 @@ class SSEDecoder:
 
     async def _aiter_chunks(self, iterator: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
         """Given an iterator that yields raw binary data, iterate over it and yield individual SSE chunks"""
-        data = b""
+        parts: list[bytes] = []
+        tail = b""
         async for chunk in iterator:
             for line in chunk.splitlines(keepends=True):
-                data += line
-                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
-                    yield data
-                    data = b""
-        if data:
-            yield data
+                parts.append(line)
+                tail = (tail + line)[-4:]
+                if tail.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
+                    yield b"".join(parts)
+                    parts = []
+                    tail = b""
+        if parts:
+            yield b"".join(parts)
 
     def decode(self, line: str) -> ServerSentEvent | None:
         # See: https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation  # noqa: E501
