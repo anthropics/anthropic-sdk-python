@@ -39,10 +39,16 @@ class JoinedStream(httpx2.SyncByteStream):
         part = StreamPart(self._turn, held=None)
         while True:
             events = self._read(part)
-            for sse in events:
-                yield from part.feed(sse)
-                if sse.event == "message_stop":
-                    break
+            try:
+                for sse in events:
+                    yield from part.feed(sse)
+                    if sse.event == "message_stop":
+                        break
+            except APIConnectionError:
+                if not self._turn.closed:
+                    yield from part.ending()
+                raise
+
             if self._turn.closed:
                 return
             if not part.start_resume():
@@ -82,11 +88,18 @@ class AsyncJoinedStream(httpx2.AsyncByteStream):
         part = StreamPart(self._turn, held=None)
         while True:
             events = self._read(part)
-            async for sse in events:
-                for frame in part.feed(sse):
-                    yield frame
-                if sse.event == "message_stop":
-                    break
+            try:
+                async for sse in events:
+                    for frame in part.feed(sse):
+                        yield frame
+                    if sse.event == "message_stop":
+                        break
+            except APIConnectionError:
+                if not self._turn.closed:
+                    for frame in part.ending():
+                        yield frame
+                raise
+
             if self._turn.closed:
                 return
             if not await part.async_start_resume():
