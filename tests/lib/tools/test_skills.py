@@ -24,7 +24,7 @@ from anthropic import BaseModel, AsyncAnthropic
 from anthropic._compat import field_outer_type, get_model_fields
 from anthropic._secure_fs import Root, SecureFSError
 from anthropic.types.beta import BetaManagedAgentsSessionAgent
-from anthropic.lib.tools._skills import download_session_skills
+from anthropic.lib.tools._skills import install, download_session_skills
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -235,3 +235,52 @@ async def test_cancelled_download_leaves_nothing_behind(
         tg.cancel_scope.cancel()
 
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("cross_device", [False, True])
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_failed_promotion_preserves_previous_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cross_device: bool, rollback_fails: bool
+) -> None:
+    skills = tmp_path / "skills"
+    previous = skills / "pdf"
+    (previous / "nested").mkdir(parents=True)
+    (previous / "nested" / "old.txt").write_text("original")
+    rename = Root.rename
+
+    def fail_promotion(root: Root, source: str, destination: str) -> None:
+        if cross_device and source == "pdf":
+            raise SecureFSError("io", source, errno="EXDEV")
+        if source.endswith("/new") or (rollback_fails and source.endswith("/old")):
+            raise SecureFSError("io", source, errno="EACCES")
+        rename(root, source, destination)
+
+    monkeypatch.setattr(Root, "rename", fail_promotion)
+    with pytest.raises(SecureFSError) as exc:
+        install(_zip({"pdf/SKILL.md": "new"}).content, tmp_path, "pdf")
+    assert exc.value.path.endswith("/new")
+    if rollback_fails:
+        assert not previous.exists()
+        (previous,) = skills.glob(".skill-*/old")
+    else:
+        assert os.listdir(skills) == ["pdf"]
+    assert (previous / "nested" / "old.txt").read_text() == "original"
+
+
+def test_cross_device_removal_failure_retains_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    previous = tmp_path / "skills" / "pdf"
+    previous.mkdir(parents=True)
+    (previous / "old.txt").write_text("original")
+
+    def cross_device(root: Root, source: str, destination: str) -> None:
+        raise SecureFSError("io", source, errno="EXDEV")
+
+    def fail_remove(root: Root, path: str) -> None:
+        raise SecureFSError("io", path, errno="EACCES")
+
+    monkeypatch.setattr(Root, "rename", cross_device)
+    monkeypatch.setattr(Root, "remove_tree", fail_remove)
+    with pytest.raises(SecureFSError):
+        install(_zip({"pdf/SKILL.md": "new"}).content, tmp_path, "pdf")
+    (backup,) = previous.parent.glob(".skill-*/old")
+    assert (backup / "old.txt").read_text() == "original"

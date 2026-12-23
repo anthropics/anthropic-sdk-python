@@ -20,7 +20,7 @@ from collections.abc import Iterable, Iterator
 import anyio
 from anyio.to_thread import run_sync
 
-from ..._secure_fs import Root, TreeDir, TreeFile, TreeEntry, TrustedPath, SecureFSError
+from ..._secure_fs import Root, Entry, TreeDir, TreeFile, TreeEntry, TrustedPath, SecureFSError
 
 if TYPE_CHECKING:
     from ..._client import AsyncAnthropic
@@ -159,17 +159,59 @@ def install(archive: bytes, workdir: str | os.PathLike[str], name: str) -> Path:
             work, entries(), max_entries=MAX_UNPACKED_ENTRIES, max_total_bytes=MAX_UNPACKED_BYTES
         )
 
+    keep_backup = False
+    had_previous = True
     try:
         try:
             skills.rename(name, f"{work}/old")
         except SecureFSError as e:
-            # A directory of a container image can be removed, but not renamed.
             if e.errno == "EXDEV":
+                # A container image directory may be removable but not movable.
+                staged.write_tree(
+                    "old",
+                    _backup_entries(skills, name),
+                    max_entries=MAX_UNPACKED_ENTRIES,
+                    max_total_bytes=MAX_UNPACKED_BYTES,
+                )
+                keep_backup = True
                 skills.remove_tree(name)
-            elif e.code != "not-found":
+                keep_backup = False
+            elif e.code == "not-found":
+                had_previous = False
+            else:
                 raise
-        skills.rename(f"{work}/new", name)
+        try:
+            skills.rename(f"{work}/new", name)
+        except SecureFSError:
+            if had_previous:
+                try:
+                    skills.rename(f"{work}/old", name)
+                except SecureFSError:
+                    keep_backup = True
+            raise
         return Path(skills.path_for_subprocess(name).value)
     finally:
-        with suppress(SecureFSError):
-            staged.destroy()
+        if keep_backup:
+            log.warning("Skill replacement failed. Previous content retained at skills/%s/old", work)
+        else:
+            with suppress(SecureFSError):
+                staged.destroy()
+
+
+def _backup_entries(skills: Root, name: str) -> Iterator[TreeEntry]:
+    entries: list[Entry] = []
+    skills.walk(name, entries.append, if_unlistable="refuse", max_entries=MAX_UNPACKED_ENTRIES, max_depth=None)
+    remaining = MAX_UNPACKED_BYTES
+    for entry in entries:
+        relative = entry.path[len(name) + 1 :]
+        if entry.kind == "dir":
+            yield TreeDir(relative)
+        elif entry.kind == "file":
+            data = skills.read(entry.path, max_bytes=remaining)
+            if data is None:
+                raise SecureFSError("not-found", entry.path)
+            remaining -= len(data)
+            yield TreeFile(relative, entry.executable, data)
+        else:
+            # The confined tree writer cannot reproduce links or special files.
+            raise ValueError("cannot back up a skill containing a link or special file")
