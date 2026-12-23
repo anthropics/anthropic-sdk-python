@@ -516,6 +516,24 @@ async def test_multi_byte_character_multiple_chunks(
     assert sse.json() == {"content": "известни"}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_lf_crlf_event_terminator(sync: bool, client: Anthropic, async_client: AsyncAnthropic) -> None:
+    """An event whose data line ends with LF and blank line ends with CRLF (\\n\\r\\n) is dispatched correctly."""
+
+    def body() -> Iterator[bytes]:
+        # data line: "data: hello\n"  blank line: "\r\n"  → complete event without a second read
+        yield b"data: hello\n\r\n"
+
+    iterator = make_event_iterator(content=body(), sync=sync, client=client, async_client=async_client)
+
+    sse = await iter_next(iterator)
+    assert sse.event is None
+    assert sse.data == "hello"
+
+    await assert_empty_iter(iterator)
+
+
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 async def test_error_type(
     sync: bool,
