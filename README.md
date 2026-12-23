@@ -31,7 +31,7 @@ message = client.messages.create(
     messages=[
         {
             "role": "user",
-            "content": "Hello, Claude",
+            "content": "Hello, Claude!",
         }
     ],
     model="claude-opus-5-6",
@@ -41,7 +41,7 @@ print(message.content)
 
 ## Requirements
 
-Python 3.10+
+Python 3.10+.
 
 ## Contributing
 
