@@ -367,7 +367,7 @@ class SSEDecoder:
         for chunk in iterator:
             for line in chunk.splitlines(keepends=True):
                 data += line
-                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
+                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n", b"\n\r\n")):
                     yield data
                     data = b""
         if data:
@@ -389,7 +389,7 @@ class SSEDecoder:
         async for chunk in iterator:
             for line in chunk.splitlines(keepends=True):
                 data += line
-                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n")):
+                if data.endswith((b"\r\r", b"\n\n", b"\r\n\r\n", b"\n\r\n")):
                     yield data
                     data = b""
         if data:
