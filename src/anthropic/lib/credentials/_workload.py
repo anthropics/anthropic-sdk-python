@@ -52,20 +52,29 @@ def _request_id(resp: httpx2.Response) -> Optional[str]:
     return rid
 
 
+def _truncate_error_text(text: str) -> str:
+    if len(text) <= _MAX_ERROR_BODY_CHARS:
+        return text
+    return text[:_MAX_ERROR_BODY_CHARS] + f"... <{len(text) - _MAX_ERROR_BODY_CHARS} more chars>"
+
+
 def _redact_body(body: Any) -> Any:
     """Truncate a token-endpoint error body for safe inclusion in an exception."""
     if body is None:
         return None
     if isinstance(body, str):
-        if len(body) <= _MAX_ERROR_BODY_CHARS:
-            return body
-        return body[:_MAX_ERROR_BODY_CHARS] + f"... <{len(body) - _MAX_ERROR_BODY_CHARS} more chars>"
+        return _truncate_error_text(body)
     # For dict payloads, only keep OAuth standard error fields (RFC 6749 §5.2).
+    # Their values are strings in that shape, and a server that echoes the
+    # assertion or refresh token back in one of them must not put the whole
+    # secret into the exception, so each value is truncated like a plain-text
+    # body and a non-string value (which could nest anything) is dropped.
     if isinstance(body, dict):
         kept: Dict[str, Any] = {}
         for key in ("error", "error_description", "error_uri"):
-            if key in body:
-                kept[key] = body[key]
+            value = body.get(key)
+            if isinstance(value, str):
+                kept[key] = _truncate_error_text(value)
         return kept
     return None
 
