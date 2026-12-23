@@ -35,37 +35,31 @@ from __future__ import annotations
 import os
 import re
 import uuid
-import errno
 import base64
-import codecs
-import shutil
 import signal
 import logging
-import tempfile
-import selectors
-import threading
-import subprocess
-from stat import S_ISLNK, S_ISREG
 from types import FrameType
-from typing import IO, TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, List, Optional, NamedTuple, cast
+from fnmatch import fnmatch
 from pathlib import Path, PurePath, PurePosixPath
 from weakref import WeakSet
 from functools import partial
-from itertools import chain, islice
-from contextlib import ExitStack, AsyncExitStack, closing, suppress, contextmanager, asynccontextmanager
+from itertools import takewhile
+from contextlib import AsyncExitStack, suppress, contextmanager, asynccontextmanager
 from dataclasses import field, dataclass
-from collections.abc import Mapping, Callable, Iterable, Iterator, Awaitable, AsyncIterator
+from collections.abc import Mapping, Callable, Iterator, Sequence, Awaitable, AsyncIterator
+from typing_extensions import deprecated
 
 import anyio
 import anyio.lowlevel
 from anyio.to_thread import run_sync
 
-from ._files import read_line_range, read_text_exact, write_text_exact
-from ._skills import _within, download_session_skills
+from ._files import read_line_range
+from ._skills import remove_skills, download_session_skills
 from ..._types import NotGiven, not_given
 from ..._utils import is_given
 from ._memories import MemoryWriteError
-from ._file_store import fold, is_inside
+from ..._secure_fs import Root, Entry, Verdict, OwnedRoot, TrustedPath, SecureFSError, inside_any, resolve_trusted
 from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401BashInput,
     BetaManagedAgentsAgentToolset20260401EditInput,
@@ -74,6 +68,7 @@ from ...types.beta import (
     BetaManagedAgentsAgentToolset20260401ReadInput,
     BetaManagedAgentsAgentToolset20260401WriteInput,
 )
+from ..._exceptions import AnthropicError
 from ._deprecations import reject_unrestricted_paths
 from ._tool_dispatch import current_session_thread
 from ._beta_functions import (
@@ -82,6 +77,18 @@ from ._beta_functions import (
     BetaAsyncFunctionTool,
     BetaFunctionToolResultType,
     beta_async_tool,
+)
+from ..._secure_process import (
+    Exactly,
+    Program,
+    Session,
+    Programs,
+    Truncated,
+    HostWithout,
+    TruncatedExchange,
+    SecureProcessError,
+    run,
+    args,
 )
 
 if TYPE_CHECKING:
@@ -104,8 +111,11 @@ __all__ = [
 
 BASH_OUTPUT_LIMIT = 30_000
 BASH_DEFAULT_TIMEOUT = 295.0
-_BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024
-_BASH_EXIT_DRAIN = 0.2
+# All of it is in memory until the command ends.
+_BASH_SAVED_OUTPUT_BYTES = 8 * 1024 * 1024
+# Where bash looks for programs without a `PATH`.
+_BASH_DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_BASH_START_TIMEOUT = 30.0
 DEFAULT_MAX_FILE_BYTES = 256 * 1024
 # The API cuts a longer result without saying how to read the rest.
 _DEFAULT_MAX_READ_BYTES = 110_000
@@ -134,10 +144,10 @@ _MEDIA_SIGNATURES = {
 }
 GREP_OUTPUT_LIMIT = 100 * 1024
 GREP_MAX_LINE_LENGTH = 2000
+_GREP_TIMEOUT = 60.0
 _GREP_CPU_SECONDS = 30
 GLOB_RESULT_LIMIT = 200
 WALK_MAX_ENTRIES = 50_000
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 def _resolve_max_bytes(configured: int | None | NotGiven, default: int = DEFAULT_MAX_FILE_BYTES) -> int | None:
@@ -153,49 +163,6 @@ def _resolve_max_bytes(configured: int | None | NotGiven, default: int = DEFAULT
 log = logging.getLogger("anthropic.lib.tools.agent_toolset")
 
 
-def _default_bash_env() -> dict[str, str]:
-    """The default environment of the bash subprocess, and the environment of
-    `rg`, with the runner's own credentials scrubbed.
-
-    The bash tool runs model-issued commands, so it must never inherit the
-    runner's `ANTHROPIC_*` variables (API key, environment key, per-work
-    session tokens): a prompt-injected `echo $ANTHROPIC_API_KEY` would
-    otherwise land the credential straight in the session transcript. Passing
-    an explicit `env` to `AgentToolContext` does NOT add to this
-    default — it FULLY REPLACES it. The provided mapping becomes the entire
-    bash environment verbatim; nothing here is merged in, so callers who want
-    the scrubbed process environment plus extras must build that mapping
-    themselves.
-    """
-    return {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTHROPIC_")}
-
-
-def _fs_reason(e: OSError) -> str:
-    """Map a filesystem `OSError` to a consistent, runtime-independent phrase.
-
-    The raw `OSError` string is platform-specific (`[Errno 2] ENOENT: ...`)
-    and can embed a host path; normalise the common cases so the model sees the
-    same wording everywhere and never the runner's absolute paths.
-    """
-    if isinstance(e, FileNotFoundError):
-        return "no such file or directory"
-    if isinstance(e, NotADirectoryError):
-        return "not a directory"
-    if isinstance(e, IsADirectoryError):
-        return "is a directory"
-    if isinstance(e, PermissionError):
-        return "permission denied"
-    if isinstance(e, FileExistsError):
-        return "file already exists"
-    if e.errno == errno.ELOOP:
-        return "too many levels of symbolic links"
-    return (e.strerror or "i/o error").lower()
-
-
-def _fs_error(op: str, file_path: str, e: OSError) -> ToolError:
-    return ToolError(f"{op}: {file_path}: {_fs_reason(e)}")
-
-
 def _empty_skill_dirs() -> list[Path]:
     return []
 
@@ -209,13 +176,11 @@ class AgentToolContext:
     - The file tools (`beta_read_tool`, `beta_write_tool`,
       `beta_edit_tool`, `beta_glob_tool`, `beta_grep_tool`)
       resolve paths against `workdir` and reject anything outside `workdir`
-      and `allowed_roots`. `resolve_path` follows every symlink
-      (including the leaf, even a dangling one) before the check and returns
-      that canonical path for the operation, so a symlink inside the workdir
-      that points outside it can neither pass the check nor be followed
-      afterwards — a real boundary, consistent with the memory tool, so the
-      file tools are safe to use without a sandbox. `read` and `grep` can
-      also read the files in which `bash` saved a long output.
+      and `allowed_roots`. They follow a relative symlink that stays inside
+      its directory, and refuse any other, so they are safe to use without a
+      sandbox. `glob` does not enter a symlink that a wildcard matches.
+      `read` and `grep` can also read the files in which `bash` saved a long
+      output.
     - `beta_bash_tool` runs an unrestricted `/bin/bash` regardless of
       the path policy. Confinement for it must come from the OS layer
       (e.g. a self-hosted environment runner).
@@ -233,8 +198,8 @@ class AgentToolContext:
             instead. The parameter itself will be removed in a future release.
         allowed_roots: Directories outside `workdir` that the file tools may
             also reach. The environment worker sets this to the session's
-            memory-store folders, so memories mounted outside the working
-            directory stay readable and writable. Does **not** constrain
+            memory-store folders outside `workdir`, so memories mounted there
+            stay readable and writable. Does **not** constrain
             `beta_bash_tool`.
         env: Optional environment for the bash subprocess. When unset, the bash
             tool inherits the process environment with the runner's
@@ -242,7 +207,9 @@ class AgentToolContext:
             REPLACES that default environment — the mapping is used verbatim
             and is NOT merged with or added to the scrubbed process
             environment. To keep the defaults plus extra vars, build the
-            combined mapping yourself before passing it.
+            combined mapping yourself before passing it. Either way, `PATH` and
+            the loader's variables, such as `LD_LIBRARY_PATH`, lose their empty
+            and relative entries.
         max_file_bytes: Size cap for a whole-file `read` and for `edit`,
             which both load the whole file into memory. A `replace_all`
             edit of two or more matches is also refused when its result would
@@ -298,6 +265,7 @@ class AgentToolContext:
     # syncing; the mechanism is generic to any directory.
     read_only_roots: list[Path] = field(default_factory=list[Path])
     _bash: BashSession | None = field(default=None, init=False, repr=False)
+    _bash_lock: anyio.Lock = field(default_factory=anyio.Lock, init=False, repr=False, compare=False)
     # Set by the environment worker. It returns `False` for a path outside the memory folders.
     _write_memory_file: Callable[[Path, str, str | None], Awaitable[bool]] | None = field(
         default=None, init=False, repr=False, compare=False
@@ -316,9 +284,10 @@ class AgentToolContext:
         reject_unrestricted_paths(self.unrestricted_paths)
 
     async def bash(self) -> BashSession:
-        if self._bash is None:
-            self._bash = await self._start_shell()
-        return self._bash
+        async with self._bash_lock:
+            if self._bash is None:
+                self._bash = await self._start_shell()
+            return self._bash
 
     async def _start_shell(self) -> BashSession:
         shell = await BashSession.start(self.workdir, env=self.env)
@@ -329,9 +298,11 @@ class AgentToolContext:
         return [directory for shell in self._shells if (directory := shell._saved_output_dir) is not None]
 
     async def close(self) -> None:
-        if self._bash is not None:
-            await self._bash.close()
-            self._bash = None
+        with anyio.CancelScope(shield=True):
+            async with self._bash_lock:
+                if self._bash is not None:
+                    await self._bash.close()
+                    self._bash = None
 
     async def setup_skills(self) -> None:
         """Download the skills of the session's agent and its subagents into `{workdir}/skills/<name>/`.
@@ -352,12 +323,8 @@ class AgentToolContext:
         Only the directories this context created are removed — a pre-existing
         `{workdir}/skills` tree is left untouched.
         """
-        for skill_dir in self._skill_dirs:
-            try:
-                # `shutil.rmtree` is blocking; keep it off the event loop.
-                await run_sync(partial(shutil.rmtree, skill_dir, ignore_errors=True))
-            except Exception as e:
-                log.warning("failed to remove downloaded skill dir %s: %s", skill_dir, e)
+        if self._skill_dirs:
+            await run_sync(remove_skills, self.workdir, self._skill_dirs)
         self._skill_dirs = []
 
     async def __aenter__(self) -> AgentToolContext:
@@ -371,134 +338,68 @@ class AgentToolContext:
             await self._cleanup_skills()
 
 
-_MAX_SYMLINK_HOPS = 40
-_MISSING_ERRNOS = (errno.ENOENT, errno.ENOTDIR)
-
-
-def _symlink_loop_error() -> OSError:
-    return OSError(errno.ELOOP, os.strerror(errno.ELOOP))
-
-
-def _canonicalize(path: Path) -> Path:
-    """Return `path` with `.`/`..` collapsed lexically and every symlink
-    followed, or raise `OSError` — the same outcome on every supported Python,
-    and never a partly resolved path.
-
-    Trailing components that do not exist yet are kept as spelled, so a new
-    file under new directories still canonicalises; a dangling symlink met on
-    the way is read and followed by hand, and more than `_MAX_SYMLINK_HOPS`
-    such hops count as a loop. Non-strict `Path.resolve()` is avoided because
-    its symlink-loop handling differs between CPython versions.
-    """
-    prefix = Path(os.path.normpath(str(path)))
-    missing_tail: list[str] = []
-    hops = 0
-    while True:
-        try:
-            return prefix.resolve(strict=True).joinpath(*reversed(missing_tail))
-        except RuntimeError:
-            # CPython < 3.13 reports a symlink loop from `resolve(strict=True)` this way.
-            raise _symlink_loop_error() from None
-        except OSError as e:
-            if e.errno not in _MISSING_ERRNOS:
-                raise
-            unresolved = e
-        try:
-            is_symlink = S_ISLNK(os.lstat(prefix).st_mode)
-        except OSError as e:
-            if e.errno not in _MISSING_ERRNOS or prefix.parent == prefix:
-                raise
-            missing_tail.append(prefix.name)
-            prefix = prefix.parent
-            continue
-        if not is_symlink:
-            raise unresolved
-        hops += 1
-        if hops > _MAX_SYMLINK_HOPS:
-            raise _symlink_loop_error()
-        parent = os.path.realpath(prefix.parent, strict=True)
-        prefix = Path(os.path.normpath(os.path.join(parent, os.readlink(prefix), *reversed(missing_tail))))
-        missing_tail.clear()
-
-
+@deprecated("Whoever opens the path it returns looks it up again, and a symlink can have changed by then.")
 def resolve_path(ctx: AgentToolContext, p: str) -> Path:
-    """Resolve `p` against the workdir; reject results outside the permitted roots.
-
-    The permitted roots are `workdir` plus each entry of `allowed_roots`.
-    Absolute and relative inputs go through the same canonicalise-then-contain
-    check — an absolute path that lands inside a permitted root is accepted,
-    only paths that resolve *outside* all of them are rejected. `.` and `..`
-    components are collapsed lexically first; then every symlink (including the
-    leaf, even a dangling one) is followed before the containment check, so a
-    symlink under the workdir that targets `/etc` is rejected — and the
-    resolved path is what the tool then operates on, so it can't be followed
-    afterwards either. A symlink loop or an unreadable component rejects the
-    path outright rather than falling back to an unresolved path. See the trust
-    model on `AgentToolContext`.
-    """
-    candidate = Path(p)
-    root = Path(ctx.workdir).resolve()
+    """Resolve `p` against `workdir`, follow every symlink, and raise `ValueError` if the result is outside `workdir`
+    and `allowed_roots`."""
     try:
-        full = _canonicalize(candidate if candidate.is_absolute() else root / candidate)
-    except OSError as e:
-        raise ValueError(f'path "{p}": {_fs_reason(e)}') from e
-    if _within(full, root) or any(_within(full, Path(r).resolve()) for r in ctx.allowed_roots):
-        return full
-    others = " and its other permitted directories" if ctx.allowed_roots else ""
-    raise ValueError(f'path "{p}" is outside the session\'s working directory{others}')
+        real = _real_path(ctx, p)
+        _locate(ctx, real)
+    except SecureFSError as e:
+        raise ValueError(str(e)) from e
+    return Path(real)
 
 
-def _resolve_readable_path(ctx: AgentToolContext, p: str) -> Path:
-    with suppress(OSError):
-        full = _canonicalize(Path(ctx.workdir).resolve() / p)
-        if any(_within(full, root) for root in ctx._saved_output_dirs()):
-            return full
-    return resolve_path(ctx, p)
+def _real_path(ctx: AgentToolContext, p: str) -> str:
+    return resolve_trusted(os.path.abspath(os.path.join(ctx.workdir, p)))[0]
 
 
-def _reject_read_only(ctx: AgentToolContext, target: Path, *, op: str, file_path: str) -> None:
-    """Raise `ToolError` when `target` falls under a read-only root.
+def _locate(ctx: AgentToolContext, p: str) -> tuple[Root, str]:
+    """The permitted directory that `p` is in, and the way from there."""
+    return Root.locate(_trusted(ctx.workdir, *ctx.allowed_roots), p, replaced_files="keep-permissions")
 
-    Roots resolve at check time, exactly like `allowed_roots` in
-    `resolve_path` — a symlinked entry must not grant access on one
-    side while its write protection misses on the other. The directories of
-    saved `bash` outputs do not, because a command can replace them.
-    """
-    resolved = ((root, Path(root).resolve()) for root in ctx.read_only_roots)
-    for root, real in (*resolved, *((root, root) for root in ctx._saved_output_dirs())):
-        try:
-            # Not `_within`: a refusal must not depend on how the path is spelled.
-            inside = is_inside(target, real)
-        except OSError as e:
-            raise ToolError(f"{op}: {file_path}: cannot check read-only directory {root}: {_fs_reason(e)}") from e
-        if inside:
-            raise ToolError(f"{op}: {file_path} is inside read-only directory {root}")
+
+def _locate_readable(ctx: AgentToolContext, p: str) -> tuple[Root, str]:
+    for directory in ctx._saved_output_dirs():
+        real = _real_path(ctx, p)
+        if Path(real).is_relative_to(directory):
+            return Root.locate(_trusted(directory), real, replaced_files="keep-permissions")
+    return _locate(ctx, p)
+
+
+def _trusted(*directories: str | os.PathLike[str]) -> list[TrustedPath]:
+    return [TrustedPath.trust(directory) for directory in directories]
+
+
+@contextmanager
+def _refused_by(tool: str) -> Iterator[None]:
+    """Where the file system module refuses something, `tool` fails with its own name and the module's message."""
+    try:
+        yield
+    except (SecureFSError, ValueError) as e:  # The OS functions raise `ValueError` for a path with a NUL.
+        raise ToolError(f"{tool}: {e}") from e
+
+
+def _read_bytes(root: Root, path: str, max_bytes: int | None) -> bytes:
+    content = root.read(path, max_bytes=max_bytes)
+    if content is None:
+        raise SecureFSError("not-found", path)
+    return content
 
 
 async def _write_text(
-    ctx: AgentToolContext, target: Path, text: str, *, op: str, file_path: str, replacing: str | None = None
+    ctx: AgentToolContext, file_path: str, text: str, *, op: str, replacing: str | None = None
 ) -> None:
-    try:
-        if ctx._write_memory_file is None or not await ctx._write_memory_file(target, text, replacing):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            write_text_exact(target, text)
-    except OSError as e:
-        raise _fs_error(op, file_path, e) from e
-    except MemoryWriteError as e:
-        raise ToolError(f"{op}: {file_path}: {e}") from e
-
-
-def _file_tools_may_reach(ctx: AgentToolContext, path: str) -> bool:
-    """True when `path` resolves to somewhere inside `workdir` or `allowed_roots`,
-    and when it or one of those directories cannot be resolved."""
-    try:
-        real = Path(os.path.realpath(path, strict=True))
-        # `realpath` is what `resolve_path` compares with; `_canonicalize` raises where `realpath` gave up.
-        roots = [_canonicalize(Path(os.path.realpath(root))) for root in (ctx.workdir, *ctx.allowed_roots)]
-    except OSError:
-        return True
-    folded = PurePath(fold(str(real)))
-    return any(real.is_relative_to(root) or folded.is_relative_to(fold(str(root))) for root in roots)
+    root, path = _locate(ctx, file_path)
+    read_only = _trusted(*ctx.read_only_roots, *ctx._saved_output_dirs())
+    if ctx._write_memory_file is not None:
+        real = _real_path(ctx, file_path)
+        try:
+            if not inside_any(read_only)(real) and await ctx._write_memory_file(Path(real), text, replacing):
+                return
+        except MemoryWriteError as e:
+            raise ToolError(f"{op}: {file_path}: {e}") from e
+    await run_sync(partial(root.with_read_only(read_only).write, path, text, if_exists="replace"))
 
 
 class BashResult(NamedTuple):
@@ -509,72 +410,63 @@ class BashResult(NamedTuple):
     """
 
     output: str
-    """The command's stdout and then its stderr, or stderr first if it failed, without ANSI escapes.
-    After `BASH_OUTPUT_LIMIT` characters it ends with the path of a file that has all of it."""
+    """The command's stdout and then its stderr, or stderr first if it failed, without escape sequences and control
+    characters. After `BASH_OUTPUT_LIMIT` characters it ends with the path of a file that has all of it."""
 
     exit_code: int
-    """The command's exit status, or the shell's when the command ended the shell."""
+    """The command's exit status, or the shell's when the command ended the shell. -1 if a signal ended it."""
 
 
 class BashSession:
     """A persistent `/bin/bash` process; cwd, env and jobs survive across calls.
 
     Warning: `BashSession` is **stateful and not safe to share concurrently**.
-    Interleaved `exec` calls would race for the same pipes, and one shell
-    shared by several sessions mixes their state. Use one `AgentToolContext`
-    per session. `beta_bash_tool` runs the calls for one shell in turn.
+    One shell shared by several sessions mixes their state. Use one
+    `AgentToolContext` per session. `beta_bash_tool` runs the calls for one
+    shell in turn.
     """
 
-    def __init__(self, proc: subprocess.Popen[bytes], *, watchdog: subprocess.Popen[bytes] | None) -> None:
-        """Use `BashSession.start` to construct — `__init__` takes an
-        already-spawned process and is intended for internal use."""
-        self._proc = proc
-        self._reader = _BashReader(proc)
+    def __init__(self, session: Session) -> None:
+        """Use `BashSession.start` to construct — `__init__` is intended for internal use."""
+        self._session = session
+        self._saved_output: OwnedRoot | None = None
         self._saved_output_dir: Path | None = None
-
-        self._group: int | None = proc.pid
-        """`None` once it was killed, because the id can then be reused."""
-
-        self._reaper = threading.Thread(target=self._kill_after_exit, args=(watchdog,), daemon=True)
-        self._reaper.start()
 
         self._keeps_saved_output = True
         """`False` once `close` was called, which can be while a command runs."""
 
     @classmethod
     async def start(cls, workdir: str | os.PathLike[str], *, env: Optional[Mapping[str, str]] = None) -> BashSession:
-        base = dict(env) if env is not None else _default_bash_env()
-        # Not in a thread, where a cancelled task would lose the shell. `asyncio` starts its processes the same way.
-        proc = subprocess.Popen(
-            ["/bin/bash", "--noprofile", "--norc"],
-            bufsize=0,
-            cwd=workdir,
-            env={**base, "PS1": "", "PS2": "", "TERM": "dumb", "HISTFILE": ""},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            # A process group of its own, which `close` kills.
-            start_new_session=True,
-        )
-        assert proc.stdin is not None
-        os.set_blocking(proc.stdin.fileno(), False)
-        watchdog = None
-        # `exec` reports a shell that has already ended.
-        with suppress(OSError):
-            proc.stdin.write(_BASH_SETUP)
-            # It kills the group when our process dies, which ends its input.
-            watchdog = subprocess.Popen(
-                ["/bin/bash", "--noprofile", "--norc", "-c", f"read; kill -KILL -- -{proc.pid}"],
-                cwd="/",
-                env={},
-                stdin=subprocess.PIPE,
-                # It only holds the read ends, so that no command gets SIGPIPE and goes on when our process dies.
-                stdout=proc.stdout,
-                stderr=proc.stderr,
-                # What kills our process group must not kill it.
-                start_new_session=True,
+        cwd = TrustedPath.trust(workdir)
+        add = {"PS1": "", "PS2": "", "TERM": "dumb", "HISTFILE": "", "PWD": cwd.value}
+        try:
+            bash = await Programs.not_inside([]).at("/bin/bash")
+            # A command that prints the credentials of this process would put them into the transcript.
+            credentials = [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]
+            session = await Session.start(
+                bash,
+                args("--noprofile --norc"),
+                env=HostWithout(credentials, add)
+                if env is None
+                else Exactly({"PATH": _BASH_DEFAULT_PATH, **env, **add}),
+                cwd=cwd,
             )
-        return cls(proc, watchdog=watchdog)
+            try:
+                # The answer has what the shell printed at its start, such as a locale warning.
+                await session.exchange(
+                    lambda marker: f"{_BASH_SETUP}; {_bash_report(marker, '0')}\n",
+                    max_bytes=0,
+                    timeout=_BASH_START_TIMEOUT,
+                )
+            except BaseException:
+                # A cancellation can come before the exchange, which then leaves the shell running.
+                await session.close()
+                raise
+        except SecureProcessError as e:
+            if e.code == "invalid-argument":
+                raise ValueError(str(e)) from e
+            raise AnthropicError(f"{cwd.value}: {e}") from e
+        return cls(session)
 
     @property
     def closed(self) -> bool:
@@ -584,286 +476,122 @@ class BashSession:
         `BashSession.closed` boolean — porting code between the two SDKs
         should not have to flip the sense of this check.
         """
-        return self._group is None or self._proc.returncode is not None
+        return self._session.closed
 
     async def exec(self, cmd: str, timeout: float = BASH_DEFAULT_TIMEOUT) -> BashResult:
         """Run `cmd` in the shell.
 
-        A timeout or a cancellation kills the shell and everything it started, and so does a command that ends the
+        A timeout or a cancellation stops the shell and everything it started, and so does a command that ends the
         shell. A session whose shell has ended still needs `close`, which removes its output file.
 
         Raises:
           TimeoutError: if the command ran for `timeout` seconds. The message has the output so far.
-          RuntimeError: if the shell had already ended.
+          RuntimeError: if the shell had already ended, or `close` was called meanwhile.
+          ValueError: if `timeout` is less than a millisecond or more than 24 days.
         """
         if self.closed:
             raise RuntimeError("bash session terminated; restart required")
-        # Per-call nonce so a command that prints a fixed marker can't spoof the
-        # exit-code framing. The split keeps the literal out of what we
-        # write to stdin — only the shell's printf reassembles it.
-        sentinel = f"__ANT_CMD_{uuid.uuid4().hex}_DONE__"
-        report = f"\\builtin printf '\\n%s%s%d\\n' {sentinel[:8]} {sentinel[8:]}"
-        quoted = cmd.replace("'", "'\\''")
-        wrapped = (
-            # `eval` keeps most syntax errors from ending the shell, and its braces keep any of the command from running
-            # then. A final backslash needs both newlines. The assignment keeps `set -e` from failing `false && x`.
-            f"\\builtin unset __ant_status; {{ \\builtin eval '{{ :\n{quoted}\n\n}}\n__ant_status=$?'; }} "
-            # A command that reads stdin gets EOF, and one that redirects the shell's output does so for this call only.
-            # The status is 1 for a shell that ends here because it could not get its input back.
-            '</dev/null >&30 2>&31; ! \\builtin : "${__ant_status=$?}"\n'
-            # On a line of its own, because after `set -m` an interrupt drops the rest of the line. The assignment fails
-            # in bash 5.3 after `a=(1`, as would every later one. `\builtin` skips functions and aliases.
-            f'__ant_status=${{__ant_status-$?}} && {report} "$__ant_status" >&31 && {report} 0 >&30 || \\builtin exit\n'
-        ).encode()
-        # A call that is already cancelled leaves the shell alone.
-        await anyio.lowlevel.checkpoint()
-
-        output = self._reader.output = _BashOutput(sentinel)
         try:
-            with anyio.fail_after(timeout):
-                await self._send(wrapped)
-                delay = 0.0001
-                while output.exit_code is None and self._reaper.is_alive():
-                    await anyio.sleep(delay := min(delay * 2, 0.01))
-        except TimeoutError as e:
-            await self._kill_unless_ended(output)
-            text, _ = await self._finish(output, -1, stderr_end=f"\ncommand timed out after {timeout:g}s\n")
-            raise TimeoutError(text) from e
-        except BaseException:
-            # Otherwise the next call would read this command's output.
-            await self._kill_unless_ended(output)
-            await self._finish(output, -1)
-            raise
+            answer = await self._session.exchange(
+                partial(_bash_script, cmd), max_bytes=_BASH_SAVED_OUTPUT_BYTES, timeout=timeout
+            )
+        except SecureProcessError as e:
+            if e.code == "closed":
+                raise RuntimeError("bash session terminated; restart required") from e
+            if e.code == "invalid-argument":
+                raise ValueError(str(e)) from e
+            if e.code == "timed-out":
+                stderr = f"{e.stderr}\ncommand timed out after {timeout:g}s\n"
+                raise TimeoutError((await self._result(-1, e.output, stderr)).output) from e
+            # The command ended the shell, as `exit` does.
+            return await self._result(-1 if e.exit_code is None else e.exit_code, e.output, e.stderr)
 
-        if output.exit_code is not None:
-            return await self._finish(output, output.exit_code)
-        # The command ended the shell, as `exit` does.
-        await self._kill()
-        return await self._finish(output, self._proc.returncode)
+        exit_code = int(answer.rest)
+        if isinstance(answer, TruncatedExchange):
+            return await self._result(exit_code, answer.stdout_head, answer.stderr_head, cut=True)
+        return await self._result(exit_code, answer.stdout, answer.stderr)
 
     async def close(self) -> None:
-        """Kill the shell and everything it started, and remove its output file."""
+        """Stop the shell and everything it started, and remove its output file."""
         self._keeps_saved_output = False
-        await self._kill()
         with anyio.CancelScope(shield=True):
+            await self._session.close()
             await run_sync(self._remove_saved_output)
 
-    async def _send(self, data: bytes) -> None:
-        assert self._proc.stdin is not None
-        rest = memoryview(data)
-        with suppress(BrokenPipeError):
-            while not self.closed and (rest := rest[self._proc.stdin.write(rest) or 0 :]):
-                await anyio.sleep(0.001)
+    async def _result(self, exit_code: int, stdout: str, stderr: str, *, cut: bool = False) -> BashResult:
+        # A long text loses its end, and the reason for a failure is usually in stderr.
+        first, second = (stdout, stderr) if exit_code == 0 else (stderr, stdout)
+        whole = first + ("\n" if stderr else "") + second
+        code_units = whole[:BASH_OUTPUT_LIMIT].encode("utf-16-le")[: 2 * BASH_OUTPUT_LIMIT]
+        kept = code_units.decode("utf-16-le", errors="ignore")
+        if kept == whole and not cut:
+            return BashResult(whole.rstrip("\n"), exit_code)
 
-    async def _finish(self, output: _BashOutput, exit_code: int, *, stderr_end: str = "") -> BashResult:
-        def finish() -> str:
-            self._reader.drop_output()
-            text = output.finish(exit_code, stderr_end=stderr_end, create_file=self._replace_saved_output)
-            if not self._keeps_saved_output:
-                self._remove_saved_output()
-            return text
-
-        text = ""
+        output = ""
         with anyio.CancelScope(shield=True):
-            text = await run_sync(finish)
-        return BashResult(text, exit_code)
+            output = await run_sync(self._shorten, whole, kept, cut)
+        return BashResult(output, exit_code)
 
-    async def _kill_unless_ended(self, output: _BashOutput) -> None:
-        # After SIGINT in `$(...)`, bash 5.1 and later still run the outer command, with that part empty.
-        if output.exit_code is None:
-            await self._kill()
+    def _shorten(self, whole: str, kept: str, cut: bool) -> str:
+        data = whole.encode()
+        cut = cut or len(data) >= _BASH_SAVED_OUTPUT_BYTES
+        # `read` refuses half a character.
+        path = self._save_output(data[:_BASH_SAVED_OUTPUT_BYTES].decode(errors="ignore"))
 
-    async def _kill(self) -> None:
-        assert self._proc.stdin is not None
-        self._kill_group()
-        self._proc.stdin.close()
-        with anyio.CancelScope(shield=True):
-            await run_sync(self._reaper.join, 2)
+        at_least = "at least " if cut else ""
+        cut_lines = 1 + whole.count("\n", len(kept))
+        what = f"First {_BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output" if cut else "Full output"
+        saved = f"{what} saved to: {path} — use read with view_range to read specific portions. " if path else ""
+        return f"{kept}\n\n... [{at_least}{cut_lines} lines truncated] {saved}..."
 
-    def _kill_after_exit(self, watchdog: subprocess.Popen[bytes] | None) -> None:
-        self._proc.wait()
-        # A background job can keep the pipe open after the shell has ended.
-        self._reader.thread.join(_BASH_EXIT_DRAIN)
-        self._kill_group()
-        if watchdog:
-            with watchdog:
-                watchdog.kill()
-
-    def _kill_group(self) -> None:
-        group, self._group = self._group, None
-        if group is not None:
-            with suppress(ProcessLookupError, PermissionError):
-                os.killpg(group, signal.SIGKILL)
-
-    def _replace_saved_output(self) -> IO[bytes]:
+    def _save_output(self, text: str) -> Path | None:
         self._remove_saved_output()
-        # Only the parent is resolved: a command can replace the new directory with a symlink to `/` at any time.
-        parent = os.path.realpath(tempfile.gettempdir())
-        directory = self._saved_output_dir = Path(tempfile.mkdtemp(prefix="bash-output-", dir=parent))
-        return tempfile.NamedTemporaryFile(suffix=".txt", dir=directory, delete=False)
+        temp_dir = TrustedPath.from_env("TMPDIR") or TrustedPath.trust("/tmp")
+        try:
+            temp_root = Root.at(temp_dir, replaced_files="owner-only")
+            root = self._saved_output = temp_root.create_root(f"bash-output-{uuid.uuid4().hex}")
+            directory = self._saved_output_dir = Path(root.path_for_subprocess("").value)
+            root.write("output.txt", text, if_exists="refuse")
+        except SecureFSError:
+            self._remove_saved_output()
+            return None
+        if not self._keeps_saved_output:
+            self._remove_saved_output()
+        return directory / "output.txt"
 
     def _remove_saved_output(self) -> None:
-        directory, self._saved_output_dir = self._saved_output_dir, None
-        if directory is not None:
-            shutil.rmtree(directory, ignore_errors=True)
-            # A command can have replaced it with a symlink, which `rmtree` refuses.
-            with suppress(OSError):
-                directory.unlink()
+        root, self._saved_output, self._saved_output_dir = self._saved_output, None, None
+        if root is not None:
+            with suppress(SecureFSError):
+                root.destroy()
 
 
 # Commands get the pipes from 30 and 31, numbers that scripts rarely use. They are copies of 10 and 11, where the shell
 # saves 1 and 2 inside the braces, so the programs that it runs do not get them. The shell's own output drops what
-# traps and `set -xv` print around a command, and the NUL ends what it printed at its start, such as a locale warning.
-_BASH_SETUP = (
-    b"exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1; command printf '\\0' >&31\n"
-)
+# traps and `set -xv` print around a command.
+_BASH_SETUP = "exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1"
 
 
-class _BashReader:
-    """Also reads between commands, when a background job would block on a full pipe."""
-
-    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
-        self.output: _BashOutput | None = None
-        """`None` between commands, when the output is dropped."""
-
-        self._lock = threading.Lock()
-        """Keeps `thread` from adding to an output that is finished."""
-
-        self.thread = threading.Thread(target=self._read, args=(proc.stdout, proc.stderr), daemon=True)
-        self.thread.start()
-
-    def drop_output(self) -> None:
-        with self._lock:
-            self.output = None
-
-    def _read(self, stdout: IO[bytes], stderr: IO[bytes]) -> None:
-        is_set_up = False
-        with stdout, stderr, selectors.PollSelector() as pipes:
-            pipes.register(stdout, selectors.EVENT_READ)
-            pipes.register(stderr, selectors.EVENT_READ)
-            # A process that left the shell's group survives the kill, and would get SIGPIPE from a closed pipe.
-            while pipes.get_map():
-                for pipe, _ in pipes.select():
-                    if not (chunk := os.read(pipe.fd, 65536)):
-                        pipes.unregister(pipe.fd)
-                    if pipe.fileobj is stderr and not is_set_up:
-                        is_set_up = b"\0" in chunk
-                        chunk = chunk.partition(b"\0")[2]
-                    with self._lock:
-                        if self.output is not None:
-                            (self.output.stderr if pipe.fileobj is stderr else self.output.stdout).add(chunk)
+def _bash_script(cmd: str, marker: str) -> str:
+    quoted = cmd.replace("'", "'\\''")
+    report = _bash_report(marker, '"$__ant_status"')
+    return (
+        # `eval` keeps most syntax errors from ending the shell, and its braces keep any of the command from running
+        # then. A final backslash needs both newlines. The assignment keeps `set -e` from failing `false && x`.
+        f"\\builtin unset __ant_status; {{ \\builtin eval '{{ :\n{quoted}\n\n}}\n__ant_status=$?'; }} "
+        # A command that reads stdin gets EOF, and one that redirects the shell's output does so for this call only.
+        # The status is 1 for a shell that ends here because it could not get its input back.
+        '</dev/null >&30 2>&31; ! \\builtin : "${__ant_status=$?}"\n'
+        # On a line of its own, because after `set -m` an interrupt drops the rest of the line. The assignment fails
+        # in bash 5.3 after `a=(1`, as would every later one.
+        f"__ant_status=${{__ant_status-$?}} && {report} || \\builtin exit\n"
+    )
 
 
-class _BashOutput:
-    def __init__(self, sentinel: str) -> None:
-        self.stdout = _BashStream(sentinel)
-        self.stderr = _BashStream(sentinel)
-
-    @property
-    def exit_code(self) -> int | None:
-        return None if self.stdout.status is None else self.stderr.status
-
-    def finish(self, exit_code: int, *, stderr_end: str, create_file: Callable[[], IO[bytes]]) -> str:
-        with closing(self.stdout), closing(self.stderr):
-            self.stdout.finish()
-            self.stderr.finish(stderr_end)
-            # A long text loses its end, and the reason for a failure is usually in stderr.
-            first, second = (self.stdout, self.stderr) if exit_code == 0 else (self.stderr, self.stdout)
-            separator = "\n" if self.stderr.start else ""
-
-            start = first.start + separator + second.start
-            code_units = start.encode("utf-16-le")
-            if len(code_units) <= 2 * BASH_OUTPUT_LIMIT:
-                return _ANSI.sub("", start).rstrip("\n")
-
-            kept = code_units[: 2 * BASH_OUTPUT_LIMIT].decode("utf-16-le", errors="ignore")
-            cut_lines = 1 + first.line_breaks + len(separator) + second.line_breaks - kept.count("\n")
-            saved = _save_output(create_file, chain(first.texts(), [separator], second.texts()))
-            return f"{_ANSI.sub('', kept)}\n\n... [{cut_lines} lines truncated] {saved}..."
-
-
-class _BashStream:
-    def __init__(self, sentinel: str) -> None:
-        self.status: int | None = None
-
-        self.start = ""
-        """All of the text, or more than `BASH_OUTPUT_LIMIT` characters of it."""
-
-        self.line_breaks = 0
-
-        self._sentinel = sentinel
-        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-
-        self._pending = ""
-        """The latest text, which may be the start of the sentinel."""
-
-        self._rest: IO[bytes] | OSError | None = None
-        """What follows `start`, or why it was not kept."""
-
-    def add(self, chunk: bytes) -> None:
-        if self.status is not None:
-            return
-
-        self._pending += self._decoder.decode(chunk)
-        before, found, after = self._pending.partition(self._sentinel)
-        if not found:
-            keep = len("\n" + self._sentinel)
-            text, self._pending = self._pending[:-keep], self._pending[-keep:]
-            self._keep(text)
-        elif "\n" in after:
-            # A background job can print between the shell's newline and the sentinel.
-            self._pending = before.removesuffix("\n")
-            self._decoder.reset()
-            self.status = int(after.partition("\n")[0])
-
-    def finish(self, end: str = "") -> None:
-        self._keep(self._pending + self._decoder.decode(b"", final=True) + end)
-
-    def texts(self) -> Iterator[str]:
-        yield self.start
-        if isinstance(self._rest, OSError):
-            raise self._rest
-        if self._rest is not None:
-            self._rest.seek(0)
-            yield from codecs.iterdecode(iter(partial(self._rest.read, 65536), b""), "utf-8")
-
-    def close(self) -> None:
-        if self._rest is not None and not isinstance(self._rest, OSError):
-            with suppress(OSError):
-                self._rest.close()
-
-    def _keep(self, text: str) -> None:
-        self.line_breaks += text.count("\n")
-        if len(self.start) <= BASH_OUTPUT_LIMIT:
-            self.start += text
-        elif not isinstance(self._rest, OSError):
-            try:
-                self._rest = self._rest or tempfile.TemporaryFile()
-                if self._rest.tell() < _BASH_SAVED_OUTPUT_BYTES:
-                    self._rest.write(text.encode())
-            except OSError as e:
-                self.close()
-                self._rest = e
-
-
-def _save_output(create_file: Callable[[], IO[bytes]], texts: Iterable[str]) -> str:
-    """Returns the sentence that names the file, which is empty if it could not be written."""
-    saved, bytes_left = "Full output", _BASH_SAVED_OUTPUT_BYTES
-    try:
-        with create_file() as file, ExitStack() as on_error:
-            on_error.callback(os.unlink, file.name)
-            for data in map(str.encode, texts):
-                # `read` refuses half a character.
-                file.write(data[:bytes_left].decode(errors="ignore").encode())
-                bytes_left -= len(data)
-                if bytes_left < 0:
-                    saved = f"First {_BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output"
-                    break
-            file.flush()
-            on_error.pop_all()
-    except OSError:
-        return ""
-    return f"{saved} saved to: {file.name} — use read with view_range to read specific portions. "
+def _bash_report(marker: str, status: str) -> str:
+    # The split keeps a DEBUG trap from printing the marker. `\builtin` skips functions and aliases.
+    report = f"\\builtin printf '%s%s%d\\n' {marker[:8]} {marker[8:]} {status}"
+    return f"{report} >&31 && {report} >&30"
 
 
 _BASH_HOW_TO_RESTART = (
@@ -947,7 +675,9 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     )(cast(Any, bash_tool))
 
 
-def _read_binary_block(target: Path, file_path: str, size: int, media_type: str, ctx: AgentToolContext) -> BetaContent:
+def _read_binary_block(
+    root: Root, path: str, file_path: str, size: int, media_type: str, ctx: AgentToolContext
+) -> BetaContent:
     """Read an image/PDF as a base64 `image`/`document` content block.
 
     The text cap does not apply here — its default would reject most
@@ -967,7 +697,7 @@ def _read_binary_block(target: Path, file_path: str, size: int, media_type: str,
         limit = ctx.max_file_bytes if limit is None else min(limit, ctx.max_file_bytes)
     if limit is not None and size > limit:
         raise ToolError(f"read: {file_path} is {size} bytes, exceeds {limit}-byte limit for image/PDF files.")
-    data = base64.standard_b64encode(target.read_bytes()).decode("ascii")
+    data = base64.standard_b64encode(_read_bytes(root, path, limit)).decode("ascii")
     if media_type == "application/pdf":
         return {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": data}}
     return {
@@ -980,71 +710,65 @@ def beta_read_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="read", input_schema=BetaManagedAgentsAgentToolset20260401ReadInput)
     async def read(file_path: str, view_range: Optional[List[int]] = None) -> BetaFunctionToolResultType:
         """Read a file rooted at the working directory."""
-        try:
-            target = _resolve_readable_path(ctx, file_path)
-        except ValueError as e:
-            raise ToolError(f"read: {e}") from e
-        if view_range and len(view_range) != 2:
-            raise ToolError("read: view_range must be [start_line, end_line]")
-        try:
-            # stat() before any open(): the size cap stops a multi-GB file from
-            # OOM'ing the runner, and is_file() rejects FIFOs/devices/dirs
-            # without opening them (open() on an unconnected FIFO blocks).
-            st = target.stat()
-            if not S_ISREG(st.st_mode):
-                raise ToolError(f"read: {file_path}: not a regular file")
-            media_type = None
-            if target.suffix.lower() in _MEDIA_EXTENSIONS:
-                # A block whose bytes are not of its media type fails every request that carries it.
-                with target.open("rb") as f:
-                    head = f.read(12)
-                media_type = next((media for media, sig in _MEDIA_SIGNATURES.items() if re.match(sig, head)), None)
-            if media_type is not None:
-                # Images/PDFs come back as content blocks (hosted-toolset
-                # parity) — read_text() on them raises UnicodeDecodeError.
-                if view_range:
-                    raise ToolError("read: view_range is not supported for image/PDF files")
-                return [_read_binary_block(target, file_path, st.st_size, media_type, ctx)]
-            limit = _resolve_max_bytes(ctx.max_file_bytes, _DEFAULT_MAX_READ_BYTES)
-            if limit is not None and st.st_size > limit:
-                if not view_range:
-                    raise ToolError(
-                        f"read: {file_path} is {st.st_size} bytes, exceeds {limit}-byte limit. "
-                        "Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500]."
-                    )
-                return await run_sync(partial(read_line_range, target, file_path, view_range[0], view_range[1], limit))
-            # Explicit UTF-8: the locale default varies by host (ASCII under
-            # LANG=C), which would mislabel valid UTF-8 as binary below.
-            text = read_text_exact(target)
-        except ToolError:
-            raise
-        except UnicodeDecodeError as e:
-            raise ToolError(
-                f"read: {file_path}: not valid UTF-8 text (binary files are only supported for image/PDF extensions)"
-            ) from e
-        except OSError as e:
-            raise _fs_error("read", file_path, e) from e
-        if not view_range:
-            return text
-        start_line, end_line = view_range
-        lines = text.split("\n")
-        start = max(0, start_line - 1)
-        end = end_line if end_line > 0 else len(lines)
-        return "\n".join(lines[start:end])
+        with _refused_by("read"):
+            return await run_sync(_read, ctx, file_path, view_range)
 
     return read
+
+
+def _read(ctx: AgentToolContext, file_path: str, view_range: list[int] | None) -> BetaFunctionToolResultType:
+    root, path = _locate_readable(ctx, file_path)
+    if view_range and len(view_range) != 2:
+        raise ToolError("read: view_range must be [start_line, end_line]")
+
+    media_type = None
+    if Path(root.path_for_subprocess(path).value).suffix.lower() in _MEDIA_EXTENSIONS:
+        # A block whose bytes are not of its media type fails every request that carries it.
+        with root.read_stream(path) as file:
+            head = file.content.read(12) if file else b""
+        media_type = next((media for media, sig in _MEDIA_SIGNATURES.items() if re.match(sig, head)), None)
+    stat = root.stat(path)
+    size = stat.size if stat else 0
+    if media_type is not None:
+        # Images/PDFs come back as content blocks (hosted-toolset
+        # parity) — decoding them as text raises UnicodeDecodeError.
+        if view_range:
+            raise ToolError("read: view_range is not supported for image/PDF files")
+        return [_read_binary_block(root, path, file_path, size, media_type, ctx)]
+
+    limit = _resolve_max_bytes(ctx.max_file_bytes, _DEFAULT_MAX_READ_BYTES)
+    try:
+        if limit is not None and size > limit:
+            if not view_range:
+                raise ToolError(
+                    f"read: {file_path} is {size} bytes, exceeds {limit}-byte limit. "
+                    "Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500]."
+                )
+            with root.read_stream(path) as file:
+                if file is None:
+                    raise SecureFSError("not-found", path)
+                return read_line_range(file.content, file_path, view_range[0], view_range[1], limit)
+        text = _read_bytes(root, path, limit).decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ToolError(
+            f"read: {file_path}: not valid UTF-8 text (binary files are only supported for image/PDF extensions)"
+        ) from e
+    if not view_range:
+        return text
+    start_line, end_line = view_range
+    lines = text.split("\n")
+    start = max(0, start_line - 1)
+    end = end_line if end_line > 0 else len(lines)
+    return "\n".join(lines[start:end])
 
 
 def beta_write_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="write", input_schema=BetaManagedAgentsAgentToolset20260401WriteInput)
     async def write(file_path: str, content: str) -> str:
         """Write a file, creating parent directories as needed."""
-        try:
-            target = resolve_path(ctx, file_path)
-        except ValueError as e:
-            raise ToolError(f"write: {e}") from e
-        _reject_read_only(ctx, target, op="write", file_path=file_path)
-        await _write_text(ctx, target, content, op="write", file_path=file_path)
+        with _refused_by("write"):
+            await run_sync(partial(Root.ensure, TrustedPath.trust(ctx.workdir), replaced_files="keep-permissions"))
+            await _write_text(ctx, file_path, content, op="write")
         return f"wrote {len(content)} bytes to {file_path}"
 
     return write
@@ -1054,148 +778,152 @@ def beta_edit_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="edit", input_schema=BetaManagedAgentsAgentToolset20260401EditInput)
     async def edit(file_path: str, old_string: str, new_string: str, replace_all: Optional[bool] = None) -> str:
         """Replace text in a file by exact string match."""
-        try:
-            target = resolve_path(ctx, file_path)
-        except ValueError as e:
-            raise ToolError(f"edit: {e}") from e
-        _reject_read_only(ctx, target, op="edit", file_path=file_path)
-        try:
-            # stat() before any open(): the size cap stops a multi-GB file from
-            # OOM'ing the runner, and is_file() rejects FIFOs/devices/dirs
-            # without opening them (open() on an unconnected FIFO blocks). Same
-            # guard as the read tool — edit reads the whole file too.
-            st = target.stat()
-            if not S_ISREG(st.st_mode):
-                raise ToolError(f"edit: {file_path}: not a regular file")
-            limit = _resolve_max_bytes(ctx.max_file_bytes)
-            if limit is not None and st.st_size > limit:
+        limit = _resolve_max_bytes(ctx.max_file_bytes)
+        with _refused_by("edit"):
+            root, path = _locate(ctx, file_path)
+            try:
+                content = await run_sync(_read_bytes, root, path, limit)
+                text = content.decode("utf-8")
+            except SecureFSError as e:
+                if e.code != "too-large":
+                    raise
                 raise ToolError(
-                    f"edit: {file_path} is {st.st_size} bytes, exceeds {limit}-byte limit. "
+                    f"edit: {file_path} exceeds {limit}-byte limit. "
                     "The edit tool loads the whole file and cannot modify a file this large."
-                )
-            text = read_text_exact(target)
-        except ToolError:
-            raise
-        except UnicodeDecodeError as e:
-            raise ToolError(f"edit: {file_path}: not valid UTF-8 text (cannot edit binary files)") from e
-        except OSError as e:
-            raise _fs_error("edit", file_path, e) from e
-        count = text.count(old_string)
-        if count == 0:
-            raise ToolError(f"edit: old_string not found in {file_path}")
-        if not replace_all and count > 1:
-            raise ToolError(f"edit: old_string appears {count} times in {file_path} (must be unique)")
-        if count > 1 and limit is not None:
-            size = st.st_size + count * (len(new_string.encode("utf-8")) - len(old_string.encode("utf-8")))
-            if size > limit:
-                raise ToolError(
-                    f"edit: {count} replacements would make {file_path} {size} bytes, exceeds {limit}-byte limit."
-                )
-        updated = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
-        await _write_text(ctx, target, updated, op="edit", file_path=file_path, replacing=text)
+                ) from e
+            except UnicodeDecodeError as e:
+                raise ToolError(f"edit: {file_path}: not valid UTF-8 text (cannot edit binary files)") from e
+            count = text.count(old_string)
+            if count == 0:
+                raise ToolError(f"edit: old_string not found in {file_path}")
+            if not replace_all and count > 1:
+                raise ToolError(f"edit: old_string appears {count} times in {file_path} (must be unique)")
+            if count > 1 and limit is not None:
+                size = len(content) + count * (len(new_string.encode("utf-8")) - len(old_string.encode("utf-8")))
+                if size > limit:
+                    raise ToolError(
+                        f"edit: {count} replacements would make {file_path} {size} bytes, exceeds {limit}-byte limit."
+                    )
+            updated = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
+            await _write_text(ctx, file_path, updated, op="edit", replacing=text)
         return f"edited {file_path} ({count if replace_all else 1} replacement(s))"
 
     return edit
-
-
-def _mtime_or_zero(p: Path) -> float:
-    try:
-        return p.stat().st_mtime
-    except OSError:
-        return 0.0
-
-
-def _confined(matches: Iterable[Path], root: Path) -> Iterator[Path]:
-    """Yield the matches whose canonical path is inside `root`; a match that
-    cannot be canonicalised (symlink loop, unreadable) is dropped, not raised."""
-    for match in matches:
-        try:
-            canonical = _canonicalize(match)
-        except OSError:
-            continue
-        if _within(canonical, root):
-            yield match
 
 
 def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="glob", input_schema=BetaManagedAgentsAgentToolset20260401GlobInput)
     async def glob(pattern: str, path: Optional[str] = None) -> str:
         """List files matching a glob pattern, newest first."""
-        if Path(pattern).is_absolute():
+        parts = PurePath(pattern).parts
+        if PurePath(pattern).is_absolute():
             raise ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)")
-        # `Path.glob` honours literal `..` segments, so a pattern like
-        # `../../etc/*` would escape the workdir before resolve_path() is
-        # ever consulted — reject it up front.
-        if ".." in PurePosixPath(pattern).parts:
+        if ".." in parts:
             raise ToolError("glob: '..' is not permitted in the pattern")
-        if path:
-            try:
-                root = resolve_path(ctx, path)
-            except ValueError as e:
-                raise ToolError(f"glob: {e}") from e
-        else:
-            root = Path(ctx.workdir).resolve()
-        try:
-            # islice caps the materialised match list so a pattern that matches
-            # an enormous tree can't OOM the runner.
-            matches = list(islice(root.glob(pattern), WALK_MAX_ENTRIES))
-        except (ValueError, OSError) as e:
-            raise ToolError(f"glob: {e}") from e
-        # Post-filter: a symlink traversed mid-pattern (glob follows symlinks
-        # for non-`**` segments) must not let a result escape the search root.
-        matches = list(_confined(matches, root))
+        # The directories that the pattern starts with are not matched, so one can be a symlink.
+        named = tuple(takewhile(lambda part: not re.search(r"[*?[]", part), parts[:-1]))
+        parts = parts[len(named) :]
+        if parts[-1:] == ("**",):
+            parts = (*parts, "*")
+        matches: list[tuple[int, str]] = []
+
+        def visit(entry: Entry) -> Verdict:
+            names = entry.path[len(directory) :].lstrip("/").split("/")
+            lengths = _matching_prefixes(parts, names)
+            if len(parts) in lengths and (entry.kind == "dir" or not pattern.endswith("/")):
+                # The module refuses a link that leads out, and finds nothing at one that leads nowhere.
+                with suppress(SecureFSError):
+                    stat = root.stat(entry.path) if entry.kind == "link" else entry
+                    if stat:
+                        matches.append((stat.mtime_ns, os.path.join(search, *names)))
+            if len(matches) == WALK_MAX_ENTRIES:
+                return "stop"
+            return None if lengths - {len(parts)} else "skip"
+
+        with _refused_by("glob"):
+            root, rel = _locate(ctx, path or ".")
+            search = os.path.join(root.path_for_subprocess(rel).value, *named)
+            directory = os.path.join(rel, *named)
+            found = root.stat(directory)
+            if found is None or found.kind != "dir":
+                return "no matches"
+            await run_sync(partial(root.walk, directory, visit, if_unlistable="skip", max_entries=None, max_depth=128))
         if not matches:
             return "no matches"
-        matches.sort(key=_mtime_or_zero, reverse=True)
-        return "\n".join(str(m) for m in matches[:GLOB_RESULT_LIMIT])
+        matches.sort(key=lambda match: match[0], reverse=True)
+        return "\n".join(match for _, match in matches[:GLOB_RESULT_LIMIT])
 
     return glob
+
+
+def _matching_prefixes(parts: Sequence[str], names: Sequence[str]) -> set[int]:
+    """The lengths of the prefixes of `parts`, a glob pattern, that match `names`."""
+    lengths: set[int] = set()
+    counts = {0}  # of names that the parts so far can match
+    for length, part in enumerate(parts, 1):
+        if part == "**":
+            counts = set(range(min(counts), len(names) + 1))
+        else:
+            counts = {n + 1 for n in counts if n < len(names) and fnmatch(names[n], part)}
+        if not counts:
+            break
+        if len(names) in counts:
+            lengths.add(length)
+    return lengths
 
 
 def beta_grep_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     """Searches with the first `rg` on `PATH` that resolves to somewhere outside
     `workdir` and `allowed_roots`, or with a built-in search when there is none.
-    `rg` does not get the `ANTHROPIC_*` variables of the process.
+    `rg` runs for at most 60 seconds, and of the variables of the process it gets
+    only the locale, `TZ` and `TMPDIR`.
     """
 
     @beta_async_tool(name="grep", input_schema=BetaManagedAgentsAgentToolset20260401GrepInput)
     async def grep(pattern: str, path: Optional[str] = None) -> str:
         """Search file contents for a regular expression."""
-        try:
-            search = _resolve_readable_path(ctx, path) if path else Path(ctx.workdir).resolve()
-        except ValueError as e:
-            raise ToolError(f"grep: {e}") from e
+        with _refused_by("grep"):
+            root, rel = _locate_readable(ctx, path or ".")
+            search = root.path_for_subprocess(rel).value
 
-        # Given a bare name, `shutil.which` looks in the current directory first on Windows.
-        rg_name = "rg.exe" if os.name == "nt" else "rg"
-        candidates = (
-            shutil.which(os.path.join(entry, rg_name)) for entry in os.get_exec_path() if Path(entry).is_absolute()
-        )
-        if rg := next((rg for rg in candidates if rg and not _file_tools_may_reach(ctx, rg)), None):
-            # `check=False` because ripgrep exits 1 on "no matches", which
-            # isn't an error for us — we surface it as a friendly string.
-            result = await anyio.run_process(
-                [rg, "--no-config", "-n", "--no-heading", "-e", pattern, "--", str(search)],
-                check=False,
-                env=_default_bash_env(),
-            )
-            if result.returncode == 1:
-                return "no matches"
-            if result.returncode != 0:
-                raise ToolError(f"grep: rg failed: {result.stderr.decode(errors='replace')}")
-            out = result.stdout.decode(errors="replace")
-            if len(out) > GREP_OUTPUT_LIMIT:
-                out = out[:GREP_OUTPUT_LIMIT] + f"\n[output truncated at {GREP_OUTPUT_LIMIT} bytes]"
-            return out
+        rg = None
+        with suppress(SecureProcessError):
+            rg = await Programs.not_inside(_trusted(ctx.workdir, *ctx.allowed_roots)).find("rg")
+        if rg and (found := await _run_ripgrep(rg, pattern, search)) is not None:
+            return found
 
         try:
             rx = re.compile(pattern)
         except re.error as e:
             raise ToolError(f"grep: invalid regex: {e}") from e
-        with _walk_deadline():
-            return _walk_grep(rx, search)
+        with _refused_by("grep"), _walk_deadline():
+            return _walk_grep(rx, root, rel, search)
 
     return grep
+
+
+async def _run_ripgrep(rg: Program, pattern: str, search: str) -> str | None:
+    """`None` if `rg` is a script that cannot find its program, such as a version manager's."""
+    # `rg` 13 and older drop every leading `=` of the pattern.
+    if pattern.startswith("="):
+        pattern = f"[=]{pattern[1:]}"
+    try:
+        result = await run(
+            rg,
+            args("--no-config -n --no-heading --regexp={} -- {}", pattern, search),
+            cwd=TrustedPath.trust("/"),
+            timeout=_GREP_TIMEOUT,
+            max_bytes=GREP_OUTPUT_LIMIT,
+            exits={0: "matches", 1: "no matches", 126: "not found", 127: "not found"},
+        )
+    except SecureProcessError as e:
+        raise ToolError(f"grep: {e}\n{e.stderr}{e.output}".rstrip()) from e
+
+    if isinstance(result, Truncated):
+        return f"{result.head}\n[output truncated at {GREP_OUTPUT_LIMIT} bytes]"
+    if result.exit == "not found":
+        return None
+    return result.stdout if result.exit == "matches" else result.exit
 
 
 @contextmanager
@@ -1203,7 +931,7 @@ def _walk_deadline() -> Iterator[None]:
     """Stop a walk that uses `_GREP_CPU_SECONDS`, if this thread can take a signal that the host leaves unused."""
 
     def expire(_signum: int, frame: FrameType | None) -> None:
-        # Raised elsewhere, it could be swallowed, skip the disarm, or crash `os.walk` on Python 3.12. Wait for a tick.
+        # Raised elsewhere, it could be swallowed or skip the disarm. Wait for a tick.
         if frame and frame.f_code in _walk_grep.__code__.co_consts:
             raise ToolError(f"grep: timed out after {_GREP_CPU_SECONDS}s")
 
@@ -1224,9 +952,10 @@ def _walk_deadline() -> Iterator[None]:
             signal.signal(signal.SIGVTALRM, signal.SIG_DFL)
 
 
-def _walk_grep(rx: re.Pattern[str], search: Path) -> str:
+def _walk_grep(rx: re.Pattern[str], root: Root, rel: str, search: str) -> str:
     hits: list[str] = []
     budget = GREP_OUTPUT_LIMIT
+    seen = 0
 
     def push(line: str) -> bool:
         nonlocal budget
@@ -1237,45 +966,35 @@ def _walk_grep(rx: re.Pattern[str], search: Path) -> str:
         hits.append(line)
         return True
 
-    def scan(full: Path) -> bool:
-        try:
-            with full.open("rb") as f:
-                if b"\x00" in f.read(512):
-                    return True
-                f.seek(0)
-                for i, raw in enumerate(f, 1):
-                    # Cap line length: `pattern` is model-supplied and Python's
-                    # `re` backtracks, so a pathological pattern against a very
-                    # long line is a ReDoS.
-                    if len(raw) > GREP_MAX_LINE_LENGTH:
-                        continue
-                    line = raw.decode(errors="replace").rstrip("\r\n")
-                    if rx.search(line) and not push(f"{full}:{i}:{line}"):
-                        return False
-        except OSError:
-            pass
+    def scan(path: str, shown: str) -> bool:
+        with suppress(SecureFSError), root.read_stream(path) as file:
+            if file is None or b"\x00" in file.content.read(512):
+                return True
+            file.content.seek(0)
+            for i, raw in enumerate(file.content, 1):
+                # Cap line length: `pattern` is model-supplied and Python's
+                # `re` backtracks, so a pathological pattern against a very
+                # long line is a ReDoS.
+                if len(raw) > GREP_MAX_LINE_LENGTH:
+                    continue
+                line = raw.decode(errors="replace").rstrip("\r\n")
+                if rx.search(line) and not push(f"{shown}:{i}:{line}"):
+                    return False
         return True
 
-    if search.is_file():
-        scan(search)
+    def visit(entry: Entry) -> Verdict:
+        nonlocal seen
+        if entry.kind != "file":
+            return "skip" if PurePosixPath(entry.path).name in (".git", "node_modules") else None
+        seen += 1
+        shown = os.path.join(search, PurePosixPath(entry.path).relative_to(rel))
+        return None if seen <= WALK_MAX_ENTRIES and scan(entry.path, shown) else "stop"
+
+    stat = root.stat(rel)
+    if stat and stat.kind == "file":
+        scan(rel, search)
     else:
-        seen = 0
-        for dirpath, dirnames, filenames in os.walk(search):
-            # Never descend into a symlinked directory: a symlink in the workdir
-            # pointing at `/` would otherwise let grep walk straight out of it.
-            dirnames[:] = [
-                d for d in dirnames if d not in (".git", "node_modules") and not (Path(dirpath) / d).is_symlink()
-            ]
-            for name in filenames:
-                full = Path(dirpath) / name
-                # Likewise skip symlinked files — a symlink to /etc/shadow must
-                # not be read through just because it lives inside the workdir.
-                # A FIFO or a device can block a read forever.
-                if full.is_symlink() or not full.is_file():
-                    continue
-                seen += 1
-                if seen > WALK_MAX_ENTRIES or not scan(full):
-                    return "\n".join(hits) if hits else "no matches"
+        root.walk(rel, visit, if_unlistable="skip", max_entries=None, max_depth=128)
     return "\n".join(hits) if hits else "no matches"
 
 

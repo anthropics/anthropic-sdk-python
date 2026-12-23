@@ -9,14 +9,14 @@ import httpx2
 from .._env import with_environment_headers
 from ._auth import load_auth, refresh_auth
 from ._beta import Beta, AsyncBeta
-from ..._types import Omit, NotGiven, OpenTelemetryClientOption, not_given
+from ..._types import Omit, Timeout, NotGiven, OpenTelemetryClientOption, not_given
 from ..._utils import is_dict, asyncify, is_given, path_template, get_async_library
 from ..._compat import model_copy, typed_cached_property
 from ..._models import FinalRequestOptions
 from ..._version import __version__
 from ..._constants import ANTHROPIC_API_VERSION
 from ..._streaming import Stream, AsyncStream
-from ..._exceptions import AnthropicError, CredentialsError
+from ..._exceptions import CredentialsError
 from ..._middleware import MiddlewareInput
 from ..._base_client import (
     DEFAULT_MAX_RETRIES,
@@ -26,6 +26,7 @@ from ..._base_client import (
 )
 from .._platform_client import copy_platform_client
 from ...resources.messages import Messages, AsyncMessages
+from .._unsupported_endpoints import reject_unsupported_endpoint
 
 if TYPE_CHECKING:
     from google.auth.credentials import Credentials as GoogleCredentials  # type: ignore
@@ -61,6 +62,13 @@ class BaseVertexClient(BaseClient[_HttpxClientT, _DefaultStreamT]):
 
         return None
 
+    @override
+    def _prepare_url(self, url: str) -> httpx2.URL:
+        # The base URL usually ends in the `/v1` with which a raw request's path starts.
+        if url.startswith("/v1/") and self.base_url.path.endswith("/v1/"):
+            url = url.removeprefix("/v1")
+        return super()._prepare_url(url)
+
 
 class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClient):
     messages: Messages
@@ -74,16 +82,26 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
         access_token: str | None = None,
         credentials: GoogleCredentials | None = None,
         base_url: str | httpx2.URL | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+        timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
         # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
         # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
-        # Configure a custom httpx client. See the [httpx documentation](https://www.python-httpx.org/api/#client) for more details.
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#client) for more details.
         http_client: httpx2.Client | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         if not is_given(region):
@@ -111,12 +129,12 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
         super().__init__(
             version=__version__,
             base_url=base_url,
-            timeout=timeout,
             max_retries=max_retries,
+            timeout=timeout,
             open_telemetry=open_telemetry,
+            http_client=http_client,
             custom_headers=with_environment_headers(default_headers),
             custom_query=default_query,
-            http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
         )
@@ -180,7 +198,7 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
         access_token: str | None = None,
         credentials: GoogleCredentials | None = None,
         base_url: str | httpx2.URL | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+        timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.Client | None = None,
         max_retries: int | NotGiven = not_given,
         open_telemetry: OpenTelemetryClientOption = None,
@@ -241,16 +259,26 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         access_token: str | None = None,
         credentials: GoogleCredentials | None = None,
         base_url: str | httpx2.URL | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+        timeout: float | Timeout | None | NotGiven = not_given,
         max_retries: int = DEFAULT_MAX_RETRIES,
         default_headers: Mapping[str, str] | None = None,
         default_query: Mapping[str, object] | None = None,
         # OpenTelemetry tracing of this client's API calls. `False` disables the spans, and
         # `traces.content_mode` set to `"content"` adds the content of requests and responses to them.
         open_telemetry: OpenTelemetryClientOption = None,
-        # Configure a custom httpx client. See the [httpx documentation](https://www.python-httpx.org/api/#client) for more details.
+        # Configure a custom httpx2 client.
+        # We provide a `DefaultAsyncHttpxClient` class that you can pass to retain the default values we use for `limits`, `timeout` & `follow_redirects`.
+        # See the [httpx2 documentation](https://httpx2.pydantic.dev/api/#asyncclient) for more details.
         http_client: httpx2.AsyncClient | None = None,
         middleware: Sequence[MiddlewareInput] | None = None,
+        # Enable or disable schema validation for data returned by the API.
+        # When enabled an error APIResponseValidationError is raised
+        # if the API responds with invalid data for the expected schema.
+        #
+        # This parameter may be removed or changed in the future.
+        # If you rely on this feature, please open a GitHub issue
+        # outlining your use-case to help us decide if it should be
+        # part of our public interface in the future.
         _strict_response_validation: bool = False,
     ) -> None:
         if not is_given(region):
@@ -278,12 +306,12 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         super().__init__(
             version=__version__,
             base_url=base_url,
-            timeout=timeout,
             max_retries=max_retries,
+            timeout=timeout,
             open_telemetry=open_telemetry,
+            http_client=http_client,
             custom_headers=with_environment_headers(default_headers),
             custom_query=default_query,
-            http_client=http_client,
             middleware=middleware,
             _strict_response_validation=_strict_response_validation,
         )
@@ -347,7 +375,7 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
         access_token: str | None = None,
         credentials: GoogleCredentials | None = None,
         base_url: str | httpx2.URL | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+        timeout: float | Timeout | None | NotGiven = not_given,
         http_client: httpx2.AsyncClient | None = None,
         max_retries: int | NotGiven = not_given,
         open_telemetry: OpenTelemetryClientOption = None,
@@ -430,9 +458,7 @@ def _prepare_options(input_options: FinalRequestOptions, *, project_id: str | No
         path = "/projects/{project_id}/locations/{region}/publishers/anthropic/models/count-tokens:rawPredict"
         options.url = request_path(path, project_id=project_id, region=region)
 
-    if options.url.startswith("/v1/messages/batches"):
-        raise AnthropicError("The Batch API is not supported in the Vertex client yet")
-
+    reject_unsupported_endpoint(options, "Vertex")
     return options
 
 

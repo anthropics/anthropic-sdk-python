@@ -124,7 +124,9 @@ class CostReport(SyncAPIResource):
               to break out per-tier values.
 
           ending_at: End of range, exclusive. When omitted, defaults to the earlier of now and
-              `starting_at` + 31 days. The range may span at most 31 days.
+              `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or
+              `ending_at` in the last second of a minute, such as 23:59:59, counts as the
+              start of the next minute.
 
           group_by: Dimensions to break each time bucket out by. Defaults to no grouping (one total
               per bucket). Each bucket reports at most its top 100 groups; a group beyond that
@@ -299,7 +301,9 @@ class AsyncCostReport(AsyncAPIResource):
               to break out per-tier values.
 
           ending_at: End of range, exclusive. When omitted, defaults to the earlier of now and
-              `starting_at` + 31 days. The range may span at most 31 days.
+              `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or
+              `ending_at` in the last second of a minute, such as 23:59:59, counts as the
+              start of the next minute.
 
           group_by: Dimensions to break each time bucket out by. Defaults to no grouping (one total
               per bucket). Each bucket reports at most its top 100 groups; a group beyond that

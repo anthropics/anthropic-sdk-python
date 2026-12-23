@@ -66,6 +66,7 @@ from ._utils._logs import setup_logging as _setup_logging
 from .types.shared import (
     SkillNameTakenError,
     CMEKKeyDisabledError,
+    CMEKNotApprovedError,
     StorageNotReadyError,
     RampLimitExceededError,
     CMEKKeyUnreachableError,
@@ -85,13 +86,19 @@ from .types.shared import (
     OrganizationURLFetchDisabledError,
     WorkspaceHumanReviewDisabledError,
     ClaudeCodeKeyCreatorNotMemberError,
+    OrganizationMediaURLsDisabledError,
     RequestBodyEncodingUnsupportedError,
     RequestJSONValuesLimitExceededError,
     RequestBodyTooLargeAfterDecodingError,
     LinkedOrganizationSpendLimitReachedError,
     LinkedOrganizationBillingUnavailableError,
 )
-from .lib.middleware import BetaFallbackState, BetaRefusalFallbackMiddleware
+from .lib.middleware import (
+    BetaFallbackState,
+    BetaAutoResumeContext,
+    BetaAutoResumeMiddleware,
+    BetaRefusalFallbackMiddleware,
+)
 from .lib._parse._transform import transform_schema
 
 __all__ = [
@@ -135,6 +142,7 @@ __all__ = [
     "ClaudeCodeVersionTooOldError",
     "CMEKKeyDisabledError",
     "CMEKKeyNetworkBlockedError",
+    "CMEKNotApprovedError",
     "InferenceGeoRequiredError",
     "OrganizationOnHoldError",
     "OrganizationTypeNotSupportedError",
@@ -148,6 +156,7 @@ __all__ = [
     "LinkedOrganizationBillingUnavailableError",
     "LinkedOrganizationSpendLimitReachedError",
     "LinkedBillingRequiredError",
+    "OrganizationMediaURLsDisabledError",
     "SandboxEgressRestrictedError",
     "SkillNameTakenError",
     "RequestBodyTooLargeAfterDecodingError",
@@ -180,6 +189,8 @@ __all__ = [
     "AsyncMiddlewareCallable",
     "CallNext",
     "AsyncCallNext",
+    "BetaAutoResumeMiddleware",
+    "BetaAutoResumeContext",
     "BetaFallbackState",
     "BetaRefusalFallbackMiddleware",
     "file_from_path",

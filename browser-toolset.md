@@ -12,7 +12,7 @@ from my_browser import MyBrowser, example_policy  # your driver and your URL pol
 
 with MyBrowser(backend, url_policy=example_policy(["example.com", "iana.org"])) as browser:
     runner = Anthropic().beta.messages.tool_runner(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=1024,
         tools=[browser],
         messages=[{"role": "user", "content": "Open example.com and tell me the page heading."}],
@@ -185,5 +185,5 @@ browser = MyBrowser(
 )
 ```
 
-- Create the upload roots first: a missing root grants nothing. Let nothing the model can reach write to them, because the check runs once, before the driver opens the file.
+- Create the upload roots first: a missing root grants nothing. A file must exist to be uploaded, and a symlink below a root must be relative and stay in that root. Let nothing the model can reach write to them, because the check runs once, before the driver opens the file.
 - Point the driver at one dedicated download directory, outside every upload root and out of reach of the model's other tools. `download_dir` does not move downloads: it bounds the paths the model may see, and only with `expose_download_paths=True`.

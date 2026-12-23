@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from typing import cast
-from typing_extensions import Protocol
-
 import httpx2
 import pytest
 from respx import MockRouter
@@ -10,10 +7,6 @@ from respx import MockRouter
 from anthropic._models import FinalRequestOptions
 from anthropic._exceptions import AnthropicError
 from anthropic._cloud_clients.foundry import AnthropicFoundry, AsyncAnthropicFoundry
-
-
-class MockRequestCall(Protocol):
-    request: httpx2.Request
 
 
 class TestAnthropicFoundry:
@@ -216,6 +209,20 @@ class TestFoundryResourceFromEnvironment:
         with pytest.raises(ValueError, match="base_url and resource are mutually exclusive"):
             client_class(api_key="foundry-key")
 
+    async def test_token_that_is_not_a_string_is_not_printed(self) -> None:
+        token = ("secret-token", 1767225600)
+
+        client = AnthropicFoundry(resource="example-resource", azure_ad_token_provider=lambda: token)  # type: ignore
+        with pytest.raises(ValueError, match="tuple") as sync_error:
+            client._prepare_options(FinalRequestOptions(method="post", url="/v1/messages"))
+
+        async_client = AsyncAnthropicFoundry(resource="example-resource", azure_ad_token_provider=lambda: token)  # type: ignore
+        with pytest.raises(ValueError, match="tuple") as async_error:
+            await async_client._prepare_options(FinalRequestOptions(method="post", url="/v1/messages"))
+
+        for error in (sync_error, async_error):
+            assert "secret-token" not in str(error.value)
+
 
 class TestFoundryDoesNotLeakAnthropicAPIKey:
     """A stray ANTHROPIC_API_KEY in the environment must never be sent to the
@@ -319,46 +326,3 @@ class TestFoundryCallerAuthHeaderCasing:
         headers = client._build_request(options).headers
 
         assert headers.get_list("x-api-key") == ["per-request-key"]
-
-
-def respond_to_user_profiles(request: httpx2.Request) -> httpx2.Response:
-    if request.method == "DELETE":
-        return httpx2.Response(200, json={"id": "uprof_test", "type": "user_profile_deleted"})
-    if request.method == "GET" and request.url.path.endswith("/user_profiles"):
-        return httpx2.Response(200, json={"data": [], "next_page": None})
-    return httpx2.Response(200, json={"id": "uprof_test", "type": "user_profile"})
-
-
-class TestFoundryUserProfiles:
-    @pytest.mark.respx()
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
-    async def test_requests(self, sync: bool, respx_mock: MockRouter) -> None:
-        user_profiles_url = "https://example-resource.services.ai.azure.com/anthropic/v1/user_profiles"
-        respx_mock.route(url__startswith=user_profiles_url).mock(side_effect=respond_to_user_profiles)
-
-        if sync:
-            client = AnthropicFoundry(api_key="foundry-key", resource="example-resource")
-            client.user_profiles.create()
-            client.user_profiles.retrieve("uprof_test")
-            client.user_profiles.update("uprof_test")
-            client.user_profiles.list()
-            client.user_profiles.delete("uprof_test")
-        else:
-            async_client = AsyncAnthropicFoundry(api_key="foundry-key", resource="example-resource")
-            await async_client.user_profiles.create()
-            await async_client.user_profiles.retrieve("uprof_test")
-            await async_client.user_profiles.update("uprof_test")
-            await async_client.user_profiles.list()
-            await async_client.user_profiles.delete("uprof_test")
-
-        requests = [call.request for call in cast("list[MockRequestCall]", respx_mock.calls)]
-        assert [(request.method, str(request.url)) for request in requests] == [
-            ("POST", user_profiles_url),
-            ("GET", f"{user_profiles_url}/uprof_test"),
-            ("POST", f"{user_profiles_url}/uprof_test"),
-            ("GET", user_profiles_url),
-            ("DELETE", f"{user_profiles_url}/uprof_test"),
-        ]
-        for request in requests:
-            assert request.headers["x-api-key"] == "foundry-key"

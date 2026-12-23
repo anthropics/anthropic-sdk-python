@@ -113,6 +113,11 @@ class TestMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -324,6 +329,11 @@ class TestMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -515,6 +525,10 @@ class TestMessages:
                     "type": "tokens",
                     "remaining": 0,
                 },
+            },
+            resumption={
+                "type": "enabled",
+                "token": "token",
             },
             speed="fast",
             system=[
@@ -724,6 +738,11 @@ class TestAsyncMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -935,6 +954,11 @@ class TestAsyncMessages:
                     "remaining": 0,
                 },
             },
+            resumption={
+                "type": "enabled",
+                "token": "token",
+            },
+            server_timeout_minutes=15,
             service_tier="auto",
             speed="standard",
             stop_sequences=["string"],
@@ -1126,6 +1150,10 @@ class TestAsyncMessages:
                     "type": "tokens",
                     "remaining": 0,
                 },
+            },
+            resumption={
+                "type": "enabled",
+                "token": "token",
             },
             speed="fast",
             system=[

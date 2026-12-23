@@ -18,7 +18,7 @@ class BetaThinkingConfigAdaptiveParam(TypedDict, total=False):
     every default.
     """
 
-    display: Optional[Literal["summarized", "omitted", "updates"]]
+    display: Optional[Literal["summarized", "omitted", "updates", "titles"]]
     """Controls how thinking content appears in the response.
 
     When set to `summarized`, thinking is returned normally. When set to `omitted`,

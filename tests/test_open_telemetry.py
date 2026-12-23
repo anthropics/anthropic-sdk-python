@@ -8474,22 +8474,22 @@ def test_tool_result_block_types_all_keep_their_fields_or_only_their_type(tool_r
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="reads the fields of pydantic v2 models")
 @pytest.mark.parametrize(
-    ("blocks", "keep_their_fields"),
+    ("blocks", "expected"),
     [
         ((ContentBlock, ContentBlockParam), {"web_search_result"}),
-        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text"}),
+        ((BetaContentBlock, BetaContentBlockParam), {"web_search_result", "text", "image"}),
     ],
     ids=["stable", "beta"],
 )
 def test_result_block_list_types_all_keep_their_fields_or_only_their_type(
-    blocks: tuple[Any, ...], keep_their_fields: set[str]
+    blocks: tuple[Any, ...], expected: set[str]
 ) -> None:
     in_lists: set[str] = set()
     for block in result_blocks(*blocks):
         for items in lists_in(field_types(block)["content"]):
             in_lists |= type_names(items)
 
-    assert in_lists == keep_their_fields, (
+    assert in_lists == expected, (
         "The `content` of a server tool's or an MCP tool's result block can be a list of a new type of block. "
         "`result_block_content` (src/anthropic/lib/_tracing/_content.py) keeps only the `type` of a block in a list "
         "that it does not know. Keep the new block's fields there if the spans should have them. Then list its type "
