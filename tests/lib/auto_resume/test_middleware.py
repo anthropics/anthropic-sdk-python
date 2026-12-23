@@ -189,6 +189,26 @@ async def test_dropped_stream(streamer: Caller, earlier: list[Reply]) -> None:
         await streamer(server)
 
 
+@pytest.mark.parametrize("earlier", [[], [timeout("T1")]], ids=["first", "resumed"])
+async def test_stream_dropped_after_delta_preserves_the_buffered_events(streamer: Caller, earlier: list[Reply]) -> None:
+    events = timeout("T2", LONG, cut=6).events(len(earlier) + 1, "m")
+    server = Server(*earlier, httpx2.Response(200, stream=DroppedBody(*events[:-1])))
+
+    with pytest.raises(APIConnectionError) as raised:
+        await streamer(server)
+
+    assert isinstance(raised.value.__cause__, httpx2.ReadError)
+    assert len(server.bodies) == len(earlier) + 1
+    endings = [e.type for e in streamer.events if e.type in ("content_block_stop", "message_delta", "message_stop")]
+    assert endings == ["content_block_stop"] * (len(earlier) + 1) + ["message_delta"]
+    stop, delta = streamer.events[-2:]
+    assert stop.type == "content_block_stop" and stop.incomplete
+    assert stop.content_block.text == "Take t"
+    assert delta.type == "message_delta"
+    assert delta.delta.stop_reason == "server_timeout"
+    assert delta.usage.output_tokens == 5
+
+
 async def test_streams_dropped_after_message_stop(streamer: Caller) -> None:
     server = Server(*(httpx2.Response(200, stream=DroppedBody(*r.events(1, "m"))) for r in (timeout("T1"), done())))
     with pytest.raises(APIConnectionError):
