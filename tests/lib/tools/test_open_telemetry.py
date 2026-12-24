@@ -988,6 +988,25 @@ class TestToolRunnerSpans:
         assert len(spans.named("anthropic.messages.create")) == 1
 
     @pytest.mark.respx(base_url=base_url)
+    def test_closing_the_runner_after_second_reply_records_full_usage(
+        self, spans: Spans, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            side_effect=[httpx2.Response(200, json=tool_use_message()), httpx2.Response(200, json=FINAL)]
+        )
+        client = Anthropic(base_url=base_url, api_key="key", open_telemetry=spans.option())
+
+        runner = run(client)
+        it = iter(runner)
+        replies = [next(it), next(it)]
+        assert len(replies) == 2
+        runner.close()
+
+        tool_runner_span = spans.one("anthropic.messages.tool_runner")
+        assert attributes(tool_runner_span)["gen_ai.usage.input_tokens"] == 6
+        assert attributes(tool_runner_span)["gen_ai.usage.output_tokens"] == 8
+
+    @pytest.mark.respx(base_url=base_url)
     def test_output_type_is_json_when_the_runner_sets_a_json_output_format(
         self, spans: Spans, respx_mock: MockRouter
     ) -> None:

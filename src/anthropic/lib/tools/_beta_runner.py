@@ -758,13 +758,28 @@ class BaseSyncToolRunner(
 
             self._sent_messages = self._messages = self._thread.messages
             with self._handle_request(self._thread) as item:
-                yield item
-                if self._eager_tool_calls is not None:
-                    self._eager_tool_calls.release()
-                message = self._get_last_message()
-                assert message is not None
-                if self._tool_runner_span is not None:
-                    record_tool_runner_message_usage(self._tool_runner_usage, message)
+                recorded_usage = False
+                if self._tool_runner_span is not None and isinstance(item, BetaMessage):
+                    record_tool_runner_message_usage(self._tool_runner_usage, item)
+                    recorded_usage = True
+                try:
+                    yield item
+                    if self._eager_tool_calls is not None:
+                        self._eager_tool_calls.release()
+                    message = self._get_last_message()
+                    assert message is not None
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        record_tool_runner_message_usage(self._tool_runner_usage, message)
+                        recorded_usage = True
+                except GeneratorExit:
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        try:
+                            msg = self._get_last_message()
+                        except Exception:
+                            msg = None
+                        if msg is not None:
+                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                    raise
 
             stop_reason = message.stop_reason
             next_step = _determine_next_step_from_stop_reason(stop_reason)
@@ -1293,13 +1308,28 @@ class BaseAsyncToolRunner(
 
             self._sent_messages = self._messages = self._thread.messages
             async with self._handle_request(self._thread) as item:
-                yield item
-                if self._eager_tool_calls is not None:
-                    self._eager_tool_calls.release()
-                message = await self._get_last_message()
-                assert message is not None
-                if self._tool_runner_span is not None:
-                    record_tool_runner_message_usage(self._tool_runner_usage, message)
+                recorded_usage = False
+                if self._tool_runner_span is not None and isinstance(item, BetaMessage):
+                    record_tool_runner_message_usage(self._tool_runner_usage, item)
+                    recorded_usage = True
+                try:
+                    yield item
+                    if self._eager_tool_calls is not None:
+                        self._eager_tool_calls.release()
+                    message = await self._get_last_message()
+                    assert message is not None
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        record_tool_runner_message_usage(self._tool_runner_usage, message)
+                        recorded_usage = True
+                except GeneratorExit:
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        try:
+                            msg = await self._get_last_message()
+                        except Exception:
+                            msg = None
+                        if msg is not None:
+                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                    raise
 
             stop_reason = message.stop_reason
             next_step = _determine_next_step_from_stop_reason(stop_reason)
