@@ -1251,15 +1251,20 @@ def _declined_iteration_entries(refusal: _Refusal, model_label: str) -> list[dic
     return entries or [to_iteration_usage("message", model_label, refusal.usage)]
 
 
+SAMPLING_ITERATION_TYPES = ("message", "fallback_message")
+
+
 def _serving_iteration_entries(
     delta_usage: dict[str, Any], start_usage: dict[str, Any] | None, model: str
 ) -> list[dict[str, Any]]:
     """The serving hop's self-reported iterations, with its last `message` relabeled
     as the `fallback_message` completer, or with one built from its usage."""
     entries = _reported_iteration_entries(delta_usage)
+    for entry in entries:
+        entry["model"] = entry.get("model") or model
     for entry in reversed(entries):
-        if entry.get("type") in ("message", "fallback_message"):
-            entry.update(type="fallback_message", model=entry.get("model") or model)
+        if entry.get("type") in SAMPLING_ITERATION_TYPES:
+            entry["type"] = "fallback_message"
             return entries
     # A hop that only compacted has the compaction's usage in its message_start.
     usage = delta_usage if entries else backfill(delta_usage, start_usage)
