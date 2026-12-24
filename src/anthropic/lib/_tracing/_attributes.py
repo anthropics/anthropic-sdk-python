@@ -26,7 +26,6 @@ AttributeName = Literal[
     "gen_ai.tool.description",
     "gen_ai.tool.name",
     "gen_ai.tool.type",
-    "gen_ai.usage.input_tokens",
     "anthropic.content.truncated",
     "anthropic.environment.id",
     "anthropic.environment.work.id",

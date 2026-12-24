@@ -16,9 +16,7 @@ from anthropic._response import (
     AsyncStreamedBinaryAPIResponse,
 )
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization.plugins import (
-    BetaPluginVersion,
-)
+from anthropic.types.beta.organization.plugins import BetaPluginVersion
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -41,7 +39,7 @@ class TestVersions:
             plugin_id="plugin_id",
             files=[b"Example data"],
             release_notes="release_notes",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaPluginVersion, version, path=["response"])
@@ -97,7 +95,7 @@ class TestVersions:
             version="version",
             plugin_id="plugin_id",
             organization_id="organization_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaPluginVersion, version, path=["response"])
@@ -159,7 +157,7 @@ class TestVersions:
             limit=1,
             organization_id="organization_id",
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaPluginVersion], version, path=["response"])
@@ -223,7 +221,7 @@ class TestVersions:
             version="version",
             plugin_id="plugin_id",
             organization_id="organization_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert version.is_closed
@@ -305,7 +303,7 @@ class TestAsyncVersions:
             plugin_id="plugin_id",
             files=[b"Example data"],
             release_notes="release_notes",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaPluginVersion, version, path=["response"])
@@ -361,7 +359,7 @@ class TestAsyncVersions:
             version="version",
             plugin_id="plugin_id",
             organization_id="organization_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaPluginVersion, version, path=["response"])
@@ -423,7 +421,7 @@ class TestAsyncVersions:
             limit=1,
             organization_id="organization_id",
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaPluginVersion], version, path=["response"])
@@ -487,7 +485,7 @@ class TestAsyncVersions:
             version="version",
             plugin_id="plugin_id",
             organization_id="organization_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert version.is_closed

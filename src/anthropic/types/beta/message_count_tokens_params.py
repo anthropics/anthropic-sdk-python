@@ -7,14 +7,17 @@ from ..model_param import ModelParam
 from .beta_tool_param import BetaToolParam
 from .beta_message_param import BetaMessageParam
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_mcp_toolset_param import BetaMCPToolsetParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_tool_bash_20241022_param import BetaToolBash20241022Param
 from .beta_tool_bash_20250124_param import BetaToolBash20250124Param
+from .beta_wait_tool_20261101_param import BetaWaitTool20261101Param
 from .beta_memory_tool_20250818_param import BetaMemoryTool20250818Param
 from .beta_advisor_tool_20260301_param import BetaAdvisorTool20260301Param
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam
@@ -126,6 +129,14 @@ class MessageCountTokensParams(TypedDict, total=False):
     details and options.
     """
 
+    billing_policy: Optional[BetaBillingPolicyParam]
+    """Declares which organization is billed when this body is sent to `/v1/messages`.
+
+    Accepted here so that you can count the tokens of the exact body you will send,
+    and otherwise ignored: counting tokens bills nobody, so no user profile is
+    required.
+    """
+
     cache_control: Optional[BetaCacheControlEphemeralParam]
     """
     Top-level cache control automatically applies a cache_control marker to the last
@@ -157,13 +168,21 @@ class MessageCountTokensParams(TypedDict, total=False):
     output_config: BetaOutputConfigParam
     """Configuration options for the model's output, such as the output format."""
 
+    resumption: Optional[BetaResumptionParam]
+    """Accepted here so that you can count the request that continues a paused turn.
+
+    The request must match the paused request in the fields that this endpoint
+    accepts. The block that the token stands for is counted. Counting does not use
+    the token up.
+    """
+
     speed: Optional[Literal["standard", "fast"]]
     """The inference speed mode for this request.
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """
@@ -325,4 +344,5 @@ Tool: TypeAlias = Union[
     BetaToolSearchToolBm25_20251119Param,
     BetaToolSearchToolRegex20251119Param,
     BetaMCPToolsetParam,
+    BetaWaitTool20261101Param,
 ]

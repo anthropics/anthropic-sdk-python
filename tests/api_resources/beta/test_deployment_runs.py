@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsDeploymentRun,
-)
+from anthropic.types.beta import BetaManagedAgentsDeploymentRun
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -31,7 +29,7 @@ class TestDeploymentRuns:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         deployment_run = client.beta.deployment_runs.retrieve(
             deployment_run_id="deployment_run_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -89,7 +87,7 @@ class TestDeploymentRuns:
             limit=0,
             page="page",
             trigger_type="schedule",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -137,7 +135,7 @@ class TestAsyncDeploymentRuns:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         deployment_run = await async_client.beta.deployment_runs.retrieve(
             deployment_run_id="deployment_run_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -195,7 +193,7 @@ class TestAsyncDeploymentRuns:
             limit=0,
             page="page",
             trigger_type="schedule",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

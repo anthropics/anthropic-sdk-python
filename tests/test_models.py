@@ -5,7 +5,7 @@ import time
 import signal
 import threading
 import subprocess
-from typing import TYPE_CHECKING, Any, Dict, List, Union, Iterable, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Union, Generic, TypeVar, Iterable, Optional, cast
 from datetime import datetime, timezone
 from collections import deque
 from typing_extensions import Literal, Annotated, TypedDict, TypeAliasType
@@ -20,6 +20,7 @@ from anthropic._models import (
     DISCRIMINATOR_CACHE,
     _PYDANTIC_LOCKS_MODEL_REBUILD,
     BaseModel,
+    Sensitive,
     EagerIterable,
     UnionDiscriminator,
     validate_type,
@@ -189,6 +190,7 @@ def test_aliases() -> None:
 
     m = Model.construct(myField=1)
     assert m.my_field == 1
+    assert m.to_dict(use_api_names=False) == {"my_field": 1}
 
     # mismatched types
     m = Model.construct(myField={"hello": False})
@@ -213,6 +215,31 @@ def test_repr_nested_model() -> None:
     model = Parent(name="Robert", child=Child(name="Foo", age=5))
     assert str(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
     assert repr(model) == "Parent(name='Robert', child=Child(name='Foo', age=5))"
+
+
+@pytest.mark.parametrize("validate", [True, False], ids=["validated", "constructed"])
+def test_repr_redacts_sensitive_fields(validate: bool) -> None:
+    class Child(BaseModel):
+        token: Annotated[Optional[str], Sensitive()] = None
+
+    class Parent(BaseModel):
+        secret: Annotated[str, Sensitive()] = Field(alias="theSecret")
+        name: str
+        children: List[Child] = Field(alias="theChildren")
+
+    def build(data: Dict[str, Any]) -> Parent:
+        return parse_obj(Parent, data) if validate else Parent.construct(**data)
+
+    data = {"theSecret": "FAKE", "name": "Robert", "theChildren": [{"token": "FAKE"}, {}], "extra": 1}
+    printed = "Parent(secret=REDACTED, name='Robert', children=[Child(token=REDACTED), Child(token=REDACTED)], extra=1)"
+
+    model = build(data)
+    assert repr(model) == printed
+    assert str(model) == printed
+    assert model.secret == "FAKE"
+    assert model.to_dict() == data
+    assert model == build(data)
+    assert model != build({**data, "theSecret": "FAKE_rotated"})
 
 
 def test_optional_list() -> None:
@@ -371,6 +398,25 @@ def test_union_of_lists() -> None:
     assert isinstance(m.items[0], SubModel1)
     assert m.items[0].level == -1
     assert cast(Any, m.items[1]) == 156
+
+
+def test_union_of_model_and_list_invalid_data() -> None:
+    class Error(BaseModel):
+        code: str
+
+    class Result(BaseModel):
+        level: int
+
+    class Model(BaseModel):
+        content: Union[Error, List[Result]]
+
+    m = Model.construct(content=[{"level": "high"}])
+    assert isinstance(m.content, list)
+    assert isinstance(m.content[0], Result)
+    assert cast(Any, m.content[0].level) == "high"
+
+    m = Model.construct(content={"level": "high"})
+    assert isinstance(m.content, Error)
 
 
 def test_dict_of_union() -> None:
@@ -811,6 +857,36 @@ def test_discriminated_unions_overlapping_discriminators_invalid_data() -> None:
     assert m.data == "foo"  # type: ignore[comparison-overlap]
 
 
+def test_discriminated_unions_generic_variant_invalid_data() -> None:
+    _T = TypeVar("_T")
+
+    class A(BaseModel, Generic[_T]):
+        type: Literal["a"]
+
+        data: int
+
+        parsed: _T | None = None
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    UnionType = cast(Any, Annotated[Union[A[str], B], UnionDiscriminator("type")])
+
+    m = construct_type(value={"type": "a", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "b", "data": "foo"}, type_=UnionType)
+    assert isinstance(m, B)
+    assert m.data == "foo"  # type: ignore[comparison-overlap]
+
+    m = construct_type(value={"type": "c"}, type_=UnionType)
+    assert isinstance(m, A)
+    assert m.type == "c"  # type: ignore[comparison-overlap]
+
+
 def test_discriminated_unions_invalid_data_uses_cache() -> None:
     class A(BaseModel):
         type: Literal["a"]
@@ -880,6 +956,24 @@ def test_discriminated_unions_pep604_uses_cache() -> None:
     )
     assert isinstance(m, A)
     assert DISCRIMINATOR_CACHE.get(CacheKey) is discriminator
+
+
+def test_plain_union_ignores_discriminator_of_equal_union() -> None:
+    class A(BaseModel):
+        type: Literal["a"]
+
+        data: str
+
+    class B(BaseModel):
+        type: Literal["b"]
+
+        data: int
+
+    value = {"type": "b", "data": "foo"}
+    construct_type(value=value, type_=cast(Any, Annotated[Union[A, B], UnionDiscriminator("type")]))
+
+    m = construct_type(value=value, type_=cast(Any, Union[A, B]))
+    assert isinstance(m, A)
 
 
 def test_pep604_union_field_invalid_data() -> None:

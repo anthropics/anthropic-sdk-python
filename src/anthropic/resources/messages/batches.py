@@ -101,6 +101,10 @@ class Batches(SyncAPIResource):
 
           OrganizationOnHoldError:
 
+          WorkspaceHumanReviewDisabledError:
+
+          LinkedBillingRequiredError:
+
           EnforcedSpendLimitReachedError:
         """
         extra_headers = {
@@ -539,6 +543,10 @@ class AsyncBatches(AsyncAPIResource):
           CMEKKeyDisabledError:
 
           OrganizationOnHoldError:
+
+          WorkspaceHumanReviewDisabledError:
+
+          LinkedBillingRequiredError:
 
           EnforcedSpendLimitReachedError:
         """

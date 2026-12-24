@@ -1,8 +1,8 @@
 from typing import List
 from datetime import datetime
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ...._models import BaseModel
+from ...._models import BaseModel, Sensitive
 from .beta_organization_webhook_endpoint_state import BetaOrganizationWebhookEndpointState
 
 __all__ = ["BetaOrganizationWebhookEndpoint"]
@@ -29,7 +29,17 @@ class BetaOrganizationWebhookEndpoint(BaseModel):
     An empty string when the endpoint is enabled, or when you disabled it.
     """
 
-    enabled_events: List[Literal["user_profile.enforcement_action_opened", "user_profile.enforcement_action_resolved"]]
+    enabled_events: List[
+        Literal[
+            "external_key.failed",
+            "external_key.recovered",
+            "external_storage.failed",
+            "external_storage.recovered",
+            "user_profile.enforcement_action_opened",
+            "user_profile.enforcement_action_resolved",
+            "user_profile.program_status_updated",
+        ]
+    ]
     """The event types delivered to the endpoint."""
 
     name: str
@@ -41,5 +51,5 @@ class BetaOrganizationWebhookEndpoint(BaseModel):
     updated_at: datetime
     """When the endpoint was last changed, in RFC 3339 format."""
 
-    url: str
+    url: Annotated[str, Sensitive()]
     """The HTTPS URL that deliveries are sent to."""

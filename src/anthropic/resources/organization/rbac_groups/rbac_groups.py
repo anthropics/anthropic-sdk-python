@@ -82,6 +82,9 @@ class RBACGroups(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         return self._post(
             "/v1/organizations/rbac_groups",
@@ -156,8 +159,7 @@ class RBACGroups(SyncAPIResource):
         """Update an RBAC Group's name.
 
         Groups provisioned by an identity provider (source
-        type `"scim"`) cannot be modified via the API while an organization in the
-        tenant uses SCIM provisioning.
+        type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -173,6 +175,9 @@ class RBACGroups(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -255,8 +260,7 @@ class RBACGroups(SyncAPIResource):
         """Delete an RBAC Group.
 
         Groups provisioned by an identity provider (source type
-        `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-        SCIM provisioning.
+        `"scim"`) cannot be deleted via the API while a directory is connected.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -275,6 +279,8 @@ class RBACGroups(SyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -345,6 +351,9 @@ class AsyncRBACGroups(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         return await self._post(
             "/v1/organizations/rbac_groups",
@@ -419,8 +428,7 @@ class AsyncRBACGroups(AsyncAPIResource):
         """Update an RBAC Group's name.
 
         Groups provisioned by an identity provider (source
-        type `"scim"`) cannot be modified via the API while an organization in the
-        tenant uses SCIM provisioning.
+        type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -436,6 +444,9 @@ class AsyncRBACGroups(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -518,8 +529,7 @@ class AsyncRBACGroups(AsyncAPIResource):
         """Delete an RBAC Group.
 
         Groups provisioned by an identity provider (source type
-        `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-        SCIM provisioning.
+        `"scim"`) cannot be deleted via the API while a directory is connected.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -538,6 +548,8 @@ class AsyncRBACGroups(AsyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")

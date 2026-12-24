@@ -29,7 +29,7 @@ class BetaAnalyticsCoworkMetrics(BaseModel):
     distinct_connectors_used_count: Optional[int] = None
     """Number of distinct connectors used in Cowork sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
@@ -37,21 +37,21 @@ class BetaAnalyticsCoworkMetrics(BaseModel):
     """Number of distinct plugins used in Cowork sessions.
 
     Null while Cowork plugin-use metrics are not enabled for this organization.
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_session_count: Optional[int] = None
     """Number of distinct Cowork sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_skills_used_count: Optional[int] = None
     """Number of distinct skills used in Cowork sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
@@ -93,7 +93,7 @@ class BetaAnalyticsCoworkMetrics(BaseModel):
     """
     Number of distinct Cowork sessions with at least one successful file-edit tool
     call. Null while the file-edit metrics are not enabled for this organization.
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 

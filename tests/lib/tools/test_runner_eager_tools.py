@@ -24,7 +24,7 @@ import httpx2
 import pytest
 from respx import MockRouter
 
-from anthropic import Anthropic, AsyncAnthropic, beta_tool, beta_async_tool
+from anthropic import Anthropic, AsyncAnthropic, APIConnectionError, beta_tool, beta_async_tool
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
 from anthropic.types.beta import BetaMessageParam, BetaBrowserJavascriptExecInput
@@ -335,11 +335,12 @@ async def test_does_not_wait_for_the_reply_to_end(setup: SetupFactory) -> None:
 async def test_runs_no_call_once_reading_the_reply_has_failed(setup: SetupFactory) -> None:
     test = setup([event_by_event(reply(call("a"), call("b")), fails_before="b: content_block_delta")])
 
-    with pytest.raises(httpx2.ReadError):
+    with pytest.raises(APIConnectionError) as caught:
         async for stream in replies_of(test.runner):
             async for event in events_of(stream):
                 test.see(event)
 
+    assert isinstance(caught.value.__cause__, httpx2.ReadError)
     # The model had moved on from a, and the caller was done with the event that showed it.
     assert test.timeline[-3:] == [
         "server sends b: content_block_start",

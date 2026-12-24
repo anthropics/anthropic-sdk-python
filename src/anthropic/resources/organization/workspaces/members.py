@@ -14,7 +14,6 @@ from ...._response import (
 )
 from ....pagination import SyncPage, AsyncPage
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import WorkspaceRole, NoBillingWorkspaceRole
 from ....types.organization.workspace_role import WorkspaceRole
 from ....types.organization.workspace_member import WorkspaceMember
 from ....types.organization.no_billing_workspace_role import NoBillingWorkspaceRole
@@ -129,6 +128,8 @@ class Members(SyncAPIResource):
 
         Raises:
           WorkspaceMemberLimitExceededError:
+
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -249,6 +250,8 @@ class Members(SyncAPIResource):
 
         Raises:
           WorkspaceMemberLimitExceededError:
+
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -298,6 +301,9 @@ class Members(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -431,6 +437,8 @@ class AsyncMembers(AsyncAPIResource):
 
         Raises:
           WorkspaceMemberLimitExceededError:
+
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -551,6 +559,8 @@ class AsyncMembers(AsyncAPIResource):
 
         Raises:
           WorkspaceMemberLimitExceededError:
+
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
@@ -600,6 +610,9 @@ class AsyncMembers(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")

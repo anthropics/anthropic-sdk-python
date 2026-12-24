@@ -9,10 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncBidirectionalPageCursor, AsyncBidirectionalPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsSession,
-    BetaManagedAgentsDeletedSession,
-)
+from anthropic.types.beta import BetaManagedAgentsSession, BetaManagedAgentsDeletedSession
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -34,6 +31,7 @@ class TestSessions:
         session = client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -62,7 +60,7 @@ class TestSessions:
             ],
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -108,7 +106,7 @@ class TestSessions:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -195,7 +193,7 @@ class TestSessions:
             metadata={"foo": "string"},
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -257,7 +255,7 @@ class TestSessions:
             order="asc",
             page="page",
             statuses=["rescheduling"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -299,7 +297,7 @@ class TestSessions:
     def test_method_delete_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -350,7 +348,7 @@ class TestSessions:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         session = client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -409,6 +407,7 @@ class TestAsyncSessions:
         session = await async_client.beta.sessions.create(
             agent="agent_011CZkYpogX7uDKUyvBTophP",
             environment_id="env_011CZkZ9X2dpNyB7HsEFoRfW",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -437,7 +436,7 @@ class TestAsyncSessions:
             ],
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -483,7 +482,7 @@ class TestAsyncSessions:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.retrieve(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -570,7 +569,7 @@ class TestAsyncSessions:
             metadata={"foo": "string"},
             title="Order #1234 inquiry",
             vault_ids=["string"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -632,7 +631,7 @@ class TestAsyncSessions:
             order="asc",
             page="page",
             statuses=["rescheduling"],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -674,7 +673,7 @@ class TestAsyncSessions:
     async def test_method_delete_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.delete(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -725,7 +724,7 @@ class TestAsyncSessions:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         session = await async_client.beta.sessions.archive(
             session_id="sesn_011CZkZAtmR3yMPDzynEDxu7",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

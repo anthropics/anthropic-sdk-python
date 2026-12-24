@@ -114,8 +114,7 @@ class Members(SyncAPIResource):
         """Add a User to an RBAC Group.
 
         Membership of groups provisioned by an identity
-        provider (source type `"scim"`) cannot be modified via the API while an
-        organization in the tenant uses SCIM provisioning.
+        provider (source type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -136,6 +135,8 @@ class Members(SyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -171,8 +172,7 @@ class Members(SyncAPIResource):
         """Remove a User from an RBAC Group.
 
         Membership of groups provisioned by an
-        identity provider (source type `"scim"`) cannot be modified via the API while an
-        organization in the tenant uses SCIM provisioning.
+        identity provider (source type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -193,6 +193,8 @@ class Members(SyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -313,8 +315,7 @@ class AsyncMembers(AsyncAPIResource):
         """Add a User to an RBAC Group.
 
         Membership of groups provisioned by an identity
-        provider (source type `"scim"`) cannot be modified via the API while an
-        organization in the tenant uses SCIM provisioning.
+        provider (source type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -335,6 +336,8 @@ class AsyncMembers(AsyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")
@@ -370,8 +373,7 @@ class AsyncMembers(AsyncAPIResource):
         """Remove a User from an RBAC Group.
 
         Membership of groups provisioned by an
-        identity provider (source type `"scim"`) cannot be modified via the API while an
-        organization in the tenant uses SCIM provisioning.
+        identity provider (source type `"scim"`) cannot be modified via the API.
 
         The RBAC Groups API is available to Claude Enterprise organizations only.
 
@@ -392,6 +394,8 @@ class AsyncMembers(AsyncAPIResource):
           RBACGroupGrantsOwnerAccessError:
 
           RBACGroupOwnerAccessUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not rbac_group_id:
             raise ValueError(f"Expected a non-empty value for `rbac_group_id` but received {rbac_group_id!r}")

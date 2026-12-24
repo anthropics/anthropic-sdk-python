@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
 from anthropic.types.beta.organization.federation import BetaFederationRuleWorkspace
-from anthropic.types.beta.organization.federation.rules import (
-    WorkspaceRemoveResponse,
-)
+from anthropic.types.beta.organization.federation.rules import WorkspaceRemoveResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -33,7 +31,7 @@ class TestWorkspaces:
             federation_rule_id="federation_rule_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaFederationRuleWorkspace], workspace, path=["response"])
@@ -75,7 +73,7 @@ class TestWorkspaces:
     def test_method_add(self, client: Anthropic) -> None:
         workspace = client.beta.organization.federation.rules.workspaces.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationRuleWorkspace, workspace, path=["response"])
@@ -84,8 +82,8 @@ class TestWorkspaces:
     def test_method_add_with_all_params(self, client: Anthropic) -> None:
         workspace = client.beta.organization.federation.rules.workspaces.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationRuleWorkspace, workspace, path=["response"])
@@ -94,7 +92,7 @@ class TestWorkspaces:
     def test_raw_response_add(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.rules.workspaces.with_raw_response.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         )
 
@@ -107,7 +105,7 @@ class TestWorkspaces:
     def test_streaming_response_add(self, client: Anthropic) -> None:
         with client.beta.organization.federation.rules.workspaces.with_streaming_response.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -123,7 +121,7 @@ class TestWorkspaces:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `federation_rule_id` but received ''"):
             client.beta.organization.federation.rules.workspaces.with_raw_response.add(
                 federation_rule_id="",
-                workspace_id="workspace_id",
+                workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             )
 
     @parametrize
@@ -140,7 +138,7 @@ class TestWorkspaces:
         workspace = client.beta.organization.federation.rules.workspaces.remove(
             workspace_id="workspace_id",
             federation_rule_id="federation_rule_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(WorkspaceRemoveResponse, workspace, path=["response"])
@@ -207,7 +205,7 @@ class TestAsyncWorkspaces:
             federation_rule_id="federation_rule_id",
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaFederationRuleWorkspace], workspace, path=["response"])
@@ -249,7 +247,7 @@ class TestAsyncWorkspaces:
     async def test_method_add(self, async_client: AsyncAnthropic) -> None:
         workspace = await async_client.beta.organization.federation.rules.workspaces.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationRuleWorkspace, workspace, path=["response"])
@@ -258,8 +256,8 @@ class TestAsyncWorkspaces:
     async def test_method_add_with_all_params(self, async_client: AsyncAnthropic) -> None:
         workspace = await async_client.beta.organization.federation.rules.workspaces.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
-            betas=["message-batches-2024-09-24"],
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationRuleWorkspace, workspace, path=["response"])
@@ -268,7 +266,7 @@ class TestAsyncWorkspaces:
     async def test_raw_response_add(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.rules.workspaces.with_raw_response.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         )
 
@@ -281,7 +279,7 @@ class TestAsyncWorkspaces:
     async def test_streaming_response_add(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.rules.workspaces.with_streaming_response.add(
             federation_rule_id="federation_rule_id",
-            workspace_id="workspace_id",
+            workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -297,7 +295,7 @@ class TestAsyncWorkspaces:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `federation_rule_id` but received ''"):
             await async_client.beta.organization.federation.rules.workspaces.with_raw_response.add(
                 federation_rule_id="",
-                workspace_id="workspace_id",
+                workspace_id="wrkspc_01AbCdEfGhJkLmNpQrStUvWx",
             )
 
     @parametrize
@@ -314,7 +312,7 @@ class TestAsyncWorkspaces:
         workspace = await async_client.beta.organization.federation.rules.workspaces.remove(
             workspace_id="workspace_id",
             federation_rule_id="federation_rule_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(WorkspaceRemoveResponse, workspace, path=["response"])

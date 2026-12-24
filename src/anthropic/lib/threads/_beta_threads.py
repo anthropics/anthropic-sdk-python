@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Union, Generic, TypeVar, Iterable, Optional, Sequence, overload
+from typing import TYPE_CHECKING, Union, Generic, TypeVar, Iterable, Optional, Sequence, cast, overload
+from collections.abc import Callable, Awaitable
 from typing_extensions import Self, Unpack, Literal
 
 import httpx2
@@ -9,6 +10,7 @@ from ._params import (
     ThreadParams,
     RunnableToolT,
     TurnOverrides,
+    CreateArguments,
     UnsupportedRequestBehavior,
     turn_overrides,
     request_options,
@@ -18,6 +20,7 @@ from ._params import (
 from ..._types import Body, Omit, Query, Headers, NotGiven, omit, not_given
 from ..._utils import is_given
 from ..._models import add_response_ids
+from ..middleware import BetaAutoResumeMiddleware
 from ..._streaming import Stream, AsyncStream
 from ...types.beta import (
     BetaMessage,
@@ -27,6 +30,7 @@ from ...types.beta import (
     ThreadCreateParams,
     BetaRawMessageStreamEvent,
 )
+from ._auto_resume import Turn, AsyncTurn, AutoResume, AsyncAutoResume
 from ..._exceptions import AnthropicError, APIStatusError
 from ._thread_state import ThreadState
 from ._stream_managers import ThreadMessageStreamManager, AsyncThreadMessageStreamManager
@@ -51,6 +55,7 @@ if TYPE_CHECKING:
 __all__ = ["BetaMessageThread", "BetaAsyncMessageThread", "UnsupportedRequestBehavior"]
 
 
+_T = TypeVar("_T")
 ClientT = TypeVar("ClientT", bound="Anthropic | AsyncAnthropic")
 
 
@@ -72,7 +77,7 @@ class BaseMessageThread(Generic[ClientT, RunnableToolT, ResponseFormatT]):
         """The thread of a tool runner that is made from the params of its requests. It sends no `thread` field on a
         client without message threads or when `params` have `thread` as `False`, and it stops sending one when the
         server cannot thread a request."""
-        thread: object = params.get("thread")
+        thread = cast(object, params.get("thread"))
         reject_thread_param(thread)
         return cls._from_state(
             client,
@@ -83,6 +88,10 @@ class BaseMessageThread(Generic[ClientT, RunnableToolT, ResponseFormatT]):
                 unsupported_request_behavior="continue_unthreaded",
             ),
         )
+
+    @property
+    def _auto_resume_middleware(self) -> BetaAutoResumeMiddleware | None:
+        return next((m for m in reversed(self._client.middleware) if isinstance(m, BetaAutoResumeMiddleware)), None)
 
     @property
     def messages(self) -> Sequence[BetaMessageParam]:
@@ -309,7 +318,7 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
     def _send(self, messages: Iterable[BetaMessageParam | BetaMessage], overrides: TurnOverrides) -> BetaMessage:
         self._state.start_turn(messages)
         try:
-            message = self._create_with_recovery(overrides, stream=False)
+            message = self._turn().send(overrides)
             self._state.record_reply(message)
             return message
         finally:
@@ -320,31 +329,26 @@ class BetaMessageThread(BaseMessageThread["Anthropic", BetaRunnableTool, Respons
     ) -> Stream[BetaRawMessageStreamEvent]:
         self._state.start_turn(messages)
         try:
-            return self._create_with_recovery(overrides, stream=True)
+            return self._turn().stream(overrides)
         except BaseException:
             self._state.end_turn()
             raise
 
-    @overload
-    def _create_with_recovery(self, overrides: TurnOverrides, *, stream: Literal[False]) -> BetaMessage: ...
-
-    @overload
-    def _create_with_recovery(
-        self, overrides: TurnOverrides, *, stream: Literal[True]
-    ) -> Stream[BetaRawMessageStreamEvent]: ...
+    def _turn(self) -> Turn | AutoResume:
+        if (middleware := self._auto_resume_middleware) is not None and self._state.is_thread:
+            return AutoResume(self, middleware=middleware)
+        return Turn(self)
 
     def _create_with_recovery(
-        self, overrides: TurnOverrides, *, stream: bool
-    ) -> BetaMessage | Stream[BetaRawMessageStreamEvent]:
+        self, create: Callable[[CreateArguments], _T], overrides: TurnOverrides, *, stream: bool
+    ) -> _T:
         """One `create()` call for this turn, re-sent as long as the state can recover from the rejection."""
         while True:
             arguments = self._state.create_arguments(overrides, stream=stream)
             try:
-                if stream:
-                    return self._client.beta.messages.create(**arguments, stream=True)
-                return self._client.beta.messages.create(**arguments)
+                return create(arguments)
             except APIStatusError as error:
-                if not self._state.recovers_from(error):
+                if not self._state.recovers_from(error, overrides):
                     raise
 
 
@@ -522,7 +526,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
     async def _send(self, messages: Iterable[BetaMessageParam | BetaMessage], overrides: TurnOverrides) -> BetaMessage:
         self._state.start_turn(messages)
         try:
-            message = await self._create_with_recovery(overrides, stream=False)
+            message = await self._turn().send(overrides)
             self._state.record_reply(message)
             return message
         finally:
@@ -533,31 +537,26 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
     ) -> AsyncStream[BetaRawMessageStreamEvent]:
         self._state.start_turn(messages)
         try:
-            return await self._create_with_recovery(overrides, stream=True)
+            return await self._turn().stream(overrides)
         except BaseException:
             self._state.end_turn()
             raise
 
-    @overload
-    async def _create_with_recovery(self, overrides: TurnOverrides, *, stream: Literal[False]) -> BetaMessage: ...
-
-    @overload
-    async def _create_with_recovery(
-        self, overrides: TurnOverrides, *, stream: Literal[True]
-    ) -> AsyncStream[BetaRawMessageStreamEvent]: ...
+    def _turn(self) -> AsyncTurn | AsyncAutoResume:
+        if (middleware := self._auto_resume_middleware) is not None and self._state.is_thread:
+            return AsyncAutoResume(self, middleware=middleware)
+        return AsyncTurn(self)
 
     async def _create_with_recovery(
-        self, overrides: TurnOverrides, *, stream: bool
-    ) -> BetaMessage | AsyncStream[BetaRawMessageStreamEvent]:
+        self, create: Callable[[CreateArguments], Awaitable[_T]], overrides: TurnOverrides, *, stream: bool
+    ) -> _T:
         """One `create()` call for this turn, re-sent as long as the state can recover from the rejection."""
         while True:
             arguments = self._state.create_arguments(overrides, stream=stream)
             try:
-                if stream:
-                    return await self._client.beta.messages.create(**arguments, stream=True)
-                return await self._client.beta.messages.create(**arguments)
+                return await create(arguments)
             except APIStatusError as error:
-                if not self._state.recovers_from(error):
+                if not self._state.recovers_from(error, overrides):
                     raise
 
 

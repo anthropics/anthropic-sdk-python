@@ -8,9 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization.federation import (
-    BetaFederationIssuer,
-)
+from anthropic.types.beta.organization.federation import BetaFederationIssuer
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -21,8 +19,8 @@ class TestIssuers:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -30,8 +28,8 @@ class TestIssuers:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             check_jti=True,
             jwks={
                 "type": "discovery",
@@ -39,7 +37,7 @@ class TestIssuers:
                 "discovery_base": "discovery_base",
             },
             max_jwt_lifetime_seconds=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -47,8 +45,8 @@ class TestIssuers:
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.organization.federation.issuers.with_raw_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         )
 
@@ -60,8 +58,8 @@ class TestIssuers:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.organization.federation.issuers.with_streaming_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -84,7 +82,7 @@ class TestIssuers:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -144,7 +142,7 @@ class TestIssuers:
             jwks_polling_disabled=True,
             max_jwt_lifetime_seconds=1,
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -195,7 +193,7 @@ class TestIssuers:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(SyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
@@ -236,7 +234,7 @@ class TestIssuers:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         issuer = client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -283,8 +281,8 @@ class TestAsyncIssuers:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -292,8 +290,8 @@ class TestAsyncIssuers:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             check_jti=True,
             jwks={
                 "type": "discovery",
@@ -301,7 +299,7 @@ class TestAsyncIssuers:
                 "discovery_base": "discovery_base",
             },
             max_jwt_lifetime_seconds=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -309,8 +307,8 @@ class TestAsyncIssuers:
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.organization.federation.issuers.with_raw_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         )
 
@@ -322,8 +320,8 @@ class TestAsyncIssuers:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.organization.federation.issuers.with_streaming_response.create(
-            issuer_url="x",
-            name="x",
+            issuer_url="https://token.actions.githubusercontent.com",
+            name="github-actions",
             extra_query={"beta": "true"},
         ) as response:
             assert not response.is_closed
@@ -346,7 +344,7 @@ class TestAsyncIssuers:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.retrieve(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -406,7 +404,7 @@ class TestAsyncIssuers:
             jwks_polling_disabled=True,
             max_jwt_lifetime_seconds=1,
             name="x",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])
@@ -457,7 +455,7 @@ class TestAsyncIssuers:
             include_archived=True,
             limit=1,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(AsyncPageCursor[BetaFederationIssuer], issuer, path=["response"])
@@ -498,7 +496,7 @@ class TestAsyncIssuers:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         issuer = await async_client.beta.organization.federation.issuers.archive(
             federation_issuer_id="federation_issuer_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             extra_query={"beta": "true"},
         )
         assert_matches_type(BetaFederationIssuer, issuer, path=["response"])

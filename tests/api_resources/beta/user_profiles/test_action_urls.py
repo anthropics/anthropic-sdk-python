@@ -7,9 +7,7 @@ import pytest
 
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
-from anthropic.types.beta.user_profiles import (
-    BetaUserProfileActionURL,
-)
+from anthropic.types.beta.user_profiles import BetaUserProfileActionURL
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -31,7 +29,7 @@ class TestActionURLs:
         action_url = client.beta.user_profiles.action_urls.create(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
             action={"type": "enroll_end_user"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -93,7 +91,7 @@ class TestAsyncActionURLs:
         action_url = await async_client.beta.user_profiles.action_urls.create(
             user_profile_id="uprof_011CZkZCu8hGbp5mYRQgUmz9",
             action={"type": "enroll_end_user"},
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

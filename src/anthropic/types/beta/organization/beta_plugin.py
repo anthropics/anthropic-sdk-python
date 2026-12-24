@@ -1,20 +1,16 @@
-from typing import List, Union, Optional
+from typing import List, Optional
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ...._models import BaseModel, UnionDiscriminator
-from .beta_plugin_api_actor import BetaPluginAPIActor
+from ...._models import BaseModel
+from .beta_plugin_actor import BetaPluginActor
+from .beta_plugin_owner import BetaPluginOwner
+from .beta_plugin_reach import BetaPluginReach
 from .beta_plugin_component import BetaPluginComponent
-from .beta_plugin_owner_user import BetaPluginOwnerUser
-from .beta_plugin_user_actor import BetaPluginUserActor
 from .beta_plugin_content_scan import BetaPluginContentScan
-from .beta_plugin_owner_organization import BetaPluginOwnerOrganization
+from .beta_plugin_installation_preference import BetaPluginInstallationPreference
 
-__all__ = ["BetaPlugin", "CreatedBy", "Owner"]
-
-CreatedBy: TypeAlias = Annotated[Union[BetaPluginUserActor, BetaPluginAPIActor, None], UnionDiscriminator("type")]
-
-Owner: TypeAlias = Annotated[Union[BetaPluginOwnerOrganization, BetaPluginOwnerUser], UnionDiscriminator("type")]
+__all__ = ["BetaPlugin"]
 
 
 class BetaPlugin(BaseModel):
@@ -30,7 +26,7 @@ class BetaPlugin(BaseModel):
     created_at: datetime
     """RFC 3339."""
 
-    created_by: Optional[CreatedBy] = None
+    created_by: Optional[BetaPluginActor] = None
     """Who created the Plugin; null when no creator is recorded."""
 
     description: Optional[str] = None
@@ -58,9 +54,7 @@ class BetaPlugin(BaseModel):
     changes when its owner renames it in claude.ai, while its `id` stays the same.
     """
 
-    organization_installation_preference: Optional[
-        Literal["auto_install", "available", "not_available", "required"]
-    ] = None
+    organization_installation_preference: Optional[BetaPluginInstallationPreference] = None
     """
     Organization-owned Plugin: the organization-wide installation setting every
     member gets unless an RBAC Group they belong to holds its own — the Plugin's own
@@ -76,13 +70,13 @@ class BetaPlugin(BaseModel):
     default. Null for a member-owned Plugin.
     """
 
-    owner: Owner
+    owner: BetaPluginOwner
     """
     Who owns the Plugin: the organization, or the member whose personal plugin
     marketplace it lives in.
     """
 
-    reach: Optional[Literal["contained", "privileged", "remote"]] = None
+    reach: Optional[BetaPluginReach] = None
     """How far the served version reaches, or `null` if it is not classified.
 
     `remote` means it declares an MCP server or a CLI, or something that counts as
@@ -91,16 +85,22 @@ class BetaPlugin(BaseModel):
     (any file in a `workflows/` folder at its root counts as one), or settings, or
     has a skill, command, or other Markdown file whose frontmatter pre-approves
     tools (`allowed-tools` with any value other than an empty one or one that names
-    only `AskUserQuestion`, `TodoWrite`, and `ToolSearch`). Otherwise it is
-    `contained`.
+    only `AskUserQuestion`, `TodoWrite`, and `ToolSearch`). It is also `privileged`
+    if it is not `remote` and the text of any of its skills or commands contains a
+    shell command marked with `!`, because Claude Code can run such a command when
+    it loads that text. The same is true of text that could become such a command
+    when an argument or a plugin option is filled in. Text in other Markdown files
+    can count too, for example in any file named `SKILL.md`, or in every Markdown
+    file if the server cannot tell which ones Claude Code would load. Otherwise it
+    is `contained`.
 
-    If the frontmatter of a skill, command, or other Markdown file that could change
-    the value could not be read, or was past a size limit, the version is `null` or
-    `privileged` (or `remote`, if something else it declares makes it `remote`), not
-    `contained`. The value is normally worked out when a version is stored, under
-    the rules of that time, so an older version can be `null`, `contained` where the
-    same files stored today would be `privileged`, `remote`, or `null`, or
-    `privileged` where they would be `remote`.
+    If the frontmatter or text of a skill, command, or other Markdown file that
+    could change the value could not be read, or was past a size limit, the version
+    is `null` or `privileged` (or `remote`, if something else it declares makes it
+    `remote`), not `contained`. The value is normally worked out when a version is
+    stored, under the rules of that time, so an older version can be `null`,
+    `contained` where the same files stored today would be `privileged`, `remote`,
+    or `null`, or `privileged` where they would be `contained` or `remote`.
     """
 
     served_version_id: str

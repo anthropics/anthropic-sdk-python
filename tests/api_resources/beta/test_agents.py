@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsAgent,
-)
+from anthropic.types.beta import BetaManagedAgentsAgent
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -22,7 +20,7 @@ class TestAgents:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         agent = client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -31,7 +29,12 @@ class TestAgents:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         agent = client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={
+                "id": "claude-opus-5-5",
+                "effort": "high",
+                "inference_geo": "inference_geo",
+                "speed": "standard",
+            },
             name="My First Agent",
             description="A general-purpose starter agent.",
             execution_identity={
@@ -47,8 +50,24 @@ class TestAgents:
             ],
             metadata={"foo": "bar"},
             multiagent={
-                "agents": ["agent_011CZkYqphY8vELVzwCUpqiQ", {"type": "self"}],
-                "type": "coordinator",
+                "type": "multiagent_20261001",
+                "advisor": {"type": "disabled"},
+                "subagents": {
+                    "type": "enabled",
+                    "inline_agents": {"type": "disabled"},
+                    "predefined_agents": ["agent_011CZkYqphY8vELVzwCUpqiQ"],
+                },
+                "workflows": {
+                    "type": "enabled",
+                    "inline_agents": {"type": "disabled"},
+                    "predefined_agents": [
+                        {
+                            "id": "agent_011CZkYqphY8vELVzwCUpqiQ",
+                            "type": "agent",
+                            "version": 1,
+                        }
+                    ],
+                },
             },
             skills=[
                 {
@@ -75,7 +94,7 @@ class TestAgents:
                     },
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -84,7 +103,7 @@ class TestAgents:
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.agents.with_raw_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -97,7 +116,7 @@ class TestAgents:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.agents.with_streaming_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         ) as response:
@@ -122,7 +141,7 @@ class TestAgents:
         agent = client.beta.agents.retrieve(
             agent_id="agent_011CZkYpogX7uDKUyvBTophP",
             version=0,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -223,7 +242,7 @@ class TestAgents:
                 }
             ],
             version=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -277,7 +296,7 @@ class TestAgents:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -319,7 +338,7 @@ class TestAgents:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         agent = client.beta.agents.archive(
             agent_id="agent_011CZkYpogX7uDKUyvBTophP",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -367,7 +386,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         agent = await async_client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -376,7 +395,12 @@ class TestAsyncAgents:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         agent = await async_client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={
+                "id": "claude-opus-5-5",
+                "effort": "high",
+                "inference_geo": "inference_geo",
+                "speed": "standard",
+            },
             name="My First Agent",
             description="A general-purpose starter agent.",
             execution_identity={
@@ -392,8 +416,24 @@ class TestAsyncAgents:
             ],
             metadata={"foo": "bar"},
             multiagent={
-                "agents": ["agent_011CZkYqphY8vELVzwCUpqiQ", {"type": "self"}],
-                "type": "coordinator",
+                "type": "multiagent_20261001",
+                "advisor": {"type": "disabled"},
+                "subagents": {
+                    "type": "enabled",
+                    "inline_agents": {"type": "disabled"},
+                    "predefined_agents": ["agent_011CZkYqphY8vELVzwCUpqiQ"],
+                },
+                "workflows": {
+                    "type": "enabled",
+                    "inline_agents": {"type": "disabled"},
+                    "predefined_agents": [
+                        {
+                            "id": "agent_011CZkYqphY8vELVzwCUpqiQ",
+                            "type": "agent",
+                            "version": 1,
+                        }
+                    ],
+                },
             },
             skills=[
                 {
@@ -420,7 +460,7 @@ class TestAsyncAgents:
                     },
                 }
             ],
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -429,7 +469,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.agents.with_raw_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -442,7 +482,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.agents.with_streaming_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         ) as response:
@@ -467,7 +507,7 @@ class TestAsyncAgents:
         agent = await async_client.beta.agents.retrieve(
             agent_id="agent_011CZkYpogX7uDKUyvBTophP",
             version=0,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -568,7 +608,7 @@ class TestAsyncAgents:
                 }
             ],
             version=1,
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -622,7 +662,7 @@ class TestAsyncAgents:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -664,7 +704,7 @@ class TestAsyncAgents:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         agent = await async_client.beta.agents.archive(
             agent_id="agent_011CZkYpogX7uDKUyvBTophP",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

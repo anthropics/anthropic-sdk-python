@@ -168,7 +168,7 @@ async def observe_as_self_hosted_worker() -> None:
                 await stop.wait()
 
     # The poller claims + acks each work item; with auto_stop=True (the default)
-    # it also calls work.stop when our loop body returns. The lease heartbeat is
+    # it also force-stops the item when our loop body returns. The lease heartbeat is
     # the part tool_runner does not do, so we run it ourselves alongside the loop.
     async for work in client.beta.environments.work.poller(
         environment_id=environment_id,

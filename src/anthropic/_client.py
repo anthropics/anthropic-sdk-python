@@ -7,31 +7,14 @@ from typing_extensions import Self, override
 import httpx2
 
 from ._qs import Querystring
-from ._types import (
-    Omit,
-    Timeout,
-    NotGiven,
-    RequestOptions,
-    OpenTelemetryClientOption,
-    not_given,
-)
-from ._utils import (
-    is_given,
-    is_mapping_t,
-    get_async_library,
-)
-from ._compat import model_copy, cached_property
-from ._models import FinalRequestOptions
+from ._types import Omit, Timeout, NotGiven, RequestOptions, OpenTelemetryClientOption, not_given
+from ._utils import is_given, is_mapping_t, get_async_library
+from ._compat import cached_property
 from ._version import __version__
 from ._constants import ANTHROPIC_API_VERSION
 from ._streaming import Stream as Stream, AsyncStream as AsyncStream
 from ._middleware import MiddlewareInput
-from ._base_client import (
-    DEFAULT_MAX_RETRIES,
-    SyncAPIClient,
-    AsyncAPIClient,
-    merge_headers,
-)
+from ._base_client import DEFAULT_MAX_RETRIES, SyncAPIClient, AsyncAPIClient, merge_headers
 from .lib.credentials import (
     TokenCache,
     InMemoryConfig,
@@ -124,28 +107,6 @@ if TYPE_CHECKING:
     from .resources.user_profiles.user_profiles import UserProfiles, AsyncUserProfiles
 
 __all__ = ["Timeout", "RequestOptions", "Anthropic", "AsyncAnthropic", "Client", "AsyncClient"]
-
-
-_CLIENT_LEVEL_HEADER_PARAMS = frozenset(("anthropic-workspace-id", "anthropic-user-profile-id"))
-
-
-def _keep_client_header_params(options: FinalRequestOptions) -> FinalRequestOptions:
-    """Per-request header params arrive as `Omit` when unset, which would strip a value the
-    client itself sends (e.g. `AnthropicAWS(workspace_id=...)`, a credentials profile's
-    `workspace_id`, or `default_headers`). Drop those so the client-level header survives."""
-    headers = options.headers
-    if not is_given(headers) or not any(
-        name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit) for name, value in headers.items()
-    ):
-        return options
-
-    options = model_copy(options)
-    options.headers = {
-        name: value
-        for name, value in headers.items()
-        if not (name.lower() in _CLIENT_LEVEL_HEADER_PARAMS and isinstance(value, Omit))
-    }
-    return options
 
 
 class Anthropic(SyncAPIClient):
@@ -336,6 +297,9 @@ class Anthropic(SyncAPIClient):
 
     @cached_property
     def user_profiles(self) -> UserProfiles:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import UserProfiles
 
         return UserProfiles(self)
@@ -396,10 +360,6 @@ class Anthropic(SyncAPIClient):
         }
 
     @override
-    def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _keep_client_header_params(super()._prepare_options(options))
-
-    @override
     def _validate_headers(self, headers: httpx2.Headers, omitted: frozenset[str]) -> None:
         # --- credentials support (hand-written, upstream to Stainless) ---
         # The token cache *may* inject an Authorization header per-request via
@@ -430,17 +390,14 @@ class Anthropic(SyncAPIClient):
 
     @override
     def _should_retry(self, response: httpx2.Response) -> bool:
-        # On 401 with a token cache, invalidate and retry once so the request
-        # is re-sent with a freshly minted Bearer token. The base-client retry
-        # loop rebuilds the request from FinalRequestOptions on each attempt,
-        # so body replay is handled for us. The single-shot guard relies on
-        # `x-stainless-retry-count` being `"0"` on the first attempt
-        # (see _base_client.py); if a caller Omit()s that header the guard
-        # silently no-ops, which fails safe (no retry, surface the 401).
-        if response.status_code == 401 and self._token_cache is not None:
-            self._token_cache.invalidate()
-            if response.request.headers.get("x-stainless-retry-count") == "0":
-                return True
+        # `AccessTokenAuth` has already dropped the rejected token, so one retry sends its replacement.
+        # Only `x-stainless-retry-count` shows the first attempt: without it the 401 surfaces unretried.
+        if (
+            response.status_code == 401
+            and self._token_cache is not None
+            and response.request.headers.get("x-stainless-retry-count") == "0"
+        ):
+            return True
         return super()._should_retry(response)
 
     @override
@@ -744,6 +701,9 @@ class AsyncAnthropic(AsyncAPIClient):
 
     @cached_property
     def user_profiles(self) -> AsyncUserProfiles:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import AsyncUserProfiles
 
         return AsyncUserProfiles(self)
@@ -804,10 +764,6 @@ class AsyncAnthropic(AsyncAPIClient):
         }
 
     @override
-    async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
-        return _keep_client_header_params(await super()._prepare_options(options))
-
-    @override
     def _validate_headers(self, headers: httpx2.Headers, omitted: frozenset[str]) -> None:
         # --- credentials support (hand-written, upstream to Stainless) ---
         if self._token_cache is not None and not headers.get("X-Api-Key") and not headers.get("Authorization"):
@@ -832,17 +788,14 @@ class AsyncAnthropic(AsyncAPIClient):
 
     @override
     def _should_retry(self, response: httpx2.Response) -> bool:
-        # On 401 with a token cache, invalidate and retry once so the request
-        # is re-sent with a freshly minted Bearer token. The base-client retry
-        # loop rebuilds the request from FinalRequestOptions on each attempt,
-        # so body replay is handled for us. The single-shot guard relies on
-        # `x-stainless-retry-count` being `"0"` on the first attempt
-        # (see _base_client.py); if a caller Omit()s that header the guard
-        # silently no-ops, which fails safe (no retry, surface the 401).
-        if response.status_code == 401 and self._token_cache is not None:
-            self._token_cache.invalidate()
-            if response.request.headers.get("x-stainless-retry-count") == "0":
-                return True
+        # `AccessTokenAuth` has already dropped the rejected token, so one retry sends its replacement.
+        # Only `x-stainless-retry-count` shows the first attempt: without it the 401 surfaces unretried.
+        if (
+            response.status_code == 401
+            and self._token_cache is not None
+            and response.request.headers.get("x-stainless-retry-count") == "0"
+        ):
+            return True
         return super()._should_retry(response)
 
     @override
@@ -997,6 +950,9 @@ class AnthropicWithRawResponse:
 
     @cached_property
     def user_profiles(self) -> user_profiles.UserProfilesWithRawResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import UserProfilesWithRawResponse
 
         return UserProfilesWithRawResponse(self._client.user_profiles)
@@ -1046,6 +1002,9 @@ class AsyncAnthropicWithRawResponse:
 
     @cached_property
     def user_profiles(self) -> user_profiles.AsyncUserProfilesWithRawResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import AsyncUserProfilesWithRawResponse
 
         return AsyncUserProfilesWithRawResponse(self._client.user_profiles)
@@ -1095,6 +1054,9 @@ class AnthropicWithStreamedResponse:
 
     @cached_property
     def user_profiles(self) -> user_profiles.UserProfilesWithStreamingResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import UserProfilesWithStreamingResponse
 
         return UserProfilesWithStreamingResponse(self._client.user_profiles)
@@ -1144,6 +1106,9 @@ class AsyncAnthropicWithStreamedResponse:
 
     @cached_property
     def user_profiles(self) -> user_profiles.AsyncUserProfilesWithStreamingResponse:
+        """
+        Register the end customers that your platform serves, so each request can name who it's for. To get started, see the [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles).
+        """
         from .resources.user_profiles import AsyncUserProfilesWithStreamingResponse
 
         return AsyncUserProfilesWithStreamingResponse(self._client.user_profiles)

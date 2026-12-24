@@ -78,11 +78,11 @@ class ServiceAccounts(SyncAPIResource):
         Create a service account.
 
         A service account is a named workload identity that federation rules target.
-        `organization_role` is `developer` (default) or `admin`; a rule may only be
-        created or retargeted to grant `org:admin` scope when the target's
-        `organization_role` is `admin`. Creating an `admin`-role service account
-        requires an interactive credential (a user OAuth token or a Console session) — a
-        workload may only create `developer`-role service accounts.
+        `organization_role` is `developer` (default) or `admin`. A token with
+        `org:admin` scope can do only what the service account's roles allow. Creating
+        an `admin`-role service account requires an interactive credential (a user OAuth
+        token or a Console session) — a workload may only create `developer`-role
+        service accounts.
 
         Args:
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
@@ -101,6 +101,9 @@ class ServiceAccounts(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
@@ -226,6 +229,9 @@ class ServiceAccounts(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not service_account_id:
             raise ValueError(f"Expected a non-empty value for `service_account_id` but received {service_account_id!r}")
@@ -358,6 +364,11 @@ class ServiceAccounts(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          APIKeyRequesterUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not service_account_id:
             raise ValueError(f"Expected a non-empty value for `service_account_id` but received {service_account_id!r}")
@@ -430,11 +441,11 @@ class AsyncServiceAccounts(AsyncAPIResource):
         Create a service account.
 
         A service account is a named workload identity that federation rules target.
-        `organization_role` is `developer` (default) or `admin`; a rule may only be
-        created or retargeted to grant `org:admin` scope when the target's
-        `organization_role` is `admin`. Creating an `admin`-role service account
-        requires an interactive credential (a user OAuth token or a Console session) — a
-        workload may only create `developer`-role service accounts.
+        `organization_role` is `developer` (default) or `admin`. A token with
+        `org:admin` scope can do only what the service account's roles allow. Creating
+        an `admin`-role service account requires an interactive credential (a user OAuth
+        token or a Console session) — a workload may only create `developer`-role
+        service accounts.
 
         Args:
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
@@ -453,6 +464,9 @@ class AsyncServiceAccounts(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
@@ -578,6 +592,9 @@ class AsyncServiceAccounts(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not service_account_id:
             raise ValueError(f"Expected a non-empty value for `service_account_id` but received {service_account_id!r}")
@@ -710,6 +727,11 @@ class AsyncServiceAccounts(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          APIKeyRequesterUnconfirmedError:
+
+          SandboxEgressRestrictedError:
         """
         if not service_account_id:
             raise ValueError(f"Expected a non-empty value for `service_account_id` but received {service_account_id!r}")

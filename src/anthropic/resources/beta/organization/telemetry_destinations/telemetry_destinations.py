@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import Dict, List, Optional
-from itertools import chain
 
 import httpx2
 
@@ -25,11 +24,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import (
-    BetaTelemetryDestinationStateParams,
-    BetaTelemetryDestinationTracesParams,
-    BetaTelemetryDestinationWorkspacesParams,
-)
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_telemetry_destination import BetaTelemetryDestination
 from .....types.beta.organization.beta_deleted_telemetry_destination import BetaDeletedTelemetryDestination
@@ -74,7 +68,7 @@ class TelemetryDestinations(SyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -90,7 +84,7 @@ class TelemetryDestinations(SyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -125,8 +119,7 @@ class TelemetryDestinations(SyncAPIResource):
           traces: The settings for the traces that the destination receives. If you leave it out,
               every setting takes its default.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -137,16 +130,9 @@ class TelemetryDestinations(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             "/v1/organizations/telemetry_destinations",
             body={
@@ -185,14 +171,13 @@ class TelemetryDestinations(SyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -205,16 +190,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -262,7 +240,7 @@ class TelemetryDestinations(SyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -306,11 +284,9 @@ class TelemetryDestinations(SyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -323,16 +299,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             body={
@@ -375,7 +344,7 @@ class TelemetryDestinations(SyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -393,8 +362,7 @@ class TelemetryDestinations(SyncAPIResource):
               match. An ID that isn't the ID of one of the organization's workspaces doesn't
               match any destination, not even one whose type is `all`.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -405,16 +373,9 @@ class TelemetryDestinations(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/telemetry_destinations",
             page=SyncPageCursor[BetaTelemetryDestination],
@@ -455,14 +416,13 @@ class TelemetryDestinations(SyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -475,16 +435,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._delete(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -525,8 +478,7 @@ class TelemetryDestinations(SyncAPIResource):
         Args:
           destination_id: ID of the destination to test (starts with `tdst_`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -539,16 +491,9 @@ class TelemetryDestinations(SyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/test", destination_id=destination_id
@@ -598,7 +543,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         workspaces: BetaTelemetryDestinationWorkspacesParams,
         display_name: Optional[str] | Omit = omit,
         headers: Dict[str, str] | Omit = omit,
-        traces: BetaTelemetryDestinationTracesParams | Omit = omit,
+        traces: Optional[BetaTelemetryDestinationTracesParams] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -614,7 +559,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destinations, including disabled ones.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#add-a-destination)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#add-a-destination)
         to learn more about adding a destination.
 
         Args:
@@ -649,8 +594,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           traces: The settings for the traces that the destination receives. If you leave it out,
               every setting takes its default.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -661,16 +605,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             "/v1/organizations/telemetry_destinations",
             body={
@@ -709,14 +646,13 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Read a destination's configuration, state, and most recent delivery results.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn how the API delivers spans and when it disables a destination.
 
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -729,16 +665,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._get(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -786,7 +715,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         update.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about changing a destination.
 
         Args:
@@ -830,11 +759,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               `null`.
 
               The API refuses an update that changes the type or sends `workspace_ids` while
-              the destination's list has more than 750 workspaces. Remove workspaces one at a
-              time until 750 or fewer remain, then send the update again.
+              the destination's list has more than 750 workspaces.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -847,16 +774,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             body={
@@ -899,7 +819,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         cover given workspaces.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#set-up-api-tracing)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api)
         to learn more about destinations.
 
         Args:
@@ -917,8 +837,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
               match. An ID that isn't the ID of one of the organization's workspaces doesn't
               match any destination, not even one whose type is `all`.
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -929,16 +848,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
         """
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return self._get_api_list(
             "/v1/organizations/telemetry_destinations",
             page=AsyncPageCursor[BetaTelemetryDestination],
@@ -979,14 +891,13 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         destination can't be read, listed, or restored.
 
         See the
-        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#delivery-and-health)
+        [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health)
         to learn more about managing a destination.
 
         Args:
           destination_id: ID of the destination (`tdst_...`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -999,16 +910,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._delete(
             path_template("/v1/organizations/telemetry_destinations/{destination_id}", destination_id=destination_id),
             options=make_request_options(
@@ -1049,8 +953,7 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         Args:
           destination_id: ID of the destination to test (starts with `tdst_`).
 
-          betas: This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11`
-              in this header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -1063,16 +966,9 @@ class AsyncTelemetryDestinations(AsyncAPIResource):
         if not destination_id:
             raise ValueError(f"Expected a non-empty value for `destination_id` but received {destination_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["telemetry-destinations-2026-08-11"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "telemetry-destinations-2026-08-11", **(extra_headers or {})}
         return await self._post(
             path_template(
                 "/v1/organizations/telemetry_destinations/{destination_id}/test", destination_id=destination_id

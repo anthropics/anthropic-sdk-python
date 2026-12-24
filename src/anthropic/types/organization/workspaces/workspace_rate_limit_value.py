@@ -10,6 +10,10 @@ __all__ = ["WorkspaceRateLimitValue", "Source"]
 Source: TypeAlias = Annotated[
     Union[WorkspaceRateLimitWorkspaceSource, WorkspaceRateLimitOrganizationSource], UnionDiscriminator("type")
 ]
+"""Where `value` comes from.
+
+`organization` values are listed only when `include_inherited` is `true`, and then `value` equals `org_limit`.
+"""
 
 
 class WorkspaceRateLimitValue(BaseModel):
@@ -29,7 +33,7 @@ class WorkspaceRateLimitValue(BaseModel):
     type: str
     """
     The limiter type (for example, `requests_per_minute` or
-    `input_tokens_per_minute`).
+    `input_tokens_per_minute_cache_aware`).
     """
 
     value: int

@@ -44,6 +44,8 @@ from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_workspace import BetaWorkspace
 from .....types.beta.organization.beta_data_residency_create_config_param import BetaDataResidencyCreateConfigParam
 from .....types.beta.organization.beta_data_residency_update_config_param import BetaDataResidencyUpdateConfigParam
+from .....types.beta.organization.beta_inference_data_privacy_create_param import BetaInferenceDataPrivacyCreateParam
+from .....types.beta.organization.beta_inference_data_privacy_update_param import BetaInferenceDataPrivacyUpdateParam
 
 __all__ = ["Workspaces", "AsyncWorkspaces"]
 
@@ -87,6 +89,7 @@ class Workspaces(SyncAPIResource):
         data_residency: Optional[BetaDataResidencyCreateConfigParam] | Omit = omit,
         display_color: Optional[str] | Omit = omit,
         external_key_id: Optional[str] | Omit = omit,
+        inference_data_privacy: Optional[BetaInferenceDataPrivacyCreateParam] | Omit = omit,
         tags: Optional[Dict[str, str]] | Omit = omit,
         user_profile_id: Optional[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
@@ -114,12 +117,23 @@ class Workspaces(SyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
+
+          inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. To set this field, use an OAuth token or an API key that
+              belongs to a user or a service account. An Admin API key can only set
+              `safeguards_storage` to `none`, and only if the organization is on zero data
+              retention and the change doesn't detach storage.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -127,7 +141,7 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -140,17 +154,49 @@ class Workspaces(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
 
+          BetaExternalStorageNotAvailableError:
+
+          BetaGrantRequiredError:
+
+          BetaHumanReviewNotAvailableError:
+
+          BetaHumanReviewOnWithExternalStorageError:
+
+          BetaInvalidStorageARNError:
+
           KeyProfileMismatchError:
+
+          BetaOrganizationNotEligibleError:
+
+          BetaStorageCapacityReachedError:
+
+          BetaStorageNotAttachableError:
+
+          StorageProfileMismatchError:
+
+          BetaStorageVerificationFailedError:
+
+          BetaTranscriptsStorageRequiredError:
 
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
 
+          SandboxEgressRestrictedError:
+
           ExternalKeyChangedError:
+
+          BetaAuthorizationCheckUnavailableError:
+
+          WorkspaceCreatedIncompleteError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
@@ -163,6 +209,7 @@ class Workspaces(SyncAPIResource):
                 "data_residency": data_residency,
                 "display_color": display_color,
                 "external_key_id": external_key_id,
+                "inference_data_privacy": inference_data_privacy,
                 "tags": tags,
                 "user_profile_id": user_profile_id,
             },
@@ -183,6 +230,7 @@ class Workspaces(SyncAPIResource):
         self,
         workspace_id: str,
         *,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -190,11 +238,15 @@ class Workspaces(SyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaWorkspace:
-        """
-        Get Workspace
+        """Get Workspace
 
         Args:
           workspace_id: ID of the Workspace.
+
+          betas: Optional.
+
+        Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
 
           extra_headers: Send extra headers
 
@@ -206,6 +258,10 @@ class Workspaces(SyncAPIResource):
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return self._get(
             path_template("/v1/organizations/workspaces/{workspace_id}", workspace_id=workspace_id),
             options=make_request_options(
@@ -228,9 +284,11 @@ class Workspaces(SyncAPIResource):
         data_residency: Optional[BetaDataResidencyUpdateConfigParam] | Omit = omit,
         display_color: str | Omit = omit,
         external_key_id: str | Omit = omit,
+        inference_data_privacy: Optional[BetaInferenceDataPrivacyUpdateParam] | Omit = omit,
         name: str | Omit = omit,
         tags: Optional[Dict[str, Optional[str]]] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -251,12 +309,21 @@ class Workspaces(SyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
+
+          inference_data_privacy: Changes to where the Workspace's retained inference data and transcript copies
+              go, and to whether Anthropic's human review applies. Requires the
+              `efs-2026-10-01` `anthropic-beta` value. An omitted member is unchanged. Cannot
+              be null. To set this field, use an OAuth token or an API key that belongs to a
+              user or a service account. An Admin API key can only set `safeguards_storage` to
+              `none`, and only if the organization is on zero data retention and the change
+              doesn't detach storage.
 
           name: Name of the Workspace.
 
@@ -266,8 +333,13 @@ class Workspaces(SyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
+
+          betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
 
           extra_headers: Send extra headers
 
@@ -278,26 +350,73 @@ class Workspaces(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
 
+          BetaExternalStorageNotAvailableError:
+
+          BetaGrantRequiredError:
+
+          BetaHumanReviewNotAvailableError:
+
+          BetaHumanReviewOnWithExternalStorageError:
+
+          BetaInvalidStorageARNError:
+
           KeyProfileMismatchError:
+
+          BetaOrganizationNotEligibleError:
+
+          BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
+
+          BetaStorageNotAttachableError:
+
+          StorageProfileMismatchError:
+
+          BetaStorageProfileStillRequiredError:
+
+          BetaStorageVerificationFailedError:
+
+          BetaTranscriptsStorageRequiredError:
+
+          UserProfileClearedError:
 
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
 
+          SandboxEgressRestrictedError:
+
           ExternalKeyChangedError:
+
+          BetaStorageChangedConcurrentlyError:
+
+          BetaWorkspaceChangedConcurrentlyError:
+
+          BetaAuthorizationCheckUnavailableError:
+
+          ChangeOutcomeUnknownError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return self._post(
             path_template("/v1/organizations/workspaces/{workspace_id}", workspace_id=workspace_id),
             body={
                 "data_residency": data_residency,
                 "display_color": display_color,
                 "external_key_id": external_key_id,
+                "inference_data_privacy": inference_data_privacy,
                 "name": name,
                 "tags": tags,
                 "user_profile_id": user_profile_id,
@@ -324,6 +443,8 @@ class Workspaces(SyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -353,6 +474,13 @@ class Workspaces(SyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
+          betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -361,6 +489,10 @@ class Workspaces(SyncAPIResource):
 
           timeout: Override the client-level default timeout for this request, in seconds
         """
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return self._get_api_list(
             "/v1/organizations/workspaces",
             page=SyncPage[BetaWorkspace],
@@ -376,6 +508,7 @@ class Workspaces(SyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",
@@ -388,6 +521,7 @@ class Workspaces(SyncAPIResource):
         self,
         workspace_id: str,
         *,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -395,10 +529,14 @@ class Workspaces(SyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaWorkspace:
-        """
-        Archive Workspace
+        """Archive Workspace
 
         Args:
+          betas: Optional.
+
+        Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -406,9 +544,18 @@ class Workspaces(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
+
+          StorageAttachedDuringArchiveError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return self._post(
             path_template("/v1/organizations/workspaces/{workspace_id}/archive", workspace_id=workspace_id),
             options=make_request_options(
@@ -464,6 +611,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         data_residency: Optional[BetaDataResidencyCreateConfigParam] | Omit = omit,
         display_color: Optional[str] | Omit = omit,
         external_key_id: Optional[str] | Omit = omit,
+        inference_data_privacy: Optional[BetaInferenceDataPrivacyCreateParam] | Omit = omit,
         tags: Optional[Dict[str, str]] | Omit = omit,
         user_profile_id: Optional[str] | Omit = omit,
         betas: List[AnthropicBetaParam] | Omit = omit,
@@ -491,12 +639,23 @@ class AsyncWorkspaces(AsyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
+
+          inference_data_privacy: Where the Workspace's retained inference data and transcript copies go, and
+              whether Anthropic's human review applies. Requires `efs-2026-10-01` in the
+              `anthropic-beta` header. The field can't be null. If you omit it, `human_review`
+              defaults to `enabled`, and both `safeguards_storage` and `transcripts_storage`
+              default to `internal`. With zero data retention, `safeguards_storage` defaults
+              to `none` instead. To set this field, use an OAuth token or an API key that
+              belongs to a user or a service account. An Admin API key can only set
+              `safeguards_storage` to `none`, and only if the organization is on zero data
+              retention and the change doesn't detach storage.
 
           tags: User-defined tags as string key-value pairs. Keys may not begin with
               `anthropic`.
@@ -504,7 +663,7 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. The user profile can't be replaced or removed
-              later; only deleting the user profile clears it.
+              later, and it can't be deleted until every Workspace that has it is archived.
 
           betas: Optional header to specify the beta version(s) you want to use.
 
@@ -517,17 +676,49 @@ class AsyncWorkspaces(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
 
+          BetaExternalStorageNotAvailableError:
+
+          BetaGrantRequiredError:
+
+          BetaHumanReviewNotAvailableError:
+
+          BetaHumanReviewOnWithExternalStorageError:
+
+          BetaInvalidStorageARNError:
+
           KeyProfileMismatchError:
+
+          BetaOrganizationNotEligibleError:
+
+          BetaStorageCapacityReachedError:
+
+          BetaStorageNotAttachableError:
+
+          StorageProfileMismatchError:
+
+          BetaStorageVerificationFailedError:
+
+          BetaTranscriptsStorageRequiredError:
 
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
 
+          SandboxEgressRestrictedError:
+
           ExternalKeyChangedError:
+
+          BetaAuthorizationCheckUnavailableError:
+
+          WorkspaceCreatedIncompleteError:
         """
         extra_headers = {
             **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
@@ -540,6 +731,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                 "data_residency": data_residency,
                 "display_color": display_color,
                 "external_key_id": external_key_id,
+                "inference_data_privacy": inference_data_privacy,
                 "tags": tags,
                 "user_profile_id": user_profile_id,
             },
@@ -560,6 +752,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         self,
         workspace_id: str,
         *,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -567,11 +760,15 @@ class AsyncWorkspaces(AsyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaWorkspace:
-        """
-        Get Workspace
+        """Get Workspace
 
         Args:
           workspace_id: ID of the Workspace.
+
+          betas: Optional.
+
+        Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
 
           extra_headers: Send extra headers
 
@@ -583,6 +780,10 @@ class AsyncWorkspaces(AsyncAPIResource):
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return await self._get(
             path_template("/v1/organizations/workspaces/{workspace_id}", workspace_id=workspace_id),
             options=make_request_options(
@@ -605,9 +806,11 @@ class AsyncWorkspaces(AsyncAPIResource):
         data_residency: Optional[BetaDataResidencyUpdateConfigParam] | Omit = omit,
         display_color: str | Omit = omit,
         external_key_id: str | Omit = omit,
+        inference_data_privacy: Optional[BetaInferenceDataPrivacyUpdateParam] | Omit = omit,
         name: str | Omit = omit,
         tags: Optional[Dict[str, Optional[str]]] | Omit = omit,
         user_profile_id: str | Omit = omit,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -628,12 +831,21 @@ class AsyncWorkspaces(AsyncAPIResource):
               When set, data stored for this Workspace is encrypted with the referenced key.
               Create key configurations with the External Keys API. On Claude Platform on AWS
               the value for an AWS KMS key is the key's ARN, and your organization's own key
-              must be a single-Region key in the same AWS account and Region as the Workspace.
-              On that platform the key is validated against this Workspace when it is
-              attached, so a key-policy problem is reported as an error on this request. This
-              field is write-once: once a key is attached to a Workspace it cannot be detached
-              or replaced. To rotate key material, rotate the underlying key on your cloud
-              KMS; the `external_key_id` stays the same.
+              must be a single-Region key in the same Region as the Workspace. If that key is
+              outside the Workspace's AWS account, it can be attached only by updating an
+              active Workspace. On that platform the key is validated against this Workspace
+              when it is attached, so a key-policy problem is reported as an error on this
+              request. This field is write-once: once a key is attached to a Workspace it
+              cannot be detached or replaced. To rotate key material, rotate the underlying
+              key on your cloud KMS; the `external_key_id` stays the same.
+
+          inference_data_privacy: Changes to where the Workspace's retained inference data and transcript copies
+              go, and to whether Anthropic's human review applies. Requires the
+              `efs-2026-10-01` `anthropic-beta` value. An omitted member is unchanged. Cannot
+              be null. To set this field, use an OAuth token or an API key that belongs to a
+              user or a service account. An Admin API key can only set `safeguards_storage` to
+              `none`, and only if the organization is on zero data retention and the change
+              doesn't detach storage.
 
           name: Name of the Workspace.
 
@@ -643,8 +855,13 @@ class AsyncWorkspaces(AsyncAPIResource):
           user_profile_id: ID of a user profile to attach to the Workspace. Every inference request through
               the Workspace must then name this user profile; the API rejects a request that
               names none or a different one. Once set, it can't be replaced or removed
-              (sending the same ID again changes nothing); only deleting the user profile
-              clears it. The default Workspace can't have a user profile.
+              (sending the same ID again changes nothing), and the user profile can't be
+              deleted until every Workspace that has it is archived. It can't be set on a
+              Workspace whose External Key isn't bound to this user profile. The default
+              Workspace can't have a user profile.
+
+          betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
 
           extra_headers: Send extra headers
 
@@ -655,26 +872,73 @@ class AsyncWorkspaces(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          BetaApprovalRequiredError:
+
+          BAAConfirmationRequiredError:
+
           ExternalKeyValidationFailedError:
 
           ExternalKeyValidationTimedOutError:
 
+          BetaExternalStorageNotAvailableError:
+
+          BetaGrantRequiredError:
+
+          BetaHumanReviewNotAvailableError:
+
+          BetaHumanReviewOnWithExternalStorageError:
+
+          BetaInvalidStorageARNError:
+
           KeyProfileMismatchError:
+
+          BetaOrganizationNotEligibleError:
+
+          BetaStorageAttachLimitReachedError:
+
+          BetaStorageCapacityReachedError:
+
+          BetaStorageNotAttachableError:
+
+          StorageProfileMismatchError:
+
+          BetaStorageProfileStillRequiredError:
+
+          BetaStorageVerificationFailedError:
+
+          BetaTranscriptsStorageRequiredError:
+
+          UserProfileClearedError:
 
           UserProfileNotFoundError:
 
           WorkspacePolicyViolationError:
 
+          SandboxEgressRestrictedError:
+
           ExternalKeyChangedError:
+
+          BetaStorageChangedConcurrentlyError:
+
+          BetaWorkspaceChangedConcurrentlyError:
+
+          BetaAuthorizationCheckUnavailableError:
+
+          ChangeOutcomeUnknownError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return await self._post(
             path_template("/v1/organizations/workspaces/{workspace_id}", workspace_id=workspace_id),
             body={
                 "data_residency": data_residency,
                 "display_color": display_color,
                 "external_key_id": external_key_id,
+                "inference_data_privacy": inference_data_privacy,
                 "name": name,
                 "tags": tags,
                 "user_profile_id": user_profile_id,
@@ -701,6 +965,8 @@ class AsyncWorkspaces(AsyncAPIResource):
         include_archived: bool | Omit = omit,
         include_default: bool | Omit = omit,
         limit: int | Omit = omit,
+        user_profile_ids: SequenceNotStr[str] | Omit = omit,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -730,6 +996,13 @@ class AsyncWorkspaces(AsyncAPIResource):
 
               Defaults to `20`. Ranges from `1` to `1000`.
 
+          user_profile_ids: Only the Workspaces with one of these user profiles (`uprof_...`) attached. At
+              most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+              `after_id`.
+
+          betas: Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -738,6 +1011,10 @@ class AsyncWorkspaces(AsyncAPIResource):
 
           timeout: Override the client-level default timeout for this request, in seconds
         """
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return self._get_api_list(
             "/v1/organizations/workspaces",
             page=AsyncPage[BetaWorkspace],
@@ -753,6 +1030,7 @@ class AsyncWorkspaces(AsyncAPIResource):
                     "include_archived": include_archived,
                     "include_default": include_default,
                     "limit": limit,
+                    "user_profile_ids": user_profile_ids,
                 },
                 qualifiers={"beta": "true"},
                 span_name="anthropic.organization.workspaces.list",
@@ -765,6 +1043,7 @@ class AsyncWorkspaces(AsyncAPIResource):
         self,
         workspace_id: str,
         *,
+        betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
         extra_headers: Headers | None = None,
@@ -772,10 +1051,14 @@ class AsyncWorkspaces(AsyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaWorkspace:
-        """
-        Archive Workspace
+        """Archive Workspace
 
         Args:
+          betas: Optional.
+
+        Send `efs-2026-10-01` in this header to use this endpoint's beta
+              features: additional parameters, accepted values and response fields.
+
           extra_headers: Send extra headers
 
           extra_query: Add additional query parameters to the request
@@ -783,9 +1066,18 @@ class AsyncWorkspaces(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
+
+          StorageAttachedDuringArchiveError:
         """
         if not workspace_id:
             raise ValueError(f"Expected a non-empty value for `workspace_id` but received {workspace_id!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
         return await self._post(
             path_template("/v1/organizations/workspaces/{workspace_id}/archive", workspace_id=workspace_id),
             options=make_request_options(

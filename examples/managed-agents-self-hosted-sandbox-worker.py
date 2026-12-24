@@ -121,7 +121,7 @@ async def main() -> None:
         #    `EnvironmentWorker(client, ...)` from `anthropic.lib.environments`.
         #
         #    If you already hold a single claimed work item — e.g. an
-        #    `ant worker poll --on-work` script spawned this process for one
+        #    `ant beta:worker poll --on-work` script spawned this process for one
         #    item — use `handle_item()` instead of `run()`. With no arguments it
         #    serves the item described by the `ANTHROPIC_WORK_ID` /
         #    `ANTHROPIC_ENVIRONMENT_ID` / `ANTHROPIC_SESSION_ID` /

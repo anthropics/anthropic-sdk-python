@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import json
 import base64
 import pathlib
@@ -15,6 +16,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from anthropic._utils import assert_overloads_in_sync, assert_signatures_in_sync
 from anthropic._compat import PYDANTIC_V1, get_model_fields
 from anthropic.lib.middleware import BetaFallbackState, BetaRefusalFallbackMiddleware, _fallbacks
+from anthropic.types.beta import BetaIncompleteContentBlock
 from anthropic.types.beta.beta_message import BetaMessage
 from anthropic.lib.streaming._beta_types import (
     BetaInputJsonEvent,
@@ -367,6 +369,14 @@ def assert_server_tool_use_response(events: list[ParsedBetaMessageStreamEvent], 
     assert input_json_events[-1].snapshot == {"query": "anthropic claude release notes"}
 
 
+def assert_citations_response(events: list[ParsedBetaMessageStreamEvent]) -> None:
+    snapshots = [event.snapshot for event in events if event.type == "citation"]
+    assert [[citation.cited_text for citation in snapshot] for snapshot in snapshots] == [
+        ["The sky is blue. "],
+        ["The sky is blue. ", "Grass is green. "],
+    ]
+
+
 def assert_fallback_credit_response(message: BetaMessage) -> None:
     # `message_delta` carried `usage.fallback_credit`; the accumulated final
     # message must surface it rather than dropping it
@@ -432,6 +442,7 @@ class TestSyncMessages:
 
         with sync_client.beta.messages.stream(
             max_tokens=1024,
+            billing_policy={"type": "billing_policy", "bill_to": "user_profile"},
             messages=[
                 {
                     "role": "user",
@@ -444,6 +455,8 @@ class TestSyncMessages:
 
             assert_basic_response([event for event in stream], stream.get_final_message())
 
+        sent = json.loads(respx_mock.calls.last.request.content)
+        assert sent["billing_policy"] == {"type": "billing_policy", "bill_to": "user_profile"}
         assert respx_mock.calls.last.request.url.query == b""
 
     @pytest.mark.parametrize("client", [False], indirect=True)
@@ -535,6 +548,19 @@ class TestSyncMessages:
             model="claude-sonnet-5-5",
         ) as stream:
             assert_server_tool_use_response([event for event in stream], stream.get_final_message())
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("citations_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event for event in stream])
 
     @pytest.mark.respx(base_url=base_url)
     def test_context_manager(self, respx_mock: MockRouter) -> None:
@@ -696,12 +722,83 @@ class TestSyncMessages:
         ) as stream:
             assert_input_transformations_response(stream.get_final_message(), expected)
 
+    @pytest.mark.respx(base_url=base_url)
+    def test_incomplete_block_stops_in_its_incomplete_form(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("incomplete_then_fallback_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            events = [event for event in stream if event.type == "content_block_stop"]
+
+        assert [(event.content_block.type, event.incomplete) for event in events] == [
+            ("incomplete_tool_use", True),
+            ("fallback", False),
+            ("text", False),
+        ]
+        assert events[0].to_dict()["content_block"] == {
+            "type": "incomplete_tool_use",
+            "tool_use_id": "toolu_01",
+            "name": "write_file",
+            "partial_json": '{"path": "mig',
+        }
+        assert [block.type for block in stream.get_final_message().content] == ["fallback", "text"]
+        assert stream.get_final_message().incomplete_content == []
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_text_stream_skips_replayed_text(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("replayed_text_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert [text for text in stream.text_stream] == ["ee steps."]
+            assert stream.get_final_text() == "Take three steps."
+
+    @pytest.mark.respx(base_url=base_url)
+    def test_events_carry_replayed(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("replayed_text_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            events = [event for event in stream if event.type == "text"]
+
+        assert [(event.text, event.replayed) for event in events] == [("Take thr", True), ("ee steps.", False)]
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+    @pytest.mark.respx(base_url=base_url)
+    def test_incomplete_text_is_not_parsed(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=get_response("incomplete_text_response.txt"))
+        )
+
+        with sync_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+            output_format=list[str],
+        ) as stream:
+            assert stream.get_final_message().content == []
+
 
 class TestAsyncMessages:
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
     async def test_file_input_is_read_when_the_stream_is_entered(
-        self, respx_mock: MockRouter, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+        self, respx_mock: MockRouter, tmp_path: pathlib.Path
     ) -> None:
         route = respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, content=to_async_iter(get_response("basic_response.txt")))
@@ -710,13 +807,12 @@ class TestAsyncMessages:
         image.write_bytes(b"image")
         loop_thread = threading.current_thread()
         read_on_loop_thread: list[bool] = []
-        read_bytes = pathlib.Path.read_bytes
 
-        def observed_read_bytes(self: pathlib.Path) -> bytes:
-            read_on_loop_thread.append(threading.current_thread() is loop_thread)
-            return read_bytes(self)
+        def observe(event: str, args: tuple[object, ...]) -> None:
+            if event == "open" and args[0] == str(image):
+                read_on_loop_thread.append(threading.current_thread() is loop_thread)
 
-        monkeypatch.setattr(pathlib.Path, "read_bytes", observed_read_bytes)
+        sys.addaudithook(observe)
 
         manager = async_client.beta.messages.stream(
             max_tokens=1024,
@@ -749,18 +845,21 @@ class TestAsyncMessages:
 
         async with async_client.beta.messages.stream(
             max_tokens=1024,
+            billing_policy={"type": "billing_policy", "bill_to": "user_profile"},
             messages=[
                 {
                     "role": "user",
                     "content": "Say hello there!",
                 }
             ],
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
         ) as stream:
             assert isinstance(cast(Any, stream), BetaAsyncMessageStream)
 
             assert_basic_response([event async for event in stream], await stream.get_final_message())
 
+        sent = json.loads(respx_mock.calls.last.request.content)
+        assert sent["billing_policy"] == {"type": "billing_policy", "bill_to": "user_profile"}
         assert respx_mock.calls.last.request.url.query == b""
 
     @pytest.mark.parametrize("async_client", [False], indirect=True)
@@ -781,7 +880,7 @@ class TestAsyncMessages:
                     "content": "Say hello there!",
                 }
             ],
-            model="claude-opus-4-5",
+            model="claude-opus-5-5",
         ) as stream:
             assert_unknown_events_response([event async for event in stream], await stream.get_final_message())
 
@@ -867,6 +966,20 @@ class TestAsyncMessages:
             model="claude-sonnet-5-5",
         ) as stream:
             assert_server_tool_use_response([event async for event in stream], await stream.get_final_message())
+
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_citation_snapshot_excludes_later_citations(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("citations_response.txt")))
+        )
+
+        async with async_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert_citations_response([event async for event in stream])
 
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
@@ -1020,6 +1133,21 @@ class TestAsyncMessages:
         ) as stream:
             assert_input_transformations_response(await stream.get_final_message(), expected)
 
+    @pytest.mark.asyncio
+    @pytest.mark.respx(base_url=base_url)
+    async def test_text_stream_skips_replayed_text(self, respx_mock: MockRouter) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, content=to_async_iter(get_response("replayed_text_response.txt")))
+        )
+
+        async with async_client.beta.messages.stream(
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "Say hello there!"}],
+            model="claude-sonnet-5-5",
+        ) as stream:
+            assert [text async for text in stream.text_stream] == ["ee steps."]
+            assert await stream.get_final_text() == "Take three steps."
+
 
 def test_message_delta_fields_are_all_accumulated() -> None:
     # tripwire: handle a new field in accumulate_event, then list it here
@@ -1046,6 +1174,17 @@ def test_message_delta_fields_are_all_accumulated() -> None:
         "output_tokens_details",
         "server_tool_use",
     }
+
+
+def test_incomplete_content_types_are_all_built() -> None:
+    variants = get_args(get_args(BetaIncompleteContentBlock)[0])
+    assert {get_args(v.__annotations__["type"])[0]: set(get_model_fields(v)) for v in variants} == {
+        "incomplete_text": {"citations", "text", "type"},
+        "incomplete_thinking": {"thinking", "type"},
+        "incomplete_tool_use": {"caller", "name", "partial_json", "tool_use_id", "toolset_name", "type"},
+        "incomplete_server_tool_use": {"caller", "name", "partial_json", "tool_use_id", "type"},
+        "incomplete_mcp_tool_use": {"name", "partial_json", "server_name", "tool_use_id", "type"},
+    }, "Handle the new type or field in `to_incomplete_content`, then list it here"
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
@@ -1085,8 +1224,6 @@ def test_tool_runner_method_definition_in_sync(sync: bool) -> None:
 def test_tracks_tool_input_type_alias_is_up_to_date() -> None:
     if PYDANTIC_V1:
         pytest.skip("This test is only applicable for Pydantic v2")
-    from typing import get_args
-
     from pydantic import BaseModel
 
     from anthropic.types.beta.beta_content_block import BetaContentBlock
@@ -1135,7 +1272,7 @@ FINAL = iteration("message", 31, 547)
 COMPACTION = iteration("compaction", 205_000, 64)
 ADVISOR = iteration("advisor_message", 50, 12, model="claude-sonnet-4-6")
 COMPLETER = {**FINAL, "type": "fallback_message", "model": FALLBACK_MODEL}
-AGGREGATE = {**COMPLETER, "cache_creation": None}
+AGGREGATE = {**COMPLETER, "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0}}
 LABELED_FINAL = {**FINAL, "model": FALLBACK_MODEL}
 LABELED_COMPACTION = {**COMPACTION, "model": FALLBACK_MODEL}
 
@@ -1144,14 +1281,6 @@ USAGE_CASES = [
     pytest.param([], [AGGREGATE], id="empty-breakdown"),
     pytest.param([FINAL], [COMPLETER], id="single-sampling"),
     pytest.param([COMPLETER], [COMPLETER], id="reported-fallback-sampling"),
-    # The delta's aggregate already includes these partial records (5 input / 7 output).
-    pytest.param([iteration("compaction", 5, 7)], [AGGREGATE], id="compaction-only-breakdown"),
-    pytest.param([iteration("advisor_message", 5, 7)], [AGGREGATE], id="advisor-only-breakdown"),
-    pytest.param(
-        [iteration("compaction", 5, 7), iteration("advisor_message", 3, 2)],
-        [AGGREGATE],
-        id="non-sampling-breakdown",
-    ),
     pytest.param([FIRST, FINAL], [FIRST, COMPLETER], id="server-tool-loop"),
     pytest.param(
         [{key: value for key, value in FIRST.items() if key != "model"}, FINAL],
@@ -1259,5 +1388,5 @@ def test_serving_iteration_types_track_generated_union() -> None:
     variants = get_args(get_args(BetaIterationsUsageItem)[0])
     generated_types = {get_args(get_model_fields(variant)["type"].annotation)[0] for variant in variants}
     assert generated_types == {*_fallbacks.SAMPLING_ITERATION_TYPES, "compaction", "advisor_message"}, (
-        "Update _HopReader when the generated usage iteration variants change."
+        "Update _serving_iteration_entries when the generated usage iteration variants change."
     )

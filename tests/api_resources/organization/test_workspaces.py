@@ -8,9 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.organization import (
-    Workspace,
-)
+from anthropic.types.organization import Workspace
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -21,14 +19,14 @@ class TestWorkspaces:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         workspace = client.organization.workspaces.create(
-            name="x",
+            name="Workspace Name",
         )
         assert_matches_type(Workspace, workspace, path=["response"])
 
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         workspace = client.organization.workspaces.create(
-            name="x",
+            name="Workspace Name",
             data_residency={
                 "allowed_inference_geos": "unrestricted",
                 "default_inference_geo": "global",
@@ -47,7 +45,7 @@ class TestWorkspaces:
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.organization.workspaces.with_raw_response.create(
-            name="x",
+            name="Workspace Name",
         )
 
         assert response.is_closed is True
@@ -58,7 +56,7 @@ class TestWorkspaces:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.organization.workspaces.with_streaming_response.create(
-            name="x",
+            name="Workspace Name",
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -123,7 +121,7 @@ class TestWorkspaces:
             },
             display_color="#6C5BB9",
             external_key_id="ekey_01SDCCSbTxrXDpWc1phhtcfK",
-            name="x",
+            name="Workspace Name",
             tags={
                 "env": "prod",
                 "team": "platform",
@@ -177,6 +175,7 @@ class TestWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(SyncPage[Workspace], workspace, path=["response"])
 
@@ -247,14 +246,14 @@ class TestAsyncWorkspaces:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         workspace = await async_client.organization.workspaces.create(
-            name="x",
+            name="Workspace Name",
         )
         assert_matches_type(Workspace, workspace, path=["response"])
 
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         workspace = await async_client.organization.workspaces.create(
-            name="x",
+            name="Workspace Name",
             data_residency={
                 "allowed_inference_geos": "unrestricted",
                 "default_inference_geo": "global",
@@ -273,7 +272,7 @@ class TestAsyncWorkspaces:
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.organization.workspaces.with_raw_response.create(
-            name="x",
+            name="Workspace Name",
         )
 
         assert response.is_closed is True
@@ -284,7 +283,7 @@ class TestAsyncWorkspaces:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.organization.workspaces.with_streaming_response.create(
-            name="x",
+            name="Workspace Name",
         ) as response:
             assert not response.is_closed
             assert response.http_request.headers.get("X-Stainless-Lang") == "python"
@@ -349,7 +348,7 @@ class TestAsyncWorkspaces:
             },
             display_color="#6C5BB9",
             external_key_id="ekey_01SDCCSbTxrXDpWc1phhtcfK",
-            name="x",
+            name="Workspace Name",
             tags={
                 "env": "prod",
                 "team": "platform",
@@ -403,6 +402,7 @@ class TestAsyncWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(AsyncPage[Workspace], workspace, path=["response"])
 

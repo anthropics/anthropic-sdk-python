@@ -4,6 +4,7 @@ from typing_extensions import Literal
 
 from ...._models import BaseModel
 from .beta_data_residency import BetaDataResidency
+from .beta_inference_data_privacy import BetaInferenceDataPrivacy
 
 __all__ = ["BetaWorkspace"]
 
@@ -49,12 +50,13 @@ class BetaWorkspace(BaseModel):
     When set, data stored for this Workspace is encrypted with the referenced key.
     Create key configurations with the External Keys API. On Claude Platform on AWS
     the value for an AWS KMS key is the key's ARN, and your organization's own key
-    must be a single-Region key in the same AWS account and Region as the Workspace.
-    On that platform the key is validated against this Workspace when it is
-    attached, so a key-policy problem is reported as an error on this request. This
-    field is write-once: once a key is attached to a Workspace it cannot be detached
-    or replaced. To rotate key material, rotate the underlying key on your cloud
-    KMS; the `external_key_id` stays the same.
+    must be a single-Region key in the same Region as the Workspace. If that key is
+    outside the Workspace's AWS account, it can be attached only by updating an
+    active Workspace. On that platform the key is validated against this Workspace
+    when it is attached, so a key-policy problem is reported as an error on this
+    request. This field is write-once: once a key is attached to a Workspace it
+    cannot be detached or replaced. To rotate key material, rotate the underlying
+    key on your cloud KMS; the `external_key_id` stays the same.
     """
 
     name: str
@@ -77,4 +79,14 @@ class BetaWorkspace(BaseModel):
 
     Every inference request through a Workspace that has a user profile must name
     that profile.
+    """
+
+    inference_data_privacy: Optional[BetaInferenceDataPrivacy] = None
+    """
+    Where the Workspace's retained inference data and transcript copies go, and
+    whether Anthropic's human review applies. The API returns this object only if
+    you send `efs-2026-10-01` in the `anthropic-beta` header. The object includes
+    `safeguards_storage` even if your organization doesn't have External Storage
+    enabled. Each of the object's other fields appears only if the corresponding
+    feature is enabled.
     """

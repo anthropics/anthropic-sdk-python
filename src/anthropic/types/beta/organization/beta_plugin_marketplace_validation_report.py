@@ -2,8 +2,8 @@ from typing import List, Optional
 from typing_extensions import Literal
 
 from ...._models import BaseModel
-from .beta_plugin_marketplace_validation_plugin_error import BetaPluginMarketplaceValidationPluginError
 from .beta_plugin_marketplace_validation_plugin_warnings import BetaPluginMarketplaceValidationPluginWarnings
+from .beta_plugin_marketplace_validation_plugin_error_object import BetaPluginMarketplaceValidationPluginErrorObject
 
 __all__ = ["BetaPluginMarketplaceValidationReport"]
 
@@ -28,9 +28,19 @@ class BetaPluginMarketplaceValidationReport(BaseModel):
     """
 
     manifest_error_code: Optional[str] = None
-    """A stable identifier for `manifest_error`; null when that is."""
+    """A stable identifier for `manifest_error`; null when that is.
 
-    plugin_errors: List[BetaPluginMarketplaceValidationPluginError]
+    For these codes, try the same request again later:
+    `marketplace_host_rate_limited`, `marketplace_host_server_error`,
+    `marketplace_host_timeout`, `marketplace_host_unreachable`,
+    `marketplace_repo_access_denied`, `marketplace_validate_deadline_exceeded`,
+    `marketplace_validate_network_error`. Any other code usually means something to
+    fix, which `manifest_error` describes. More codes may be added.
+    `marketplace_validate_deadline_exceeded` can recur when plugin sources outside
+    the marketplace are too many or too large.
+    """
+
+    plugin_errors: List[BetaPluginMarketplaceValidationPluginErrorObject]
     """
     One entry per plugin a synchronization would skip entirely, keyed by the
     plugin's name in marketplace.json.
@@ -38,8 +48,8 @@ class BetaPluginMarketplaceValidationReport(BaseModel):
 
     plugin_warnings: List[BetaPluginMarketplaceValidationPluginWarnings]
     """
-    One entry per plugin that would synchronize with some of its contents left out,
-    keyed by the plugin's name in marketplace.json.
+    One entry per plugin that has warnings, keyed by the plugin's name in
+    marketplace.json.
     """
 
     ref: Optional[str] = None

@@ -14,10 +14,14 @@ __all__ = ["ExternalKey", "Attachment", "ProviderConfig"]
 Attachment: TypeAlias = Annotated[
     Union[ExternalKeyAttachedAttachment, ExternalKeyUnattachedAttachment], UnionDiscriminator("type")
 ]
+"""
+Whether any workspace uses this config to encrypt its data — counting live and archived workspaces (an archived workspace's data remains encrypted under the config), excluding deleted ones. Only an attached config is used by the encryption path; an `unattached` config is inert and can be deleted.
+"""
 
 ProviderConfig: TypeAlias = Annotated[
     Union[AWSExternalKeyConfig, GCPExternalKeyConfig, AzureExternalKeyConfig], UnionDiscriminator("type")
 ]
+"""KMS provider identity and auth coordinates."""
 
 
 class ExternalKey(BaseModel):
@@ -61,6 +65,6 @@ class ExternalKey(BaseModel):
     """
     ID of the user profile the key is bound to, or null if the key is not bound to
     one. A key bound to a user profile can only be attached to a Workspace that has
-    the same user profile. A key that isn't bound can be attached to a Workspace
-    whatever its user profile.
+    the same user profile. A key that isn't bound can only be attached to a
+    Workspace that has no user profile.
     """

@@ -3,15 +3,17 @@ from __future__ import annotations
 from typing import List, Union, Iterable, Optional
 from typing_extensions import Literal, TypedDict
 
+from . import message_create_params
 from ..._types import Omit, SequenceNotStr
-from ...types.beta import message_create_params
 from .beta_metadata_param import BetaMetadataParam
 from .beta_fallbacks_param import BetaFallbacksParam
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_diagnostics_param import BetaDiagnosticsParam
 from .beta_tool_choice_param import BetaToolChoiceParam
 from .beta_output_config_param import BetaOutputConfigParam
+from .beta_billing_policy_param import BetaBillingPolicyParam
 from .beta_thinking_config_param import BetaThinkingConfigParam
 from .beta_compaction_config_param import BetaCompactionConfigParam
 from .beta_cache_control_ephemeral_param import BetaCacheControlEphemeralParam
@@ -24,6 +26,23 @@ __all__ = ["ThreadCreateParams"]
 class ThreadCreateParams(TypedDict, total=False):
     """The optional `create()` fields that `client.beta.messages.thread()` takes as they are and the thread sends on each
     turn."""
+
+    billing_policy: Optional[BetaBillingPolicyParam] | Omit
+    """Declares which organization is billed for this request.
+
+    `{"type": "billing_policy", "bill_to": "user_profile"}` bills the customer
+    behind the user profile named in the `anthropic-user-profile-id` header, instead
+    of your organization. If that customer has not linked an Anthropic organization
+    to the profile, or has not allowed your organization to bill it, the request is
+    rejected rather than billed to you. Omit the field, or send `"bill_to": "self"`
+    (the default), to be billed as usual.
+
+    Message Batches does not currently support billing the customer behind a user
+    profile. In a batch, omit the field or send `"bill_to": "self"`. A request in a
+    batch that sets `"bill_to": "user_profile"` gets an `errored` result with an
+    `invalid_request_error`, nobody is billed for it, and the batch's other requests
+    run as usual.
+    """
 
     cache_control: Optional[BetaCacheControlEphemeralParam] | Omit
     """
@@ -110,6 +129,25 @@ class ThreadCreateParams(TypedDict, total=False):
     output_config: BetaOutputConfigParam | Omit
     """Configuration options for the model's output, such as the output format."""
 
+    resumption: Optional[BetaResumptionParam] | Omit
+    """
+    With `{"type": "enabled"}`, a response that stops at `max_tokens`, the server
+    timeout, `pause_turn` or a refusal leaves any incomplete block out of `content`,
+    and `stop_details.resumption` says whether a token continues the turn. After a
+    refusal, the token is for another model. `{"type": "disabled"}`, the default,
+    returns no token.
+    """
+
+    server_timeout_minutes: Optional[int] | Omit
+    """How many minutes the server works on the request: an integer from 15 to 60.
+
+    The default is 60. The value is an upper bound and is not precise. A request
+    that is still running at the timeout ends in a `timeout_error`. With
+    `resumption` enabled, it ends with `stop_reason: "server_timeout"` instead,
+    unless it has no new output or the server cannot stop it cleanly. A client that
+    enables `resumption` can set its own timeout to the same value.
+    """
+
     service_tier: Literal["auto", "standard_only"] | Omit
     """
     Determines whether to use priority capacity (if available) or standard capacity
@@ -125,8 +163,8 @@ class ThreadCreateParams(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """

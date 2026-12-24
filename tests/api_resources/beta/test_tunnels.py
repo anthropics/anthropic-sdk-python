@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaTunnel,
-    BetaTunnelToken,
-)
+from anthropic.types.beta import BetaTunnel, BetaTunnelToken
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -29,8 +26,8 @@ class TestTunnels:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         tunnel = client.beta.tunnels.create(
-            display_name="x",
-            betas=["message-batches-2024-09-24"],
+            display_name="Internal MCP servers",
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -72,7 +69,7 @@ class TestTunnels:
     def test_method_retrieve_with_all_params(self, client: Anthropic) -> None:
         tunnel = client.beta.tunnels.retrieve(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -124,7 +121,7 @@ class TestTunnels:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -166,7 +163,7 @@ class TestTunnels:
     def test_method_archive_with_all_params(self, client: Anthropic) -> None:
         tunnel = client.beta.tunnels.archive(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -217,7 +214,7 @@ class TestTunnels:
     def test_method_reveal_token_with_all_params(self, client: Anthropic) -> None:
         tunnel = client.beta.tunnels.reveal_token(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -269,7 +266,7 @@ class TestTunnels:
         tunnel = client.beta.tunnels.rotate_token(
             tunnel_id="tunnel_id",
             reason="reason",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -324,8 +321,8 @@ class TestAsyncTunnels:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         tunnel = await async_client.beta.tunnels.create(
-            display_name="x",
-            betas=["message-batches-2024-09-24"],
+            display_name="Internal MCP servers",
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -367,7 +364,7 @@ class TestAsyncTunnels:
     async def test_method_retrieve_with_all_params(self, async_client: AsyncAnthropic) -> None:
         tunnel = await async_client.beta.tunnels.retrieve(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -419,7 +416,7 @@ class TestAsyncTunnels:
             include_archived=True,
             limit=0,
             page="page",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -461,7 +458,7 @@ class TestAsyncTunnels:
     async def test_method_archive_with_all_params(self, async_client: AsyncAnthropic) -> None:
         tunnel = await async_client.beta.tunnels.archive(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -512,7 +509,7 @@ class TestAsyncTunnels:
     async def test_method_reveal_token_with_all_params(self, async_client: AsyncAnthropic) -> None:
         tunnel = await async_client.beta.tunnels.reveal_token(
             tunnel_id="tunnel_id",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )
@@ -564,7 +561,7 @@ class TestAsyncTunnels:
         tunnel = await async_client.beta.tunnels.rotate_token(
             tunnel_id="tunnel_id",
             reason="reason",
-            betas=["message-batches-2024-09-24"],
+            betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
         )

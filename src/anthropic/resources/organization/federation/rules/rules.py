@@ -100,7 +100,8 @@ class Rules(SyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
@@ -132,6 +133,9 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         return self._post(
             "/v1/organizations/federation_rules",
@@ -285,6 +289,9 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -412,6 +419,9 @@ class Rules(SyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -501,7 +511,8 @@ class AsyncRules(AsyncAPIResource):
 
           match: Conditions the verified JWT must satisfy for this rule to apply. At least one of
               `subject_prefix` (other than a wildcard-only value like `*`), `claims`, or
-              `condition` is required; `audience` alone is not sufficient.
+              `condition` is required; `audience` alone is not sufficient, and neither is an
+              `iss` entry in `claims` that equals the issuer's own `issuer_url`.
 
           name: Slug identifier (lowercase, digits, hyphens). Unique within the organization; a
               duplicate name returns 409.
@@ -533,6 +544,9 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         return await self._post(
             "/v1/organizations/federation_rules",
@@ -686,6 +700,9 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")
@@ -813,6 +830,9 @@ class AsyncRules(AsyncAPIResource):
           extra_body: Add additional JSON properties to the request
 
           timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
         """
         if not federation_rule_id:
             raise ValueError(f"Expected a non-empty value for `federation_rule_id` but received {federation_rule_id!r}")

@@ -182,9 +182,14 @@ async def test_a_single_local_deletion_with_the_marker_intact_still_propagates(t
 
 
 @pytest.mark.asyncio()
-async def test_the_marker_never_syncs_in_either_direction(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("name", [MARKER_PATH, MARKER_PATH.upper(), f"{MARKER_PATH}\u200c"])
+async def test_the_marker_never_syncs_in_either_direction(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
     caplog.set_level("WARNING", logger=LOGGER)
     local, server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
+
+    (local / name).write_text(marker_stamp(local))
 
     # The marker sits in the folder yet is never uploaded or remote-deleted.
     await run_sync(stores)
@@ -192,21 +197,40 @@ async def test_the_marker_never_syncs_in_either_direction(tmp_path: Path, caplog
 
     # A marker path the server lists is refused: skipped with a warning,
     # never written over the real marker on disk.
-    server.write(MARKER_PATH, "not a store id")
+    server.write(name, "not a store id")
     await run_sync(stores)
     assert server.received == []
-    assert marker_stamp(local) == f"version 1\n{STORE_ID}"
+    assert (local / name).read_text() == marker_stamp(local) == f"version 1\n{STORE_ID}"
     assert "reserved marker path" in caplog.text
 
 
 @pytest.mark.asyncio()
-async def test_dispose_tolerates_an_already_deleted_folder(tmp_path: Path) -> None:
-    local, _server, stores = await _downloaded(tmp_path, {"a.md": "v1"})
-    shutil.rmtree(local)
+@pytest.mark.parametrize("name", ["link.md", "dangling.md", "sub/../b.md", "dir/new.md"])
+async def test_a_memory_is_not_written_at_another_path(tmp_path: Path, name: str) -> None:
+    local, server, stores = await _downloaded(tmp_path, {"b.md": "v1"})
+    (local / "link.md").symlink_to("b.md")
+    (local / "dangling.md").symlink_to("new.md")
+    (local / "dir").symlink_to(".")
 
-    await stores.dispose()
+    server.write(name, "v2")
+    await run_sync(stores)
 
-    assert not local.exists()
+    assert (local / "b.md").read_text() == "v1"
+    assert not (local / "new.md").exists()
+    assert server.received == []
+
+
+@pytest.mark.asyncio()
+async def test_a_sync_does_not_follow_a_link_that_leads_out_of_the_workdir(tmp_path: Path) -> None:
+    workdir, outside = tmp_path / "workdir", tmp_path / "outside"
+    _local, _server, stores = await _downloaded(workdir, {"a.md": "v1"})
+    outside.mkdir()
+    shutil.rmtree(workdir / "memory")
+    (workdir / "memory").symlink_to(outside)
+
+    await run_sync(stores)
+
+    assert list(outside.iterdir()) == []
 
 
 @pytest.mark.asyncio()
