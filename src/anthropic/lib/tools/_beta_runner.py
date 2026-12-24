@@ -40,8 +40,10 @@ from .._tracing import (
     tool_use_span,
     as_current_span,
     end_tool_runner_span,
+    set_tool_runner_usage,
     set_tool_runner_status,
     start_tool_runner_span,
+    record_tool_runner_message_usage,
 )
 from ..streaming import BetaMessageStream, BetaAsyncMessageStream, ParsedBetaMessageStreamEvent
 from ...types.beta import (
@@ -697,6 +699,8 @@ class BaseSyncToolRunner(
                 yield item
                 message = self._get_last_message()
                 assert message is not None
+                if self._tool_runner_span is not None:
+                    record_tool_runner_message_usage(self._tool_runner_usage, message)
         finally:
             self._messages_being_compacted = None
         if not self._register_compaction_response(thread, message, compacted_count):
@@ -710,6 +714,7 @@ class BaseSyncToolRunner(
 
     def __run__(self) -> Generator[RunnerItemT, None, None]:
         tool_runner_span = self._start_tool_runner_span(self._client)
+        self._tool_runner_usage: list[int | None] = [None, None]
         steps = self._steps()
         try:
             try:
@@ -735,6 +740,7 @@ class BaseSyncToolRunner(
                 with as_current_span(tool_runner_span):
                     steps.close()
         finally:
+            set_tool_runner_usage(tool_runner_span, self._tool_runner_usage[0], self._tool_runner_usage[1])
             end_tool_runner_span(tool_runner_span)
 
     def _steps(self) -> Generator[RunnerItemT, None, None]:
@@ -752,11 +758,28 @@ class BaseSyncToolRunner(
 
             self._sent_messages = self._messages = self._thread.messages
             with self._handle_request(self._thread) as item:
-                yield item
-                if self._eager_tool_calls is not None:
-                    self._eager_tool_calls.release()
-                message = self._get_last_message()
-                assert message is not None
+                recorded_usage = False
+                if self._tool_runner_span is not None and isinstance(item, BetaMessage):
+                    record_tool_runner_message_usage(self._tool_runner_usage, item)
+                    recorded_usage = True
+                try:
+                    yield item
+                    if self._eager_tool_calls is not None:
+                        self._eager_tool_calls.release()
+                    message = self._get_last_message()
+                    assert message is not None
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        record_tool_runner_message_usage(self._tool_runner_usage, message)
+                        recorded_usage = True
+                except GeneratorExit:
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        try:
+                            msg = self._get_last_message()
+                        except Exception:
+                            msg = None
+                        if msg is not None:
+                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                    raise
 
             stop_reason = message.stop_reason
             next_step = _determine_next_step_from_stop_reason(stop_reason)
@@ -1218,6 +1241,8 @@ class BaseAsyncToolRunner(
                 yield item
                 message = await self._get_last_message()
                 assert message is not None
+                if self._tool_runner_span is not None:
+                    record_tool_runner_message_usage(self._tool_runner_usage, message)
         finally:
             self._messages_being_compacted = None
         if not self._register_compaction_response(thread, message, compacted_count):
@@ -1236,6 +1261,7 @@ class BaseAsyncToolRunner(
 
     async def __run__(self) -> AsyncGenerator[RunnerItemT, None]:
         tool_runner_span = self._start_tool_runner_span(self._client)
+        self._tool_runner_usage = [None, None]
         steps = self._steps()
         try:
             try:
@@ -1262,6 +1288,7 @@ class BaseAsyncToolRunner(
                 with as_current_span(tool_runner_span):
                     await steps.aclose()
         finally:
+            set_tool_runner_usage(tool_runner_span, self._tool_runner_usage[0], self._tool_runner_usage[1])
             end_tool_runner_span(tool_runner_span)
 
     async def _steps(self) -> AsyncGenerator[RunnerItemT, None]:
@@ -1281,11 +1308,28 @@ class BaseAsyncToolRunner(
 
             self._sent_messages = self._messages = self._thread.messages
             async with self._handle_request(self._thread) as item:
-                yield item
-                if self._eager_tool_calls is not None:
-                    self._eager_tool_calls.release()
-                message = await self._get_last_message()
-                assert message is not None
+                recorded_usage = False
+                if self._tool_runner_span is not None and isinstance(item, BetaMessage):
+                    record_tool_runner_message_usage(self._tool_runner_usage, item)
+                    recorded_usage = True
+                try:
+                    yield item
+                    if self._eager_tool_calls is not None:
+                        self._eager_tool_calls.release()
+                    message = await self._get_last_message()
+                    assert message is not None
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        record_tool_runner_message_usage(self._tool_runner_usage, message)
+                        recorded_usage = True
+                except GeneratorExit:
+                    if self._tool_runner_span is not None and not recorded_usage:
+                        try:
+                            msg = await self._get_last_message()
+                        except Exception:
+                            msg = None
+                        if msg is not None:
+                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                    raise
 
             stop_reason = message.stop_reason
             next_step = _determine_next_step_from_stop_reason(stop_reason)

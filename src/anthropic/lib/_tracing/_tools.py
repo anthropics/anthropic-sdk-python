@@ -10,7 +10,8 @@ from opentelemetry.trace import Status, SpanKind, StatusCode
 
 from ._utils import get
 from ._content import tool_result_content, set_content_attributes
-from ..._tracing import ERROR_TYPE, set_error_status
+from ..._utils import is_list
+from ..._tracing import ERROR_TYPE, dig, attribute_value, set_error_status
 from ._attributes import attributes
 from ...types.beta import BetaToolResultBlockParam
 from .._stainless_helpers import get_helper_tag
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "start_tool_runner_span",
+    "record_tool_runner_message_usage",
+    "set_tool_runner_usage",
     "set_tool_runner_status",
     "end_tool_runner_span",
     "tool_use_span",
@@ -62,6 +65,51 @@ def start_tool_runner_span(
     except Exception:
         log.debug("Could not start the span of a tool runner", exc_info=True)
         return None
+
+
+def record_tool_runner_message_usage(
+    totals: list[int | None],
+    message: object,
+) -> None:
+    """Accumulates `[input_tokens, output_tokens]` from one runner step `message`. Never raises."""
+    try:
+        listed = dig(message, ("usage", "iterations"))
+        entries = [e for e in listed if dig(e, ("type",)) in ("message", "fallback_message")] if is_list(listed) else []
+        entries = entries or [dig(message, ("usage",))]
+        in_vals = [
+            v
+            for entry in entries
+            for path in (("input_tokens",), ("cache_read_input_tokens",), ("cache_creation_input_tokens",))
+            if isinstance((v := attribute_value(dig(entry, path), "integer")), int)
+        ]
+        out_vals = [
+            v
+            for entry in entries
+            if isinstance((v := attribute_value(dig(entry, ("output_tokens",)), "integer")), int)
+        ]
+        if in_vals:
+            totals[0] = (totals[0] or 0) + sum(in_vals)
+        if out_vals:
+            totals[1] = (totals[1] or 0) + sum(out_vals)
+    except Exception:
+        log.debug("Could not read usage from a tool runner message", exc_info=True)
+
+
+def set_tool_runner_usage(
+    span: trace.Span | None,
+    input_tokens: int | None,
+    output_tokens: int | None,
+) -> None:
+    """Sets `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on a tool runner's span. Never raises."""
+    if span is None:
+        return
+    try:
+        if input_tokens is not None:
+            span.set_attribute("gen_ai.usage.input_tokens", input_tokens)
+        if output_tokens is not None:
+            span.set_attribute("gen_ai.usage.output_tokens", output_tokens)
+    except Exception:
+        log.debug("Could not set usage on the span of a tool runner", exc_info=True)
 
 
 def set_tool_runner_status(span: trace.Span | None, error: BaseException | None = None) -> None:
