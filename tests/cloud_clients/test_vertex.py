@@ -611,6 +611,31 @@ class TestAnthropicVertex:
 
 @pytest.mark.respx()
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_adc_project_is_resolved_before_the_url_is_built(
+    sync: bool, respx_mock: MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _AdcCredentials:
+        token = "adc-token"
+        expired = False
+
+    respx_mock.post(path__regex=r":rawPredict$").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
+    monkeypatch.setattr(
+        "anthropic._cloud_clients.vertex._client.load_auth",
+        lambda **_: (_AdcCredentials(), "adc-project"),
+    )
+
+    if sync:
+        AnthropicVertex(region="us-central1").messages.create(max_tokens=16, messages=[], model="model")
+    else:
+        await AsyncAnthropicVertex(region="us-central1").messages.create(max_tokens=16, messages=[], model="model")
+
+    request = cast("list[MockRequestCall]", respx_mock.calls)[0].request
+    assert "/projects/adc-project/locations/us-central1/" in request.url.path
+    assert request.headers["Authorization"] == "Bearer adc-token"
+
+
+@pytest.mark.respx()
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
 async def test_copy_with_new_region_sends_to_that_region(sync: bool, respx_mock: MockRouter) -> None:
     respx_mock.post(path__regex=":rawPredict$").mock(return_value=httpx2.Response(200, json={"foo": "bar"}))
 

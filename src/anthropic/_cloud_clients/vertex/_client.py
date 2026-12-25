@@ -161,6 +161,10 @@ class AnthropicVertex(BaseVertexClient[httpx2.Client, Stream[Any]], SyncAPIClien
 
     @override
     def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        if self.project_id is None:
+            # An ADC load also resolves the project; do it here, because the URL is
+            # built from it and `_prepare_request` runs after this.
+            self._ensure_access_token()
         return _prepare_options(options, project_id=self.project_id, region=self.region)
 
     @override
@@ -338,6 +342,10 @@ class AsyncAnthropicVertex(BaseVertexClient[httpx2.AsyncClient, AsyncStream[Any]
 
     @override
     async def _prepare_options(self, options: FinalRequestOptions) -> FinalRequestOptions:
+        if self.project_id is None:
+            # An ADC load also resolves the project; do it here, because the URL is
+            # built from it and `_prepare_request` runs after this.
+            await self._ensure_access_token()
         return _prepare_options(options, project_id=self.project_id, region=self.region)
 
     @override
