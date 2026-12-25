@@ -5183,6 +5183,7 @@ class AsyncMessages(AsyncAPIResource):
         billing_policy: Optional[BetaBillingPolicyParam] | Omit = omit,
         cache_control: Optional[BetaCacheControlEphemeralParam] | Omit = omit,
         max_iterations: int | Omit = omit,
+        max_concurrent_calls: int = 1,
         container: Optional[message_create_params.Container] | Omit = omit,
         context_management: Optional[BetaContextManagementConfigParam] | Omit = omit,
         diagnostics: Optional[BetaDiagnosticsParam] | Omit = omit,
@@ -5225,6 +5226,7 @@ class AsyncMessages(AsyncAPIResource):
         stream: Literal[True],
         max_iterations: int | Omit = omit,
         run_tools_eagerly: bool = False,
+        max_concurrent_calls: int = 1,
         billing_policy: Optional[BetaBillingPolicyParam] | Omit = omit,
         cache_control: Optional[BetaCacheControlEphemeralParam] | Omit = omit,
         container: Optional[message_create_params.Container] | Omit = omit,
@@ -5268,6 +5270,7 @@ class AsyncMessages(AsyncAPIResource):
         stream: bool,
         max_iterations: int | Omit = omit,
         run_tools_eagerly: bool = False,
+        max_concurrent_calls: int = 1,
         billing_policy: Optional[BetaBillingPolicyParam] | Omit = omit,
         cache_control: Optional[BetaCacheControlEphemeralParam] | Omit = omit,
         container: Optional[message_create_params.Container] | Omit = omit,
@@ -5309,6 +5312,7 @@ class AsyncMessages(AsyncAPIResource):
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset | BetaToolUnionParam],
         max_iterations: int | Omit = omit,
         run_tools_eagerly: bool = False,
+        max_concurrent_calls: int = 1,
         billing_policy: Optional[BetaBillingPolicyParam] | Omit = omit,
         cache_control: Optional[BetaCacheControlEphemeralParam] | Omit = omit,
         container: Optional[message_create_params.Container] | Omit = omit,
@@ -5347,6 +5351,10 @@ class AsyncMessages(AsyncAPIResource):
         send the full history every turn.
 
         Args:
+          max_concurrent_calls: Maximum number of concurrent function tools after a reply. Defaults to one.
+              Set above one only for tools that can safely run concurrently. Toolset members stay sequential,
+              and tools already run during streaming are not run again.
+
           run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes, instead of
               once you are done with the reply. This is optimistic: if the reply is interrupted or changes
               course, the tool may have already run, so use `runner.defer_tool_call()` to hold the calls that
@@ -5427,9 +5435,11 @@ class AsyncMessages(AsyncAPIResource):
                 ),
                 max_iterations=max_iterations if is_given(max_iterations) else None,
                 run_tools_eagerly=True,
+                max_concurrent_calls=max_concurrent_calls,
             )
         return message_thread.tool_runner(
             max_iterations=max_iterations,
+            max_concurrent_calls=max_concurrent_calls,
             stream=stream,
             extra_headers=extra_headers,
             extra_query=extra_query,

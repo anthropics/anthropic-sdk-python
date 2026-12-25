@@ -469,6 +469,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         self,
         *,
         max_iterations: int | Omit = omit,
+        max_concurrent_calls: int = 1,
         stream: Literal[False] | Omit = omit,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
@@ -481,6 +482,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         self,
         *,
         max_iterations: int | Omit = omit,
+        max_concurrent_calls: int = 1,
         stream: Literal[True],
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
@@ -493,6 +495,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         self,
         *,
         max_iterations: int | Omit = omit,
+        max_concurrent_calls: int = 1,
         stream: bool,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
@@ -504,6 +507,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         self,
         *,
         max_iterations: int | Omit = omit,
+        max_concurrent_calls: int = 1,
         stream: bool | Omit = omit,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
@@ -511,7 +515,11 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
         timeout: float | httpx2.Timeout | None | NotGiven = not_given,
     ) -> BetaAsyncToolRunner[ResponseFormatT] | BetaAsyncStreamingToolRunner[ResponseFormatT]:
         """Run the tool loop over this thread: call its `@beta_async_tool` functions whenever the model asks for one,
-        until a reply makes no tool call. The replies and tool results become part of the thread's history."""
+        until a reply makes no tool call. The replies and tool results become part of the thread's history.
+
+        Set `max_concurrent_calls` above one only for function tools that can safely run concurrently.
+        Toolset members still run in order.
+        """
         from ..tools._beta_runner import BetaAsyncToolRunner, BetaAsyncStreamingToolRunner
 
         runner_class = BetaAsyncStreamingToolRunner[ResponseFormatT] if stream else BetaAsyncToolRunner[ResponseFormatT]
@@ -521,6 +529,7 @@ class BetaAsyncMessageThread(BaseMessageThread["AsyncAnthropic", BetaAsyncRunnab
                 extra_headers=extra_headers, extra_query=extra_query, extra_body=extra_body, timeout=timeout
             ),
             max_iterations=max_iterations if is_given(max_iterations) else None,
+            max_concurrent_calls=max_concurrent_calls,
         )
 
     async def _send(self, messages: Iterable[BetaMessageParam | BetaMessage], overrides: TurnOverrides) -> BetaMessage:
