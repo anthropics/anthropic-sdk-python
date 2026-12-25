@@ -51,7 +51,8 @@ def accumulate_managed_agents_event(
       inserts the fragment as a fresh content entry; an existing index returns
       a copy with that entry appended to. An unrecognised fragment type on an
       existing index passes the entry through unchanged — deltas are
-      best-effort and the buffered final event is canonical.
+      best-effort and the buffered final event is canonical. Negative indices
+      and indices that skip content entries raise `AnthropicError`.
     - `agent.message` is the buffered final event: a copy of it is returned,
       replacing whatever the preview had accumulated.
     - Any other event, including types this SDK version does not know about,
@@ -85,6 +86,8 @@ def accumulate_managed_agents_event(
 
         # Indices arrive in order — the first delta at a new index opens the slot.
         # A gap means deltas arrived out of order or were mis-routed.
+        if idx < 0:
+            raise AnthropicError(f"event_delta index {idx} is negative")
         if idx > len(accumulated.content):
             raise AnthropicError(
                 f"event_delta index {idx} is beyond the end of content (length {len(accumulated.content)})",
