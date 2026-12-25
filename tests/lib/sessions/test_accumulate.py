@@ -104,6 +104,27 @@ def test_throws_on_an_index_gap() -> None:
         accumulate_managed_agents_event(msg, delta("evt_1", "x", 2))
 
 
+@pytest.mark.parametrize("index", [-1, -2, -3])
+@pytest.mark.parametrize("populated", [False, True])
+def test_throws_on_negative_delta_index(index: int, populated: bool) -> None:
+    msg = seed("evt_1")
+    if populated:
+        msg = fold(msg, delta("evt_1", "First", 0))
+        msg = fold(msg, delta("evt_1", "Second", 1))
+    original_content = (
+        [
+            BetaManagedAgentsTextBlock(type="text", text="First"),
+            BetaManagedAgentsTextBlock(type="text", text="Second"),
+        ]
+        if populated
+        else []
+    )
+
+    with pytest.raises(AnthropicError, match=rf"event_delta index {index} is negative"):
+        accumulate_managed_agents_event(msg, delta("evt_1", "unexpected", index))
+    assert msg.content == original_content
+
+
 def test_throws_on_event_delta_with_no_prior_snapshot() -> None:
     with pytest.raises(AnthropicError, match=r"event_delta for evt_1 received before its event_start"):
         accumulate_managed_agents_event(None, delta("evt_1", "x", 0))
