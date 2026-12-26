@@ -108,3 +108,8 @@ def test_datetime_parsing(value: Union[str, bytes, int, float], result: Union[da
             parse_datetime(value)
     else:
         assert parse_datetime(value) == result
+
+
+def test_parse_datetime_rejects_invalid_timezone_minutes() -> None:
+    with pytest.raises(ValueError, match="invalid timezone offset"):
+        parse_datetime("2026-12-08T09:30:00+05:75")
