@@ -1377,15 +1377,27 @@ class BaseAsyncToolRunner(
                 return
             ordered: dict[int, BetaToolResultBlockParam] = {}
             limiter = anyio.CapacityLimiter(self._max_concurrent_calls)
+            cancelled_error = anyio.get_cancelled_exc_class()
+            cancellation: BaseException | None = None
 
             async def run_call(index: int, tool: BetaAsyncRunnableTool, tool_use: BetaToolUseBlock) -> None:
-                async with limiter:
-                    with self._tool_use_span(self._client, tool, tool_use) as run:
-                        run.result = ordered[index] = await self._run_tool(tool, tool_use)
+                nonlocal cancellation
+                try:
+                    async with limiter:
+                        with self._tool_use_span(self._client, tool, tool_use) as run:
+                            run.result = ordered[index] = await self._run_tool(tool, tool_use)
+                except cancelled_error as exc:
+                    if cancellation is None:
+                        cancellation = exc
+                    raise
 
             async with anyio.create_task_group() as group:
                 for index, (tool, tool_use) in enumerate(pending):
                     group.start_soon(run_call, index, tool, tool_use)
+            # A task group can suppress cancellation raised by a child. Preserve the
+            # serial runner's behavior instead of reading results that were never set.
+            if cancellation is not None:
+                raise cancellation
             for index, (_, tool_use) in enumerate(pending):
                 result = ordered[index]
                 if eager_calls is not None:
