@@ -183,6 +183,10 @@ class EnvironmentWorker:
         one session thread run one at a time, unless the session has async tools.
         Then only its calls of the same agent toolset tool do, and `write` and `edit`
         count as one tool. `None` sets no limit. A value below 1 raises `ValueError`.
+      tool_timeout: Forwarded to the session tool runner — seconds before a running
+        tool call is cancelled and an error result is posted. Defaults to `TOOL_TIMEOUT`
+        (325 s). Raise this for tools that perform long-running operations such as
+        large builds or batch file processing.
       memory_sync_interval: How often (seconds) to sync the session's
         attached memory stores back while it runs — checked after each
         dispatched tool call, plus one final sync when the session ends
@@ -236,6 +240,7 @@ class EnvironmentWorker:
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None = DEFAULT_MAX_IDLE,
         max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
+        tool_timeout: float | None = None,
         memory_sync_interval: float | None = DEFAULT_MEMORY_SYNC_INTERVAL,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -256,6 +261,7 @@ class EnvironmentWorker:
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None = DEFAULT_MAX_IDLE,
         max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
+        tool_timeout: float | None = None,
         memory_sync_interval: float | None = DEFAULT_MEMORY_SYNC_INTERVAL,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -274,6 +280,7 @@ class EnvironmentWorker:
         max_file_bytes: int | None | NotGiven = not_given,
         max_idle: float | None = DEFAULT_MAX_IDLE,
         max_concurrent_calls: int | None = DEFAULT_MAX_CONCURRENT_CALLS,
+        tool_timeout: float | None = None,
         memory_sync_interval: float | None = DEFAULT_MEMORY_SYNC_INTERVAL,
         memory_sync_deletions: MemoryDeleteMode = "enabled",
         worker_id: str | None = None,
@@ -289,6 +296,7 @@ class EnvironmentWorker:
         self._max_idle = max_idle
         check_max_concurrent_calls(max_concurrent_calls)
         self._max_concurrent_calls = max_concurrent_calls
+        self._tool_timeout = tool_timeout
         if memory_sync_interval is not None:
             _check_sync_interval(memory_sync_interval)
         self._memory_sync_interval = memory_sync_interval
@@ -568,6 +576,7 @@ class WorkItemRun:
                 tools=worker._tools_for(env),
                 max_idle=worker._max_idle,
                 max_concurrent_calls=worker._max_concurrent_calls,
+                tool_timeout=worker._tool_timeout,
                 environment_key=self._client.auth_token,
                 extra_headers=worker._extra_headers,
                 send_retry_window=lambda: self.lease.ttl,
