@@ -1108,6 +1108,7 @@ class SetupFactory:
         computer: dict[str, Any] | None = None,
         browser: dict[str, Any] | None = None,
         extra_tools: list[Any] | None = None,
+        max_concurrent_calls: int | None = None,
     ) -> Setup:
         timeline: list[str] = []
         requests: list[Any] = []
@@ -1147,6 +1148,7 @@ class SetupFactory:
             tools=tools,
             stream=stream,
             **({"run_tools_eagerly": True} if run_tools_eagerly and stream else {}),
+            **({"max_concurrent_calls": max_concurrent_calls} if max_concurrent_calls is not None else {}),
         )
         return Setup(sync=self._sync, runner=runner, timeline=timeline, requests=requests, desktop=desktop)
 

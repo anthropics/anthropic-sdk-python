@@ -11,6 +11,7 @@ import os
 import json
 from typing import Any, Callable
 
+import anyio
 import pytest
 
 from anthropic import beta_tool, beta_async_tool
@@ -452,3 +453,67 @@ def defer_calls(test: Setup, *ids: str) -> Callable[[Any], None]:
                 test.runner.defer_tool_call(event.content_block)
 
     return see
+
+
+async def test_async_opt_in_keeps_eager_results_and_toolset_order(setup: SetupFactory, sync: bool) -> None:
+    if sync:
+        pytest.skip("Concurrency is opt-in only on the async runner")
+
+    test = setup(
+        [reply(call("a"), toolset_call("k1"), call("b"), toolset_call("k2")), done()],
+        computer={},
+        max_concurrent_calls=2,
+    )
+    async for stream in replies_of(test.runner):
+        async for _event in events_of(stream):
+            pass
+
+    results = results_sent(test)
+    assert [result["tool_use_id"] for result in results] == ["toolu_a", "toolu_k1", "toolu_b", "toolu_k2"]
+    assert test.timeline.count("lookup(a) STARTS") == 1
+    assert test.timeline.count("lookup(b) STARTS") == 1
+    assert test.desktop.calls == ["key", "key"]
+
+
+async def test_cancelling_stream_runner_joins_active_function_calls(setup: SetupFactory, sync: bool) -> None:
+    if sync:
+        pytest.skip("async runner only")
+
+    started: list[str] = []
+    cleaned_up: list[str] = []
+    active_pair = anyio.Event()
+
+    @beta_async_tool
+    async def measure(key: str) -> str:
+        """Wait for the enclosing runner to be cancelled."""
+        started.append(key)
+        if len(started) == 2:
+            active_pair.set()
+        try:
+            await anyio.sleep_forever()
+        finally:
+            cleaned_up.append(key)
+        return key
+
+    test = setup(
+        [
+            reply(*(toolset_call(key, name="measure", input={"key": key}, toolset_name=None) for key in "abc")),
+            done(),
+        ],
+        run_tools_eagerly=False,
+        max_concurrent_calls=2,
+        extra_tools=[measure],
+    )
+
+    async def run() -> None:
+        await test.runner.until_done()
+
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as group:
+            group.start_soon(run)
+            await active_pair.wait()
+            group.cancel_scope.cancel()
+
+    assert sorted(started) == ["a", "b"]
+    assert sorted(cleaned_up) == ["a", "b"]
+    assert len(test.requests) == 1

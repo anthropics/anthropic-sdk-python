@@ -30,6 +30,7 @@ from contextlib import (
 from collections.abc import Iterable, Sequence, Generator, AsyncGenerator
 from typing_extensions import Literal, TypedDict, override
 
+import anyio
 import httpx2
 from opentelemetry.trace import Span
 
@@ -1157,6 +1158,7 @@ class BaseAsyncToolRunner(
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset] | None,
         client: AsyncAnthropic | None,
         max_iterations: int | None,
+        max_concurrent_calls: int = 1,
     ) -> None:
         if thread is None and params is not None and tools is not None and client is not None:
             validate_output_config_conflict(params.get("output_config", omit), params.get("output_format"))
@@ -1167,6 +1169,9 @@ class BaseAsyncToolRunner(
             raise constructor_arguments_error(thread=thread, params=params, tools=tools, client=client)
 
         super().__init__(thread=thread, options=options, tools=tools or (), max_iterations=max_iterations)
+        if max_concurrent_calls < 1:
+            raise ValueError("max_concurrent_calls must be at least 1")
+        self._max_concurrent_calls = max_concurrent_calls
         self._iterator = self.__run__()
         self._last_message: (
             Callable[[], Coroutine[None, None, ParsedBetaMessage[ResponseFormatT]]]
@@ -1365,8 +1370,50 @@ class BaseAsyncToolRunner(
         available = self._available_tool_names()
         failed_toolsets: set[str] = set()  # a toolset whose member failed this turn: its later members are not run
         eager_calls = self._eager_tool_calls
+        pending: list[tuple[BetaAsyncRunnableTool, BetaToolUseBlock]] = []
+
+        async def flush_function_calls() -> None:
+            if not pending:
+                return
+            ordered: dict[int, BetaToolResultBlockParam] = {}
+            limiter = anyio.CapacityLimiter(self._max_concurrent_calls)
+            cancelled_error = anyio.get_cancelled_exc_class()
+            cancellation: BaseException | None = None
+
+            async def run_call(index: int, tool: BetaAsyncRunnableTool, tool_use: BetaToolUseBlock) -> None:
+                nonlocal cancellation
+                try:
+                    async with limiter:
+                        with self._tool_use_span(self._client, tool, tool_use) as run:
+                            run.result = ordered[index] = await self._run_tool(tool, tool_use)
+                except cancelled_error as exc:
+                    if cancellation is None:
+                        cancellation = exc
+                    raise
+
+            async with anyio.create_task_group() as group:
+                for index, (tool, tool_use) in enumerate(pending):
+                    group.start_soon(run_call, index, tool, tool_use)
+            # A task group can suppress cancellation raised by a child. Preserve the
+            # serial runner's behavior instead of reading results that were never set.
+            if cancellation is not None:
+                raise cancellation
+            for index, (_, tool_use) in enumerate(pending):
+                result = ordered[index]
+                if eager_calls is not None:
+                    eager_calls.record(tool_use, result)
+                results.append(result)
+            pending.clear()
 
         for tool_use in tool_use_blocks:
+            if self._max_concurrent_calls > 1:
+                tool = tools_by_name.get(tool_use.name) if tool_use.name in available else None
+                if tool_use.toolset_name is None and tool is not None and self._known_result(tool_use) is None:
+                    pending.append((tool, tool_use))
+                    continue
+                # Preserve the existing ordering and failure semantics at toolset boundaries.
+                await flush_function_calls()
+
             if tool_use.toolset_name is not None:
                 if tool_use.toolset_name in failed_toolsets:
                     results.append(not_executed_result(tool_use))
@@ -1414,6 +1461,7 @@ class BaseAsyncToolRunner(
 
             results.append(result)
 
+        await flush_function_calls()
         return {"role": "user", "content": results}
 
     async def _run_tool(self, tool: BetaAsyncRunnableTool, tool_use: BetaToolUseBlock) -> BetaToolResultBlockParam:
@@ -1456,6 +1504,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         thread: BetaAsyncMessageThread[ResponseFormatT],
         options: TurnOverrides,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
     ) -> None: ...
 
     @overload
@@ -1467,6 +1516,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset],
         client: AsyncAnthropic,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
     ) -> None: ...
 
     def __init__(
@@ -1478,6 +1528,7 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset] | None = None,
         client: AsyncAnthropic | None = None,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
         `params`. Pass either `thread`, or `params`, `tools` and `client`.
@@ -1489,9 +1540,16 @@ class BetaAsyncToolRunner(BaseAsyncToolRunner[ParsedBetaMessage[ResponseFormatT]
             tools: The tools and toolsets to run.
             client: The client that sends the requests.
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
+            max_concurrent_calls: Maximum number of concurrent function tools in a reply. Defaults to one.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            max_concurrent_calls=max_concurrent_calls,
         )
 
     @override
@@ -1512,6 +1570,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         thread: BetaAsyncMessageThread[ResponseFormatT],
         options: TurnOverrides,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
         run_tools_eagerly: bool = False,
     ) -> None: ...
 
@@ -1524,6 +1583,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset],
         client: AsyncAnthropic,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
         run_tools_eagerly: bool = False,
     ) -> None: ...
 
@@ -1536,6 +1596,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         tools: Iterable[BetaAsyncRunnableTool | BetaAsyncRunnableToolset] | None = None,
         client: AsyncAnthropic | None = None,
         max_iterations: int | None = None,
+        max_concurrent_calls: int = 1,
         run_tools_eagerly: bool = False,
     ) -> None:
         """Run the tool loop over `thread`, or over the thread that `client.beta.messages.tool_runner()` makes for
@@ -1548,11 +1609,18 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
             tools: The tools and toolsets to run.
             client: The client that sends the requests.
             max_iterations: How many replies the loop asks for at most. There is no limit by default.
+            max_concurrent_calls: Maximum number of concurrent function tools in a reply. Defaults to one.
             run_tools_eagerly: Run each tool as soon as its call is complete, before the reply finishes. See
                 `client.beta.messages.tool_runner()`.
         """
         super().__init__(
-            thread=thread, params=params, options=options, tools=tools, client=client, max_iterations=max_iterations
+            thread=thread,
+            params=params,
+            options=options,
+            tools=tools,
+            client=client,
+            max_iterations=max_iterations,
+            max_concurrent_calls=max_concurrent_calls,
         )
         self._run_tools_eagerly = run_tools_eagerly
 
