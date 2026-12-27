@@ -9,8 +9,8 @@ from opentelemetry import trace
 from opentelemetry.trace import Status, SpanKind, StatusCode
 
 from ._utils import get
-from ._content import tool_result_content, set_content_attributes
 from ..._utils import is_list
+from ._content import tool_result_content, set_content_attributes
 from ..._tracing import ERROR_TYPE, dig, attribute_value, set_error_status
 from ._attributes import attributes
 from ...types.beta import BetaToolResultBlockParam
@@ -83,9 +83,7 @@ def record_tool_runner_message_usage(
             if isinstance((v := attribute_value(dig(entry, path), "integer")), int)
         ]
         out_vals = [
-            v
-            for entry in entries
-            if isinstance((v := attribute_value(dig(entry, ("output_tokens",)), "integer")), int)
+            v for entry in entries if isinstance((v := attribute_value(dig(entry, ("output_tokens",)), "integer")), int)
         ]
         if in_vals:
             totals[0] = (totals[0] or 0) + sum(in_vals)

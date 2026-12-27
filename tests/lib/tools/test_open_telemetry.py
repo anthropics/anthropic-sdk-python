@@ -1007,6 +1007,36 @@ class TestToolRunnerSpans:
         assert attributes(tool_runner_span)["gen_ai.usage.output_tokens"] == 8
 
     @pytest.mark.respx(base_url=base_url)
+    def test_closing_a_streaming_runner_early_does_not_drain_or_run_eager_tools(
+        self, spans: Spans, respx_mock: MockRouter
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(side_effect=[sse(tool_use_message())])
+        client = Anthropic(base_url=base_url, api_key="key", open_telemetry=spans.option())
+
+        cities: list[str] = []
+
+        def get_weather(city: str) -> str:
+            cities.append(city)
+            return city
+
+        runner = client.beta.messages.tool_runner(
+            max_tokens=1024,
+            model="claude-test",
+            tools=[beta_tool(get_weather)],
+            messages=[{"role": "user", "content": "What is the weather in SF?"}],
+            stream=True,
+            run_tools_eagerly=True,
+        )
+        stream = next(iter(runner))
+        next(iter(stream))
+        runner.close()
+
+        assert cities == []
+        tool_runner_span = spans.one("anthropic.messages.tool_runner")
+        assert attributes(tool_runner_span)["gen_ai.usage.input_tokens"] == 3
+        assert "gen_ai.usage.output_tokens" not in attributes(tool_runner_span)
+
+    @pytest.mark.respx(base_url=base_url)
     def test_output_type_is_json_when_the_runner_sets_a_json_output_format(
         self, spans: Spans, respx_mock: MockRouter
     ) -> None:

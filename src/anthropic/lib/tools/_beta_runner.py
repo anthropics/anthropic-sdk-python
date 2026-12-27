@@ -72,6 +72,7 @@ from ..threads._params import ThreadFields, RunnableToolT, TurnOverrides, turn_o
 from ._toolsets._errors import ToolsetsFixedError, ToolsetContractError
 from .._parse._transform import validate_output_config_conflict
 from .._stainless_helpers import helper_header, stainless_helper_header
+from .._tracing._response import without_message_delta_fields
 from ._toolsets._runnable import (
     TOOLSET_CLASSES,
     BetaRunnableToolset,
@@ -772,13 +773,16 @@ class BaseSyncToolRunner(
                         record_tool_runner_message_usage(self._tool_runner_usage, message)
                         recorded_usage = True
                 except GeneratorExit:
-                    if self._tool_runner_span is not None and not recorded_usage:
-                        try:
-                            msg = self._get_last_message()
-                        except Exception:
-                            msg = None
+                    if (
+                        self._tool_runner_span is not None
+                        and not recorded_usage
+                        and isinstance(item, BetaMessageStream)
+                    ):
+                        stream = cast("BetaMessageStream[ResponseFormatT]", item)
+                        msg = stream._current_snapshot_or_none()
                         if msg is not None:
-                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                            recorded = without_message_delta_fields(msg) if msg.stop_reason is None else msg
+                            record_tool_runner_message_usage(self._tool_runner_usage, recorded)
                     raise
 
             stop_reason = message.stop_reason
@@ -1261,7 +1265,7 @@ class BaseAsyncToolRunner(
 
     async def __run__(self) -> AsyncGenerator[RunnerItemT, None]:
         tool_runner_span = self._start_tool_runner_span(self._client)
-        self._tool_runner_usage = [None, None]
+        self._tool_runner_usage: list[int | None] = [None, None]
         steps = self._steps()
         try:
             try:
@@ -1322,13 +1326,16 @@ class BaseAsyncToolRunner(
                         record_tool_runner_message_usage(self._tool_runner_usage, message)
                         recorded_usage = True
                 except GeneratorExit:
-                    if self._tool_runner_span is not None and not recorded_usage:
-                        try:
-                            msg = await self._get_last_message()
-                        except Exception:
-                            msg = None
+                    if (
+                        self._tool_runner_span is not None
+                        and not recorded_usage
+                        and isinstance(item, BetaAsyncMessageStream)
+                    ):
+                        stream = cast("BetaAsyncMessageStream[ResponseFormatT]", item)
+                        msg = stream._current_snapshot_or_none()
                         if msg is not None:
-                            record_tool_runner_message_usage(self._tool_runner_usage, msg)
+                            recorded = without_message_delta_fields(msg) if msg.stop_reason is None else msg
+                            record_tool_runner_message_usage(self._tool_runner_usage, recorded)
                     raise
 
             stop_reason = message.stop_reason
