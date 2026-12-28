@@ -40,8 +40,10 @@ class ThreadMessageStreamManager(BetaMessageStreamManager[ResponseFormatT]):
     def __enter__(self) -> BetaMessageStream[ResponseFormatT]:
         self._stream = super().__enter__()
         self._turn_ended = False
-        self._stream._iterator = self._end_turn_after(self._stream._iterator)
-        return self._stream
+        stream = self._stream
+        stream._on_close = lambda: _end_turn(self, stream)
+        stream._iterator = self._end_turn_after(stream, stream._iterator)
+        return stream
 
     @override
     def __exit__(
@@ -53,17 +55,17 @@ class ThreadMessageStreamManager(BetaMessageStreamManager[ResponseFormatT]):
         try:
             super().__exit__(exc_type, exc, exc_tb)
         finally:
-            _end_turn(self)
+            _end_turn(self, self._stream)
 
     def _end_turn_after(
-        self, events: Iterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]
+        self,
+        stream: BetaMessageStream[ResponseFormatT],
+        events: Iterator[ParsedBetaMessageStreamEvent[ResponseFormatT]],
     ) -> Iterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
-        stream = self._stream
         try:
             yield from events
         finally:
-            if stream is self._stream:
-                _end_turn(self)
+            _end_turn(self, stream)
 
 
 class AsyncThreadMessageStreamManager(BetaAsyncMessageStreamManager[ResponseFormatT]):
@@ -85,8 +87,10 @@ class AsyncThreadMessageStreamManager(BetaAsyncMessageStreamManager[ResponseForm
     @override
     async def __aenter__(self) -> BetaAsyncMessageStream[ResponseFormatT]:
         self._stream = await super().__aenter__()
-        self._stream._iterator = self._end_turn_after(self._stream._iterator)
-        return self._stream
+        stream = self._stream
+        stream._on_close = lambda: _end_turn(self, stream)
+        stream._iterator = self._end_turn_after(stream, stream._iterator)
+        return stream
 
     @override
     async def __aexit__(
@@ -98,28 +102,32 @@ class AsyncThreadMessageStreamManager(BetaAsyncMessageStreamManager[ResponseForm
         try:
             await super().__aexit__(exc_type, exc, exc_tb)
         finally:
-            _end_turn(self)
+            _end_turn(self, self._stream)
 
     async def _end_turn_after(
-        self, events: AsyncIterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]
+        self,
+        stream: BetaAsyncMessageStream[ResponseFormatT],
+        events: AsyncIterator[ParsedBetaMessageStreamEvent[ResponseFormatT]],
     ) -> AsyncIterator[ParsedBetaMessageStreamEvent[ResponseFormatT]]:
         try:
             async for event in events:
                 yield event
         finally:
-            _end_turn(self)
+            _end_turn(self, stream)
 
 
-def _end_turn(manager: ThreadMessageStreamManager[Any] | AsyncThreadMessageStreamManager[Any]) -> None:
+def _end_turn(
+    manager: ThreadMessageStreamManager[Any] | AsyncThreadMessageStreamManager[Any],
+    stream: BetaMessageStream[Any] | BetaAsyncMessageStream[Any],
+) -> None:
     """Record the stream and free the thread, unless the turn has ended already: the whole reply if the stream reached
     `message_stop`, the partial reply and a new thread if it ended after `message_start`, and nothing if it ended
     before that."""
-    if manager._turn_ended:
+    if manager._turn_ended or stream is not manager._stream:
         return
     manager._turn_ended = True
     state = manager._thread._state
     try:
-        stream = manager._stream
         snapshot = stream._current_snapshot_or_none()
         if snapshot is not None:
             if stream._message_complete:

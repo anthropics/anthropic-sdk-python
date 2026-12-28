@@ -918,6 +918,25 @@ class TestAsyncMessageThread:
         assert final.id == thread.previous_message_id == "msg_a"
         assert roles(thread.messages) == ["user", "assistant"]
 
+    @pytest.mark.parametrize("read_first_delta", [False, True])
+    async def test_closing_the_stream_directly_frees_the_thread(
+        self, respx_mock: MockRouter, read_first_delta: bool
+    ) -> None:
+        queue_responses(respx_mock, async_stream_response("msg_a", "one two"), message_response("msg_b"))
+        thread = make_async_thread()
+        async with thread.stream(user("Count")) as stream:
+            if read_first_delta:
+                assert await anext(stream.text_stream) == "one"
+            await stream.close()
+            assert stream.response.is_closed
+            await thread.send(user("Follow-up"))
+
+        sent = request_bodies(respx_mock)[1]["messages"]
+        assert sent == (
+            [user("Count"), assistant("one"), user("Follow-up")] if read_first_delta else [user("Follow-up")]
+        )
+        assert thread.previous_message_id == "msg_b"
+
     @pytest.mark.parametrize("how", ["break", "close"])
     async def test_a_stream_that_ends_early_records_the_partial_reply_and_starts_a_new_thread(
         self, respx_mock: MockRouter, how: str
