@@ -58,6 +58,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
+        self._on_close: Callable[[], None] | None = None
         self._iterator = self.__stream__()
         self._message_complete = False
         self._completed_blocks = 0
@@ -102,7 +103,12 @@ class BetaMessageStream(Generic[ResponseFormatT]):
 
         Automatically called if the response body is read to completion.
         """
-        self._raw_stream.close()
+        try:
+            self._raw_stream.close()
+        finally:
+            callback, self._on_close = self._on_close, None
+            if callback is not None:
+                callback()
 
     def get_final_message(self) -> ParsedBetaMessage[ResponseFormatT]:
         """Waits until the stream has been read to completion and returns
@@ -235,6 +241,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         output_format: ResponseFormatT | NotGiven,
     ) -> None:
         self._raw_stream = raw_stream
+        self._on_close: Callable[[], None] | None = None
         self._iterator = self.__stream__()
         self._message_complete = False
         self._completed_blocks = 0
@@ -279,7 +286,12 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
 
         Automatically called if the response body is read to completion.
         """
-        await self._raw_stream.close()
+        try:
+            await self._raw_stream.close()
+        finally:
+            callback, self._on_close = self._on_close, None
+            if callback is not None:
+                callback()
 
     async def get_final_message(self) -> ParsedBetaMessage[ResponseFormatT]:
         """Waits until the stream has been read to completion and returns

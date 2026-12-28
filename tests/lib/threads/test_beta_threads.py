@@ -1784,6 +1784,23 @@ class TestMessageThread:
         assert request_bodies(respx_mock)[1]["messages"] == [user("While you were out")]
         assert roles(thread.messages) == ["user", "assistant", "user", "assistant"]
 
+    @pytest.mark.parametrize("read_first_delta", [False, True])
+    def test_closing_the_stream_directly_frees_the_thread(self, respx_mock: MockRouter, read_first_delta: bool) -> None:
+        queue_responses(respx_mock, stream_response("msg_a", "one two"), message_response("msg_b"))
+        thread = make_thread()
+        with thread.stream(user("Count")) as stream:
+            if read_first_delta:
+                assert next(stream.text_stream) == "one"
+            stream.close()
+            assert stream.response.is_closed
+            thread.send(user("Follow-up"))
+
+        sent = request_bodies(respx_mock)[1]["messages"]
+        assert sent == (
+            [user("Count"), assistant("one"), user("Follow-up")] if read_first_delta else [user("Follow-up")]
+        )
+        assert thread.previous_message_id == "msg_b"
+
     @pytest.mark.parametrize("how", ["break", "close"])
     def test_a_stream_that_ends_early_records_the_partial_reply_and_starts_a_new_thread(
         self, respx_mock: MockRouter, how: str, caplog: pytest.LogCaptureFixture
