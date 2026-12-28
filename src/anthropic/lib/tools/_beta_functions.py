@@ -5,6 +5,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Union, Generic, TypeVar, Callable, Iterable, Coroutine, cast, overload
 from inspect import isawaitable, isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
+from functools import partial
 from traceback import walk_tb
 from collections.abc import Awaitable
 from typing_extensions import Literal, TypeAlias, override
@@ -107,6 +108,17 @@ class BetaAsyncBuiltinFunctionTool(ABC):
         return name
 
 
+def _partial_for_validation(func: Callable[..., Any]) -> partial[Any] | None:
+    if not isinstance(func, partial):
+        return None
+    bound = cast("partial[Any]", func)
+    # update_wrapper exposes the unbound signature to Pydantic. Only rebuild
+    # plain partials: subclasses can override __call__ and carry their own state.
+    if type(bound) is partial and "__wrapped__" in vars(bound) and "__signature__" not in vars(bound):
+        return partial(bound.func, *bound.args, **bound.keywords)
+    return bound
+
+
 class BaseFunctionTool(Generic[CallableT]):
     func: CallableT
     """The function this tool is wrapping"""
@@ -166,8 +178,13 @@ class BaseFunctionTool(Generic[CallableT]):
             raise RuntimeError("Tool functions are only supported with Pydantic v2")
 
         self.func = func
-        self._func_with_validate = pydantic.validate_call(func)
-        self.name = name or func.__name__
+        self._partial = _partial_for_validation(func)
+        self._func_with_validate = pydantic.validate_call(self._partial if self._partial is not None else func)
+        self.name = (
+            name
+            or getattr(func, "__name__", None)
+            or (func.func.__name__ if isinstance(func, partial) else func.__name__)
+        )
         self._defer_loading = defer_loading
         self._cache_control = cache_control
         self._allowed_callers = allowed_callers
@@ -211,7 +228,12 @@ class BaseFunctionTool(Generic[CallableT]):
 
     @cached_property
     def _parsed_docstring(self) -> docstring_parser.Docstring:
-        return docstring_parser.parse(self.func.__doc__ or "")
+        func = self.func
+        docstring = func.__doc__
+        if isinstance(func, partial) and docstring == partial.__doc__:
+            partial_func = cast("partial[Any]", func)
+            docstring = partial_func.func.__doc__
+        return docstring_parser.parse(docstring or "")
 
     def _get_description_from_docstring(self) -> str:
         """Extract description from parsed docstring."""
@@ -267,6 +289,10 @@ class BaseFunctionTool(Generic[CallableT]):
 
     @cached_property
     def _adapter(self) -> TypeAdapter[Any]:
+        # A validated partial's wrapper lacks the wrapped function's annotations.
+        # Use the same bound signature for the schema and call validation.
+        if self._partial is not None:
+            return TypeAdapter(self._partial)
         return TypeAdapter(self._func_with_validate)
 
     def _invalid_arguments_message(self, exc: pydantic.ValidationError) -> str:
