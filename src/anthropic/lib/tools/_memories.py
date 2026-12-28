@@ -722,41 +722,45 @@ class SessionMemoryStores:
                 remote = await self._list_and_settle(store)
             else:
                 remote = {rel: memory for rel in dirty if (memory := store.last_synced(rel)) is not None}
-            limiter = anyio.CapacityLimiter(_UPLOAD_CONCURRENCY)
+            to_upload: list[str] = []
+            for rel in sorted(dirty):
+                local_sha = dirty[rel]
+                base_sha = store.baseline.get(rel)
+                existing = remote.get(rel)
+                if local_sha == base_sha:
+                    # Listed only for its unsettled send, which never
+                    # landed: the file holds nothing the server lacks.
+                    unsent.discard(rel)
+                    continue
+                if existing is not None and existing.content_sha256 == local_sha:
+                    store.baseline[rel] = local_sha
+                    unsent.discard(rel)
+                    continue
+                if existing is not None and existing.content_sha256 != base_sha:
+                    # A push-only pass cannot pull the winner over the file.
+                    log.warning(
+                        "memory changed both locally and remotely; the flush leaves the "
+                        "remote version path=%s memory_store_id=%s",
+                        rel,
+                        store.memory_store_id,
+                    )
+                    store.upload_errors[rel, local_sha] = CHANGED_BY_ANOTHER_SESSION
+                    unsent.discard(rel)
+                    continue
+                to_upload.append(rel)
 
-            async def upload_one(rel: str, local_sha: str, existing: BetaManagedAgentsMemory | None) -> None:
-                async with limiter:
-                    sha = await self._upload(store, rel, local_sha, existing=existing)
+            pending = iter(to_upload)
+
+            async def upload_files() -> None:
+                for rel in pending:
+                    sha = await self._upload(store, rel, dirty[rel], existing=remote.get(rel))
                     unsent.discard(rel)
                     if sha is not None:
                         store.baseline[rel] = sha
 
             async with anyio.create_task_group() as tg:
-                for rel in sorted(dirty):
-                    local_sha = dirty[rel]
-                    base_sha = store.baseline.get(rel)
-                    existing = remote.get(rel)
-                    if local_sha == base_sha:
-                        # Listed only for its unsettled send, which never
-                        # landed: the file holds nothing the server lacks.
-                        unsent.discard(rel)
-                        continue
-                    if existing is not None and existing.content_sha256 == local_sha:
-                        store.baseline[rel] = local_sha
-                        unsent.discard(rel)
-                        continue
-                    if existing is not None and existing.content_sha256 != base_sha:
-                        # A push-only pass cannot pull the winner over the file.
-                        log.warning(
-                            "memory changed both locally and remotely; the flush leaves the "
-                            "remote version path=%s memory_store_id=%s",
-                            rel,
-                            store.memory_store_id,
-                        )
-                        store.upload_errors[rel, local_sha] = CHANGED_BY_ANOTHER_SESSION
-                        unsent.discard(rel)
-                        continue
-                    tg.start_soon(upload_one, rel, local_sha, existing)
+                for _ in range(min(_UPLOAD_CONCURRENCY, len(to_upload))):
+                    tg.start_soon(upload_files)
             if not must_list and dirty.keys() & store.sent_shas.keys():
                 await self._flush_store(store)
         except Exception as e:
@@ -992,30 +996,29 @@ class SessionMemoryStores:
         """
         if not pulls:
             return
-        limiter = anyio.CapacityLimiter(_FETCH_CONCURRENCY)
+        pending = iter(pulls)
 
-        async def pull_one(rel: str, listed: BetaManagedAgentsMemory) -> None:
-            # The write stays inside the limiter so a slow disk cannot let
-            # fetched bodies pile up beyond the concurrency bound.
-            async with limiter:
+        async def pull_files() -> None:
+            # Finish each disk write before taking another file so fetched bodies stay bounded too.
+            for rel, listed in pending:
                 try:
                     item = await self._client.beta.memory_stores.memories.retrieve(
                         listed.id, memory_store_id=store.memory_store_id, view="full", timeout=REQUEST_TIMEOUT
                     )
                 except Exception as e:
                     if isinstance(e, APIStatusError) and e.status_code == 404:
-                        return
+                        continue
                     log.warning(
                         "failed to fetch memory content path=%s memory_store_id=%s: %s", rel, store.memory_store_id, e
                     )
-                    return
+                    continue
                 if await self._write(store, rel, item.content or ""):
                     store.baseline[rel] = item.content_sha256
                     store.to_restore.discard(rel)
 
         async with anyio.create_task_group() as tg:
-            for rel, listed in pulls:
-                tg.start_soon(pull_one, rel, listed)
+            for _ in range(min(_FETCH_CONCURRENCY, len(pulls))):
+                tg.start_soon(pull_files)
 
     async def _list_memories(
         self,
