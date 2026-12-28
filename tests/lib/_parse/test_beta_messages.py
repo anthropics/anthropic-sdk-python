@@ -1,12 +1,58 @@
 import json
-from typing import Any, cast
+from typing import Any, Dict, cast
 
+import httpx2
 import pytest
+from respx import MockRouter
 from pydantic import BaseModel
 from inline_snapshot import external, snapshot
 
-from anthropic import AnthropicError, AsyncAnthropic, _compat
+from anthropic import Anthropic, AnthropicError, AsyncAnthropic, _compat
+from anthropic.types.beta import BetaMessage
 from anthropic.types.beta.parsed_beta_message import ParsedBetaMessage
+
+CUSTOM_PARSE_MESSAGE = {
+    "id": "msg_test",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model",
+    "content": [{"type": "text", "text": "Hello!"}],
+    "stop_reason": "end_turn",
+    "stop_sequence": None,
+    "usage": {"input_tokens": 1, "output_tokens": 1},
+}
+
+
+@pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+@pytest.mark.parametrize("parse_to", [Dict[str, Any], str])
+def test_raw_response_custom_parse_type(client: Anthropic, respx_mock: MockRouter, parse_to: type[Any]) -> None:
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=CUSTOM_PARSE_MESSAGE))
+    response = client.beta.messages.with_raw_response.parse(
+        model="test-model", max_tokens=16, messages=[{"role": "user", "content": "Hello"}]
+    )
+
+    custom = response.parse(to=parse_to)
+    assert (json.loads(custom) if parse_to is str else custom) == CUSTOM_PARSE_MESSAGE
+    parsed = response.parse(to=BetaMessage)
+    assert isinstance(parsed, ParsedBetaMessage)
+    assert response.parse() is parsed
+
+
+@pytest.mark.skipif(_compat.PYDANTIC_V1, reason="structured outputs not supported with pydantic v1")
+@pytest.mark.parametrize("parse_to", [Dict[str, Any], str])
+async def test_async_raw_response_custom_parse_type(
+    async_client: AsyncAnthropic, respx_mock: MockRouter, parse_to: type[Any]
+) -> None:
+    respx_mock.post("/v1/messages").mock(return_value=httpx2.Response(200, json=CUSTOM_PARSE_MESSAGE))
+    response = await async_client.beta.messages.with_raw_response.parse(
+        model="test-model", max_tokens=16, messages=[{"role": "user", "content": "Hello"}]
+    )
+
+    custom = await response.parse(to=parse_to)
+    assert (json.loads(custom) if parse_to is str else custom) == CUSTOM_PARSE_MESSAGE
+    parsed = await response.parse(to=BetaMessage)
+    assert isinstance(parsed, ParsedBetaMessage)
+    assert await response.parse() is parsed
 
 
 @pytest.mark.skipif(_compat.PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
