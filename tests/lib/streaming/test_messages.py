@@ -274,10 +274,18 @@ def gc_disabled() -> Iterator[None]:
         gc.enable()
 
 
+def stream_with_completion_signal(signal: str) -> str:
+    prefix, _, tail = load_fixture("basic_response.txt").partition("event: message_delta")
+    delta, _, stop = tail.partition("event: message_stop")
+    if signal == "message_stop":
+        return prefix + "event: message_stop" + stop.rstrip() + "\n\n"
+    return prefix + "event: message_delta" + delta.replace('"end_turn"', f'"{signal}"')
+
+
 class TestSyncMessages:
     @pytest.mark.parametrize("beta", [False, True])
     def test_final_message_rejects_truncated_stream(self, respx_mock: MockRouter, beta: bool) -> None:
-        prefix, _, _ = load_fixture("basic_response.txt").partition("event: content_block_stop")
+        prefix, _, _ = load_fixture("basic_response.txt").partition("event: message_delta")
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, text=prefix)
         )
@@ -288,6 +296,20 @@ class TestSyncMessages:
             with pytest.raises(RuntimeError, match="message stream ended"):
                 stream.get_final_message()
             assert stream.current_message_snapshot.content[0].type == "text"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.parametrize("signal", ["message_stop", "end_turn", "tool_use"])
+    def test_final_text_accepts_single_completion_signal(self, respx_mock: MockRouter, beta: bool, signal: str) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, text=stream_with_completion_signal(signal))
+        )
+        messages = sync_client.beta.messages if beta else sync_client.messages
+        with messages.stream(
+            model="claude-sonnet-4-5", max_tokens=1024, messages=[{"role": "user", "content": "hello"}]
+        ) as stream:
+            assert stream.get_final_text() == "Hello there!"
+            if signal != "message_stop":
+                assert stream.get_final_message().stop_reason == signal
 
     @pytest.mark.respx(base_url=base_url)
     def test_basic_response(self, respx_mock: MockRouter) -> None:
@@ -599,7 +621,7 @@ class TestSyncMessages:
 class TestAsyncMessages:
     @pytest.mark.parametrize("beta", [False, True])
     async def test_final_text_rejects_truncated_stream(self, respx_mock: MockRouter, beta: bool) -> None:
-        prefix, _, _ = load_fixture("basic_response.txt").partition("event: content_block_stop")
+        prefix, _, _ = load_fixture("basic_response.txt").partition("event: message_delta")
         respx_mock.post("/v1/messages").mock(
             return_value=httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, text=prefix)
         )
@@ -610,6 +632,22 @@ class TestAsyncMessages:
             with pytest.raises(RuntimeError, match="message stream ended"):
                 await stream.get_final_text()
             assert stream.current_message_snapshot.content[0].type == "text"
+
+    @pytest.mark.parametrize("beta", [False, True])
+    @pytest.mark.parametrize("signal", ["message_stop", "end_turn", "tool_use"])
+    async def test_final_text_accepts_single_completion_signal(
+        self, respx_mock: MockRouter, beta: bool, signal: str
+    ) -> None:
+        respx_mock.post("/v1/messages").mock(
+            return_value=httpx2.Response(200, text=stream_with_completion_signal(signal))
+        )
+        messages = async_client.beta.messages if beta else async_client.messages
+        async with messages.stream(
+            model="claude-sonnet-4-5", max_tokens=1024, messages=[{"role": "user", "content": "hello"}]
+        ) as stream:
+            assert await stream.get_final_text() == "Hello there!"
+            if signal != "message_stop":
+                assert (await stream.get_final_message()).stop_reason == signal
 
     @pytest.mark.asyncio
     @pytest.mark.respx(base_url=base_url)
