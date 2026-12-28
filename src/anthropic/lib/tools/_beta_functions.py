@@ -108,6 +108,17 @@ class BetaAsyncBuiltinFunctionTool(ABC):
         return name
 
 
+def _partial_for_validation(func: Callable[..., Any]) -> partial[Any] | None:
+    if not isinstance(func, partial):
+        return None
+    bound = cast("partial[Any]", func)
+    # update_wrapper exposes the unbound signature to Pydantic. Only rebuild
+    # plain partials: subclasses can override __call__ and carry their own state.
+    if type(bound) is partial and "__wrapped__" in vars(bound) and "__signature__" not in vars(bound):
+        return partial(bound.func, *bound.args, **bound.keywords)
+    return bound
+
+
 class BaseFunctionTool(Generic[CallableT]):
     func: CallableT
     """The function this tool is wrapping"""
@@ -167,7 +178,8 @@ class BaseFunctionTool(Generic[CallableT]):
             raise RuntimeError("Tool functions are only supported with Pydantic v2")
 
         self.func = func
-        self._func_with_validate = pydantic.validate_call(func)
+        self._partial = _partial_for_validation(func)
+        self._func_with_validate = pydantic.validate_call(self._partial if self._partial is not None else func)
         self.name = (
             name
             or getattr(func, "__name__", None)
@@ -278,10 +290,9 @@ class BaseFunctionTool(Generic[CallableT]):
     @cached_property
     def _adapter(self) -> TypeAdapter[Any]:
         # A validated partial's wrapper lacks the wrapped function's annotations.
-        # Let Pydantic inspect the original partial and its bound arguments.
-        func = self.func
-        if isinstance(func, partial):
-            return TypeAdapter(cast("partial[Any]", func))
+        # Use the same bound signature for the schema and call validation.
+        if self._partial is not None:
+            return TypeAdapter(self._partial)
         return TypeAdapter(self._func_with_validate)
 
     def _invalid_arguments_message(self, exc: pydantic.ValidationError) -> str:

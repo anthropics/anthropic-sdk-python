@@ -41,7 +41,7 @@ class TestFunctionTool:
         # invalid types should be allowed because __call__ should just be the original function
         assert function_tool(location=cast(Any, 1)) == "Weather in 1 is 20 degrees celsius"
 
-    @pytest.mark.parametrize("metadata_source", ["inferred", "explicit", "partial"])
+    @pytest.mark.parametrize("metadata_source", ["inferred", "explicit", "partial", "wrapped"])
     def test_partial_function_preserves_bound_arguments(self, metadata_source: str) -> None:
         def greet(prefix: str, name: str, suffix: str = ".") -> str:
             """Greet a person.
@@ -54,7 +54,9 @@ class TestFunctionTool:
             return f"{prefix} {name}{suffix}"
 
         bound = functools.partial(greet, "Hello", suffix="!")
-        if metadata_source == "partial":
+        if metadata_source == "wrapped":
+            functools.update_wrapper(bound, greet)
+        if metadata_source in ("partial", "wrapped"):
             vars(bound)["__name__"] = "custom_greeting"
             bound.__doc__ = """Custom greeting.
 
@@ -68,6 +70,9 @@ class TestFunctionTool:
             else beta_tool(bound)
         )
 
+        if metadata_source == "wrapped":
+            assert vars(bound)["__wrapped__"] is greet
+            assert function_tool.func is bound
         assert function_tool.name == ("greet" if metadata_source == "inferred" else "custom_greeting")
         assert function_tool.description == ("Greet a person." if metadata_source == "inferred" else "Custom greeting.")
         assert function_tool.input_schema == {
@@ -89,8 +94,11 @@ class TestFunctionTool:
         with pytest.raises(ValueError, match="Invalid arguments for function"):
             function_tool.call({})
 
+    @pytest.mark.parametrize("wrapped", [False, True])
     @pytest.mark.parametrize("explicit_metadata", [False, True])
-    async def test_partial_async_function_preserves_bound_arguments(self, explicit_metadata: bool) -> None:
+    async def test_partial_async_function_preserves_bound_arguments(
+        self, explicit_metadata: bool, wrapped: bool
+    ) -> None:
         async def greet(prefix: str, name: str, suffix: str = ".") -> str:
             """Greet a person asynchronously.
 
@@ -102,6 +110,8 @@ class TestFunctionTool:
             return f"{prefix} {name}{suffix}"
 
         bound = functools.partial(greet, "Hello", suffix="!")
+        if wrapped:
+            functools.update_wrapper(bound, greet)
         function_tool = (
             beta_async_tool(bound, name="custom_greeting", description="Custom greeting.")
             if explicit_metadata
