@@ -13,7 +13,7 @@ from ..._compat import get_model_fields
 from ..._models import construct_type_unchecked
 from ..._response import APIResponse, AsyncAPIResponse
 from ..._streaming import Stream, AsyncStream, ServerSentEvent
-from ...types.beta import BetaMessage, BetaRawMessageStreamEvent
+from ...types.beta import BetaMessage, BetaRawMessageDeltaEvent, BetaRawMessageStreamEvent
 from .._resumption import to_incomplete_content
 from ..._exceptions import APIConnectionError
 from ._resumed_turn import ResumedTurn
@@ -159,6 +159,10 @@ class StreamPart:
         if message.get("stop_reason") is None:
             return []
 
+        if message["content"]:
+            # A whole block replaces the held partial block; there are no deltas to extend it.
+            self._repeats_held_block = False
+
         events: list[dict[str, Any]] = []
         for index, block in enumerate(message["content"]):
             events.append({"type": "content_block_start", "index": index, "content_block": block})
@@ -225,6 +229,10 @@ class StreamPart:
         event = self._tail[-2].json()
         event["delta"]["container"] = self._joined["container"]
         event["usage"] = self._joined["usage"]
+        # A resumed response's message_start is hidden from the caller.
+        for key in get_model_fields(BetaRawMessageDeltaEvent):
+            if event.get(key) is None and self._joined.get(key) is not None:
+                event[key] = self._joined[key]
         earlier = map(passthrough_sse, self._tail[:-2])
         return [*self.release(), *earlier, emit("message_delta", event), passthrough_sse(self._tail[-1])]
 

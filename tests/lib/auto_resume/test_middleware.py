@@ -383,6 +383,45 @@ async def test_resume_that_arrives_whole_in_message_start(streamer: Caller, last
     assert message.container is not None
 
 
+@pytest.mark.parametrize("whole", [False, True], ids=["incremental", "whole"])
+async def test_metadata_from_resumed_message_start_reaches_the_caller(streamer: Caller, whole: bool) -> None:
+    reply = done(LONG)
+    events = reply.events(2, "m")
+    if whole:
+        events[0]["message"] = reply.message(2, "m")
+        events = [events[0], events[-1]]
+    context = {
+        "applied_edits": [{"type": "clear_tool_uses_20250919", "cleared_tool_uses": 2, "cleared_input_tokens": 30}]
+    }
+    changes = [{"type": "thinking_dropped", "reason": "model_binding_mismatch", "path": "messages.0.content.0"}]
+    events[0]["message"].update(context_management=context, input_transformations=changes)
+
+    message = await streamer(Server(timeout("T1"), events))
+
+    assert message.context_management is not None and message.context_management.to_dict() == context
+    assert message.input_transformations is not None and dump(message.input_transformations) == changes
+
+
+async def test_final_delta_can_replace_the_resumed_starts_transformations(streamer: Caller) -> None:
+    events = done(LONG).events(2, "m")
+    events[0]["message"]["input_transformations"] = [
+        {"type": "thinking_dropped", "reason": "model_binding_mismatch", "path": "messages.0.content.0"}
+    ]
+    events[-2]["input_transformations"] = []
+    message = await streamer(Server(timeout("T1"), events))
+    assert message.input_transformations == []
+
+
+@pytest.mark.parametrize("block", [LONG, B], ids=["text", "tool-use"])
+async def test_whole_resumed_block_replaces_an_incomplete_block(streamer: Caller, block: JSON) -> None:
+    reply = done(block)
+    whole: list[JSON] = [{"type": "message_start", "message": reply.message(2, "m")}, {"type": "message_stop"}]
+    server = Server(timeout("T", A, block, cut=5), whole)
+    message = await streamer(server)
+    assert dump(message.content) == [A, block]
+    assert server.resumes == [("T", assistant(A))]
+
+
 async def test_last_middleware_added_applies(caller: Caller) -> None:
     server = Server(timeout("T1"), timeout("T2"))
     message = await caller(server, BetaAutoResumeMiddleware(max_resumes=3), BetaAutoResumeMiddleware(max_resumes=1))
