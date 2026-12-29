@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Union, Generic, TypeVar, Callable, Iterable, Coroutine, cast, overload
 from inspect import isawaitable, isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
 from traceback import walk_tb
+from contextlib import AsyncExitStack
 from collections.abc import Awaitable
 from typing_extensions import Literal, TypeAlias, override
 
@@ -577,21 +578,23 @@ def beta_async_tool(
                     "an @asynccontextmanager tool needs an explicit input_schema= "
                     "(its parameters can't be inferred until the context manager is entered)"
                 )
-            state: dict[str, Any] = {"validated": None, "entered": False}
+            state: dict[str, Any] = {}
             enter_lock = anyio.Lock()
             tool_box: list[BetaAsyncFunctionTool[AsyncFunctionT]] = []
 
             async def _entered() -> Any:
-                if not state["entered"]:
+                if "validated" not in state:
                     async with enter_lock:
-                        if not state["entered"]:
+                        if "validated" not in state:
                             cm = cast(Any, fn)()
                             inner = await cm.__aenter__()
                             state["validated"] = pydantic.validate_call(inner)
-                            state["entered"] = True
-                            # Only now is there an entered __aexit__ to drive on
-                            # the cleanup path.
-                            tool_box[0]._context_manager = cm
+                            # A later iteration of the runner needs a new callable
+                            # bound to a fresh resource, even if this exit fails.
+                            stack = AsyncExitStack()
+                            stack.push_async_exit(cm)
+                            stack.callback(state.clear)
+                            tool_box[0]._context_manager = stack
                 return state["validated"]
 
             async def _lazy(**kwargs: Any) -> BetaFunctionToolResultType:
