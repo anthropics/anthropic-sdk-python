@@ -242,6 +242,18 @@ async def test_streamed_citations_go_back(streamer: Caller) -> None:
     assert server.resumes == [("T1", assistant({**text(""), "citations": [citation]}))]
 
 
+async def test_interleaved_tool_inputs_go_back_in_index_order(streamer: Caller) -> None:
+    start, *events, delta, stop = timeout("T1", A, B).events(1, "m")
+    first = [event for event in events if event["index"] == 0]
+    second = [event for event in events if event["index"] == 1]
+    server = Server([start, first[0], second[0], first[1], *second[1:], *first[2:], delta, stop], done())
+
+    message = await streamer(server)
+
+    assert server.resumes == [("T1", assistant(A, B))]
+    assert dump(message.content) == [A, B, text("end")]
+
+
 def test_every_delta_type_is_applied() -> None:
     # tripwire: handle a new delta in MessageBuilder._apply_delta, then list it here
     variants = get_args(get_args(BetaRawContentBlockDelta)[0])

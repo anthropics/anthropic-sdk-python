@@ -234,37 +234,42 @@ class MessageBuilder:
 
     def __init__(self) -> None:
         self.start: dict[str, Any] = {}
-        self._content: list[dict[str, Any]] = []
+        self._content: dict[int, dict[str, Any]] = {}
         self._incomplete: list[dict[str, Any]] = []
-        self._block: dict[str, Any] = {}
-        self._partial_json = ""
+        self._open_blocks: dict[int, tuple[dict[str, Any], list[str]]] = {}
 
     def feed(self, event: dict[str, Any]) -> None:
+        index = event["index"]
         if event["type"] == "content_block_start":
-            self._block = dict(event["content_block"])
-            self._partial_json = ""
+            block = dict(event["content_block"])
+            self._open_blocks[index] = (block, [])
             self._incomplete = []
-            if self._block["type"] == "fallback":
-                self.start["model"] = self._block["to"]["model"]
+            if block["type"] == "fallback":
+                self.start["model"] = block["to"]["model"]
         elif event["type"] == "content_block_delta":
-            self._apply_delta(event["delta"])
-        elif event.get("incomplete"):
-            self._incomplete = to_incomplete_content(self._block, self._partial_json)
+            block, parts = self._open_blocks[index]
+            self._apply_delta(block, parts, event["delta"])
         else:
-            if self._partial_json:
-                self._block["input"] = safe_json(self._partial_json)
-            self._content.append(self._block)
+            block, parts = self._open_blocks.pop(index)
+            partial_json = "".join(parts)
+            if event.get("incomplete"):
+                self._incomplete = to_incomplete_content(block, partial_json)
+            else:
+                if partial_json:
+                    block["input"] = safe_json(partial_json)
+                self._content[index] = block
 
-    def _apply_delta(self, delta: dict[str, Any]) -> None:
+    @staticmethod
+    def _apply_delta(block: dict[str, Any], parts: list[str], delta: dict[str, Any]) -> None:
         field = delta["type"].removesuffix("_delta")
         if field == "input_json":
-            self._partial_json += delta["partial_json"]
+            parts.append(delta["partial_json"])
         elif field == "citations":
-            self._block["citations"] = [*(self._block.get("citations") or []), delta["citation"]]
+            block["citations"] = [*(block.get("citations") or []), delta["citation"]]
         elif field in ("signature", "compaction"):
-            self._block.update({key: value for key, value in delta.items() if key != "type"})
-        elif field == self._block["type"] and field in delta:
-            self._block[field] += delta[field]
+            block.update({key: value for key, value in delta.items() if key != "type"})
+        elif field == block["type"] and field in delta:
+            block[field] += delta[field]
 
     def apply_message_delta(self, event: dict[str, Any]) -> None:
         fields = {**event, **event["delta"], "usage": backfill(event["usage"], self.start["usage"])}
@@ -273,4 +278,5 @@ class MessageBuilder:
         )
 
     def build(self) -> dict[str, Any]:
-        return {**self.start, "content": self._content or self.start["content"], "incomplete_content": self._incomplete}
+        content = [self._content[index] for index in sorted(self._content)]
+        return {**self.start, "content": content or self.start["content"], "incomplete_content": self._incomplete}
