@@ -383,6 +383,16 @@ async def test_resume_that_arrives_whole_in_message_start(streamer: Caller, last
     assert message.container is not None
 
 
+@pytest.mark.parametrize("block", [LONG, B], ids=["text", "tool-use"])
+async def test_whole_resumed_block_replaces_an_incomplete_block(streamer: Caller, block: JSON) -> None:
+    reply = done(block)
+    whole: list[JSON] = [{"type": "message_start", "message": reply.message(2, "m")}, {"type": "message_stop"}]
+    server = Server(timeout("T", A, block, cut=5), whole)
+    message = await streamer(server)
+    assert dump(message.content) == [A, block]
+    assert server.resumes == [("T", assistant(A))]
+
+
 async def test_last_middleware_added_applies(caller: Caller) -> None:
     server = Server(timeout("T1"), timeout("T2"))
     message = await caller(server, BetaAutoResumeMiddleware(max_resumes=3), BetaAutoResumeMiddleware(max_resumes=1))

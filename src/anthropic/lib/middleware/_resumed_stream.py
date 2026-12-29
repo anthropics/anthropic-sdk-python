@@ -159,6 +159,10 @@ class StreamPart:
         if message.get("stop_reason") is None:
             return []
 
+        if message["content"]:
+            # A whole block replaces the held partial block; there are no deltas to extend it.
+            self._repeats_held_block = False
+
         events: list[dict[str, Any]] = []
         for index, block in enumerate(message["content"]):
             events.append({"type": "content_block_start", "index": index, "content_block": block})
