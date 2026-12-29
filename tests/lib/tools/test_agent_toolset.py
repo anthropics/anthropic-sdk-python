@@ -584,6 +584,13 @@ async def test_glob_with_path(tmp_path: Path) -> None:
         ("link/deep/c.py", ["link/deep/c.py"]),
         ("[l]ink/*", []),
         ("a.py/*", []),
+        ("**/*.{py,md}", [".a.py", "a.py", "src/b.py", "src/deep/c.py"]),
+        ("{src,link}/*.py", ["link/b.py", "src/b.py"]),
+        ("{src/deep,src}/*.py", ["src/b.py", "src/deep/c.py"]),
+        ("*.{py,{txt,md}}", [".a.py", "a.py"]),
+        ("{a.py,src/b.py}", ["a.py", "src/b.py"]),
+        ("{*.py,a.py}", [".a.py", "a.py"]),
+        ("[{,}]a.py", []),
     ],
 )
 async def test_glob_patterns(tmp_path: Path, pattern: str, expected: list[str]) -> None:
@@ -594,6 +601,21 @@ async def test_glob_patterns(tmp_path: Path, pattern: str, expected: list[str]) 
     res = await beta_glob_tool(AgentToolContext(workdir=str(tmp_path))).call({"pattern": pattern})
     found = [] if res == "no matches" else sorted(str(res).splitlines())
     assert found == [str(tmp_path.resolve() / name) for name in expected]
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("pattern", "message"),
+    [
+        ("*.{1..3}", "brace range"),
+        ("{..,src}/*.py", "'..' is not permitted"),
+        ("{/tmp,src}/*.py", "absolute pattern not permitted"),
+        ("{a,b}" * 7, "more than 64 alternatives"),
+    ],
+)
+async def test_glob_brace_errors(tmp_path: Path, pattern: str, message: str) -> None:
+    glob = beta_glob_tool(AgentToolContext(workdir=str(tmp_path)))
+    assert message in await error_of(glob, pattern=pattern)
 
 
 needs_posix_rg = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in rg is a shell script")

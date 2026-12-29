@@ -147,6 +147,7 @@ GREP_MAX_LINE_LENGTH = 2000
 _GREP_TIMEOUT = 60.0
 _GREP_CPU_SECONDS = 30
 GLOB_RESULT_LIMIT = 200
+GLOB_MAX_BRACE_EXPANSIONS = 64
 WALK_MAX_ENTRIES = 50_000
 
 
@@ -815,45 +816,107 @@ def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="glob", input_schema=BetaManagedAgentsAgentToolset20260401GlobInput)
     async def glob(pattern: str, path: Optional[str] = None) -> str:
         """List files matching a glob pattern, newest first."""
-        parts = PurePath(pattern).parts
-        if PurePath(pattern).is_absolute():
-            raise ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)")
-        if ".." in parts:
-            raise ToolError("glob: '..' is not permitted in the pattern")
-        # The directories that the pattern starts with are not matched, so one can be a symlink.
-        named = tuple(takewhile(lambda part: not re.search(r"[*?[]", part), parts[:-1]))
-        parts = parts[len(named) :]
-        if parts[-1:] == ("**",):
-            parts = (*parts, "*")
-        matches: list[tuple[int, str]] = []
-
-        def visit(entry: Entry) -> Verdict:
-            names = entry.path[len(directory) :].lstrip("/").split("/")
-            lengths = _matching_prefixes(parts, names)
-            if len(parts) in lengths and (entry.kind == "dir" or not pattern.endswith("/")):
-                # The module refuses a link that leads out, and finds nothing at one that leads nowhere.
-                with suppress(SecureFSError):
-                    stat = root.stat(entry.path) if entry.kind == "link" else entry
-                    if stat:
-                        matches.append((stat.mtime_ns, os.path.join(search, *names)))
-            if len(matches) == WALK_MAX_ENTRIES:
-                return "stop"
-            return None if lengths - {len(parts)} else "skip"
+        patterns = _expand_brace_alternatives(pattern)
+        for expanded in patterns:
+            if PurePath(expanded).is_absolute():
+                raise ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)")
+            if ".." in PurePath(expanded).parts:
+                raise ToolError("glob: '..' is not permitted in the pattern")
+        matches: dict[str, int] = {}
 
         with _refused_by("glob"):
             root, rel = _locate(ctx, path or ".")
-            search = os.path.join(root.path_for_subprocess(rel).value, *named)
-            directory = os.path.join(rel, *named)
-            found = root.stat(directory)
-            if found is None or found.kind != "dir":
-                return "no matches"
-            await run_sync(partial(root.walk, directory, visit, if_unlistable="skip", max_entries=None, max_depth=128))
+            for expanded in patterns:
+                parts = PurePath(expanded).parts
+                # The directories that the pattern starts with are not matched, so one can be a symlink.
+                named = tuple(takewhile(lambda part: not re.search(r"[*?[]", part), parts[:-1]))
+                parts = parts[len(named) :]
+                if parts[-1:] == ("**",):
+                    parts = (*parts, "*")
+                search = os.path.join(root.path_for_subprocess(rel).value, *named)
+                directory = os.path.join(rel, *named)
+                found = root.stat(directory)
+                if found is None or found.kind != "dir":
+                    continue
+
+                def visit(
+                    entry: Entry,
+                    parts: tuple[str, ...] = parts,
+                    search: str = search,
+                    directory: str = directory,
+                    expanded: str = expanded,
+                ) -> Verdict:
+                    names = entry.path[len(directory) :].lstrip("/").split("/")
+                    lengths = _matching_prefixes(parts, names)
+                    if len(parts) in lengths and (entry.kind == "dir" or not expanded.endswith("/")):
+                        # The module refuses a link that leads out, and finds nothing at one that leads nowhere.
+                        with suppress(SecureFSError):
+                            stat = root.stat(entry.path) if entry.kind == "link" else entry
+                            if stat:
+                                matches[os.path.join(search, *names)] = stat.mtime_ns
+                    if len(matches) == WALK_MAX_ENTRIES:
+                        return "stop"
+                    return None if lengths - {len(parts)} else "skip"
+
+                await run_sync(
+                    partial(root.walk, directory, visit, if_unlistable="skip", max_entries=None, max_depth=128)
+                )
         if not matches:
             return "no matches"
-        matches.sort(key=lambda match: match[0], reverse=True)
-        return "\n".join(match for _, match in matches[:GLOB_RESULT_LIMIT])
+        ordered = sorted(matches.items(), key=lambda match: match[1], reverse=True)
+        return "\n".join(match for match, _ in ordered[:GLOB_RESULT_LIMIT])
 
     return glob
+
+
+def _expand_brace_alternatives(pattern: str) -> list[str]:
+    """Expand doublestar ``{alt1,alt2}`` groups, including nested groups.
+
+    Braces inside a ``[...]`` character class and groups without a top-level
+    comma stay literal. Brace ranges such as ``{1..3}`` are rejected so the
+    caller can retry with explicit alternatives instead of reading a silent
+    "no matches" as "the files do not exist".
+    """
+    start = None
+    depth = 0
+    in_class = False
+    commas: list[int] = []
+    for index, char in enumerate(pattern):
+        if in_class:
+            if char == "]":
+                in_class = False
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "{":
+            if depth == 0:
+                start, commas = index, []
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                if not commas:
+                    inner = pattern[start + 1 : index]
+                    if re.fullmatch(r"-?\d+\.\.-?\d+", inner):
+                        raise ToolError(
+                            f"glob: brace range '{{{inner}}}' is not supported; list the alternatives, e.g. {{1,2,3}}"
+                        )
+                    # A literal group; keep scanning for a later expandable one.
+                    start = None
+                    continue
+                alternatives = []
+                bounds = [start, *commas, index]
+                for low, high in zip(bounds, bounds[1:], strict=False):
+                    alternatives.append(pattern[low + 1 : high])
+                expanded: list[str] = []
+                for alternative in alternatives:
+                    expanded.extend(_expand_brace_alternatives(pattern[:start] + alternative + pattern[index + 1 :]))
+                    if len(expanded) > GLOB_MAX_BRACE_EXPANSIONS:
+                        raise ToolError(f"glob: pattern expands to more than {GLOB_MAX_BRACE_EXPANSIONS} alternatives")
+                return expanded
+        elif char == "," and depth == 1:
+            commas.append(index)
+    return [pattern]
 
 
 def _matching_prefixes(parts: Sequence[str], names: Sequence[str]) -> set[int]:
