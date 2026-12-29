@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from anthropic import beta_tool, beta_async_tool
 from anthropic._compat import PYDANTIC_V1
+from anthropic.types.beta import BetaTextBlockParam
 from anthropic.lib.tools._beta_functions import BaseFunctionTool
 from anthropic.types.beta.beta_tool_param import InputSchema
 
@@ -507,6 +508,55 @@ class TestContextManagerTool:
     The `cast(Any, ...)` call form mirrors how the SDK's own `beta_bash_tool`
     adopts this; bare decorator syntax works the same at runtime.
     """
+
+    @pytest.mark.parametrize("with_argument", [True, False])
+    def test_wrapped_generator_tool_is_not_a_context_manager(self, with_argument: bool) -> None:
+        calls: list[str] = []
+
+        def search(query: str = "default") -> Iterator[BetaTextBlockParam]:
+            yield {"type": "text", "text": query}
+
+        @functools.wraps(search)
+        def logged(*args: Any, **kwargs: Any) -> Iterator[BetaTextBlockParam]:
+            calls.append("called")
+            return search(*args, **kwargs)
+
+        tool = beta_tool(logged)
+        assert calls == []
+        assert tool.name == "search"
+        assert tool.input_schema == {
+            "additionalProperties": False,
+            "type": "object",
+            "properties": {"query": {"title": "Query", "type": "string", "default": "default"}},
+        }
+        args = {"query": "weather"} if with_argument else {}
+        assert list(cast(Iterator[BetaTextBlockParam], tool.call(args))) == [
+            {"type": "text", "text": "weather" if with_argument else "default"}
+        ]
+        assert calls == ["called"]
+
+    async def test_wrapped_async_generator_tool_is_not_a_context_manager(self) -> None:
+        calls: list[str] = []
+
+        async def search(query: str) -> AsyncIterator[BetaTextBlockParam]:
+            yield {"type": "text", "text": query}
+
+        @functools.wraps(search)
+        async def collect(*args: Any, **kwargs: Any) -> list[BetaTextBlockParam]:
+            calls.append("called")
+            return [block async for block in search(*args, **kwargs)]
+
+        tool = beta_async_tool(collect)
+        assert calls == []
+        assert tool.name == "search"
+        assert tool.input_schema == {
+            "additionalProperties": False,
+            "type": "object",
+            "properties": {"query": {"title": "Query", "type": "string"}},
+            "required": ["query"],
+        }
+        assert await tool.call({"query": "weather"}) == [{"type": "text", "text": "weather"}]
+        assert calls == ["called"]
 
     def test_sync_context_manager_tool(self) -> None:
         import anyio
