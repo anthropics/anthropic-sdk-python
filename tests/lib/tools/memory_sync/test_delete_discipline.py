@@ -216,6 +216,49 @@ async def test_a_recovery_re_download_clears_pending_deletes(tmp_path: Path, clo
 
 
 @pytest.mark.asyncio()
+async def test_sequential_deletes_are_not_a_wipe(tmp_path: Path, clock: Clock) -> None:
+    """Files corroborated as deleted by an earlier pass don't count toward
+    the every-file-gone-at-once wipe: deleting notes one sync at a time
+    sends each delete instead of re-downloading everything."""
+    local, server, stores = await _downloaded(
+        tmp_path, {"a.md": "v1", "b.md": "v1", "c.md": "v1"}
+    )
+
+    # One delete per pass, each landing inside the corroboration window.
+    (local / "a.md").unlink()
+    await run_sync(stores)
+    assert server.received == []
+
+    clock.now = ELAPSED / 2
+    (local / "b.md").unlink()
+    await run_sync(stores)
+    assert server.received == []
+
+    clock.now = ELAPSED
+    (local / "c.md").unlink()
+    await run_sync(stores)
+    # a.md is corroborated by now and its delete reaches the server; the two
+    # still-pending absences don't add up to a wipe.
+    assert server.received == [deleted("a.md", was="v1")]
+    assert not (local / "a.md").exists()
+
+    clock.now = ELAPSED * 3 // 2
+    await run_sync(stores)
+    assert server.received == [
+        deleted("a.md", was="v1"),
+        deleted("b.md", was="v1"),
+    ]
+
+    clock.now = ELAPSED * 2
+    await run_sync(stores)
+    assert server.received == [
+        deleted("a.md", was="v1"),
+        deleted("b.md", was="v1"),
+        deleted("c.md", was="v1"),
+    ]
+
+
+@pytest.mark.asyncio()
 async def test_log_only_mode_logs_the_delete_but_never_sends_it(
     tmp_path: Path, clock: Clock, caplog: pytest.LogCaptureFixture
 ) -> None:
