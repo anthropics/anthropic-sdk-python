@@ -6,7 +6,9 @@ import base64
 from typing import Any
 
 import anyio
+import httpx2
 import pytest
+from anyio.to_thread import run_sync
 
 mcp = pytest.importorskip("mcp")
 
@@ -24,6 +26,7 @@ from mcp.types import (  # noqa: E402
     TextResourceContents,
 )
 
+from anthropic import Anthropic, AsyncAnthropic
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.mcp import (
     UnsupportedMCPValueError,
@@ -391,3 +394,96 @@ class TestAsyncMCPToolCall:
             assert result == []
 
         anyio.run(_test)
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    "content,structured,expected",
+    [
+        ([], {"error": "city not found"}, '{"error": "city not found"}'),
+        ([], {}, "{}"),
+        ([{"type": "text", "text": "try again"}], {"error": "ignored"}, [{"type": "text", "text": "try again"}]),
+        ([], None, []),
+    ],
+    ids=["structured-only", "empty-object", "text-takes-precedence", "no-content"],
+)
+def test_mcp_tool_error_preserves_structured_content(
+    sync: bool, content: list[dict[str, Any]], structured: dict[str, Any] | None, expected: Any
+) -> None:
+    async def run() -> None:
+        tool = Tool(name="lookup", inputSchema={"type": "object"})
+        result = CallToolResult.model_validate({"content": content, "structuredContent": structured, "isError": True})
+        client = _mock_client(result)
+        with pytest.raises(ToolError) as exc_info:
+            if sync:
+                await run_sync(mcp_tool(tool, client).call, {})
+            else:
+                await async_mcp_tool(tool, client).call({})
+        assert exc_info.value.content == expected
+        assert client.calls == [{"name": "lookup", "arguments": {}}]
+
+    anyio.run(run)
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+def test_mcp_runner_sends_structured_error_to_model(sync: bool) -> None:
+    tool = Tool(name="lookup", inputSchema={"type": "object"})
+    result = CallToolResult.model_validate(
+        {"content": [], "structuredContent": {"error": "city not found"}, "isError": True}
+    )
+    mcp_client = _mock_client(result)
+    requests: list[dict[str, Any]] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        requests.append(json.loads(request.content))
+        first = len(requests) == 1
+        return httpx2.Response(
+            200,
+            json={
+                "id": f"msg_{len(requests)}",
+                "type": "message",
+                "role": "assistant",
+                "model": "test-model",
+                "content": [{"type": "tool_use", "id": "toolu_local", "name": "lookup", "input": {}}]
+                if first
+                else [{"type": "text", "text": "Done"}],
+                "stop_reason": "tool_use" if first else "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+
+    transport = httpx2.MockTransport(handle)
+
+    def run_runner_sync() -> None:
+        with Anthropic(
+            api_key="fake-local", base_url="https://mock.invalid", http_client=httpx2.Client(transport=transport)
+        ) as client:
+            client.beta.messages.tool_runner(
+                model="test-model",
+                max_tokens=128,
+                messages=[{"role": "user", "content": "lookup a city"}],
+                tools=[mcp_tool(tool, mcp_client)],
+            ).until_done()
+
+    async def run() -> None:
+        if sync:
+            await run_sync(run_runner_sync)
+        else:
+            async with AsyncAnthropic(
+                api_key="fake-local",
+                base_url="https://mock.invalid",
+                http_client=httpx2.AsyncClient(transport=transport),
+            ) as client:
+                await client.beta.messages.tool_runner(
+                    model="test-model",
+                    max_tokens=128,
+                    messages=[{"role": "user", "content": "lookup a city"}],
+                    tools=[async_mcp_tool(tool, mcp_client)],
+                ).until_done()
+
+    anyio.run(run)
+    assert len(requests) == 2
+    block = requests[1]["messages"][-1]["content"][0]
+    assert block["is_error"] is True
+    assert block["content"] == '{"error": "city not found"}'
