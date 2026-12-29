@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Union, Generic, TypeVar, Callable, Iterable, Coroutine, cast, overload
 from inspect import isawaitable, isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
 from traceback import walk_tb
+from contextlib import contextmanager, asynccontextmanager
 from collections.abc import Awaitable
 from typing_extensions import Literal, TypeAlias, override
 
@@ -310,21 +311,16 @@ class BetaAsyncFunctionTool(BaseFunctionTool[AsyncFunctionT]):
 
 
 def _is_sync_cm_factory(fn: object) -> bool:
-    """True when `fn` is a function produced by `contextlib.contextmanager`.
-
-    `contextmanager` wraps the generator function with `functools.wraps`, so
-    the original generator function is reachable as `__wrapped__` — the same
-    signal `inspect` itself uses. We never call `fn` to find out, so a
-    plain tool function is never accidentally invoked during detection.
-    """
+    """Recognize stdlib contextmanager factories without calling the tool."""
     wrapped = getattr(fn, "__wrapped__", None)
-    return wrapped is not None and isgeneratorfunction(wrapped)
+    # Ordinary functools.wraps decorators also expose __wrapped__.
+    return isgeneratorfunction(wrapped) and getattr(fn, "__code__", None) is contextmanager(wrapped).__code__
 
 
 def _is_async_cm_factory(fn: object) -> bool:
-    """True when `fn` is a function produced by `contextlib.asynccontextmanager`."""
+    """The asynccontextmanager counterpart of _is_sync_cm_factory."""
     wrapped = getattr(fn, "__wrapped__", None)
-    return wrapped is not None and isasyncgenfunction(wrapped)
+    return isasyncgenfunction(wrapped) and getattr(fn, "__code__", None) is asynccontextmanager(wrapped).__code__
 
 
 async def aclose_runnable_tool(tool: object) -> None:
