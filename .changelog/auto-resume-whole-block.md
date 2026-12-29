@@ -1,1 +1,1 @@
-fix(streaming): preserve complete content blocks when a resumed reply arrives whole
+fix(streaming): preserve complete blocks and message metadata when auto-resuming a stream
