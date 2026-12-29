@@ -25,6 +25,7 @@ from anthropic._compat import field_outer_type, get_model_fields
 from anthropic._secure_fs import Root, SecureFSError
 from anthropic.types.beta import BetaManagedAgentsSessionAgent
 from anthropic.lib.tools._skills import download_session_skills
+from anthropic.lib.tools.agent_toolset import AgentToolContext
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -235,3 +236,24 @@ async def test_cancelled_download_leaves_nothing_behind(
         tg.cancel_scope.cancel()
 
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.respx(base_url=base_url)
+async def test_cancelled_context_removes_only_its_downloaded_skills(
+    tmp_path: Path, async_client: AsyncAnthropic, respx_mock: MockRouter
+) -> None:
+    _mock_skill(respx_mock, "skill_01").mock(return_value=_zip({"pdf/SKILL.md": "# PDF"}))
+    existing = tmp_path / "skills" / "local" / "SKILL.md"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("# Local")
+    downloaded = tmp_path / "skills" / "pdf"
+
+    with anyio.CancelScope() as scope:
+        async with AgentToolContext(workdir=tmp_path, client=async_client, session=_session_with_skills("skill_01")):
+            assert (downloaded / "SKILL.md").read_text() == "# PDF"
+            scope.cancel()
+            await anyio.sleep(0)
+
+    assert scope.cancelled_caught
+    assert not downloaded.exists()
+    assert existing.read_text() == "# Local"

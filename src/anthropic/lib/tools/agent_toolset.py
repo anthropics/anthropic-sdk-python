@@ -335,7 +335,8 @@ class AgentToolContext:
         try:
             await self.close()
         finally:
-            await self._cleanup_skills()
+            with anyio.CancelScope(shield=True):
+                await self._cleanup_skills()
 
 
 @deprecated("Whoever opens the path it returns looks it up again, and a symlink can have changed by then.")
