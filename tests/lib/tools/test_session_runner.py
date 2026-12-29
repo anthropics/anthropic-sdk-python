@@ -2278,9 +2278,33 @@ def test_context_manager_tool_is_exited_after_it_ran() -> None:
 
     tool = beta_async_tool(name="bash", input_schema={"type": "object"})(cast(Any, bash))
 
-    run([*requiring_action(Call("a", "bash", extra={"input": {}})), (1, "terminate")], tools=[tool])
+    a, b = (Call(id, "bash", extra={"input": {}}) for id in "ab")
+    run([*requiring_action(a, b), (1, "terminate")], tools=[tool])
 
-    assert order == ["enter", "ran", "exit"]
+    assert order == ["enter", "ran", "ran", "exit"]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
+def test_second_iteration_reopens_the_context_manager_tool(tmp_path: Path) -> None:
+    path = tmp_path / "answer.txt"
+    path.write_text("ready", encoding="utf-8")
+
+    @asynccontextmanager
+    async def read() -> AsyncIterator[Callable[[], Awaitable[str]]]:
+        with path.open(encoding="utf-8") as file:
+
+            async def call() -> str:
+                return file.read()
+
+            yield call
+
+    tool = beta_async_tool(name="read", input_schema={"type": "object"})(cast(Any, read))
+    a, b = (Call(id, "read", extra={"input": {}}) for id in "ab")
+    steps = [*requiring_action(a), (1, "process_input"), (1, "end_turn"), *requiring_action(b, at=15)]
+
+    trace = run(steps, tools=[tool], max_idle=10, consumer=until_done_twice)
+
+    assert (trace.texts_sent("a"), trace.texts_sent("b")) == (["ready"], ["ready"])
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool functions are only supported with pydantic v2")
