@@ -308,7 +308,7 @@ def _convert_tool_result(result: CallToolResult) -> BetaFunctionToolResultType:
 
     structured_content = _mcp_field_v1_or_v2(result, "structured_content")
     if not result.content and structured_content is not None:
-        return json.dumps(structured_content)
+        return json.dumps(structured_content, ensure_ascii=False)
 
     return [mcp_content(item) for item in result.content]
 

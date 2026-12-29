@@ -380,6 +380,18 @@ class TestAsyncMCPToolCall:
 
         anyio.run(_test)
 
+    def test_call_structured_content_keeps_non_ascii_text(self) -> None:
+        async def _test() -> None:
+            tool = Tool(name="structured", inputSchema={"type": "object"})
+            call_result = CallToolResult(content=[], structuredContent={"공항": "인천", "count": 3}, isError=False)
+            client = _mock_client(result=call_result)
+            runnable = async_mcp_tool(tool, client)
+
+            result = await runnable.call({})
+            assert result == '{"공항": "인천", "count": 3}'
+
+        anyio.run(_test)
+
     def test_call_empty_content_returns_empty_list(self) -> None:
         async def _test() -> None:
             tool = Tool(name="empty", inputSchema={"type": "object"})
