@@ -701,11 +701,30 @@ RUNNABLE_TOOL_TYPES = (BetaFunctionTool, BetaBuiltinFunctionTool, BetaAsyncFunct
 
 
 def replayable_message(message: BetaMessageParam) -> BetaMessageParam:
-    """Keep iterator-backed content in the history so each request can send the same blocks."""
-    content = message.get("content")
-    if isinstance(content, Iterator) and is_sent_as_list(content):
-        return cast("BetaMessageParam", {**message, "content": list(content)})
-    return message
+    """Keep iterator-backed content in the history, at any depth, so each request can send the same blocks."""
+    return cast("BetaMessageParam", materialize_iterators(message))
+
+
+def materialize_iterators(value: object) -> object:
+    """Read each iterator into a list, copying only the containers on the way to one so other values keep their
+    identity."""
+    if isinstance(value, Iterator):
+        iterator = cast("Iterator[object]", value)
+        return [materialize_iterators(item) for item in iterator] if is_sent_as_list(iterator) else iterator
+
+    if isinstance(value, Mapping):
+        mapping = cast("Mapping[str, object]", value)
+        materialized = {key: materialize_iterators(item) for key, item in mapping.items()}
+        changed = any(materialized[key] is not item for key, item in mapping.items())
+        return materialized if changed else mapping
+
+    if isinstance(value, (list, tuple)):
+        items = cast("Sequence[object]", value)
+        materialized_items = [materialize_iterators(item) for item in items]
+        changed = any(new is not old for new, old in zip(materialized_items, items, strict=True))
+        return materialized_items if changed else items
+
+    return value
 
 
 def _to_message_param(message: BetaMessageParam | BetaMessage) -> BetaMessageParam:

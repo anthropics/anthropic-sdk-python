@@ -36,6 +36,7 @@ from anthropic.types.beta import (
     ThreadSendParams,
     BetaTextBlockParam,
     ThreadCreateParams,
+    BetaToolResultBlockParam,
 )
 from anthropic.lib.threads import BetaMessageThread, BetaAsyncMessageThread
 from anthropic.types.beta.message_create_params import MessageCreateParamsBase
@@ -475,6 +476,25 @@ class TestMessageThread:
         assert created["messages"] == [{"role": "user", "content": blocks}]
         assert continued["messages"] == [user("Again")]
         assert replayed["messages"] == [*created["messages"], assistant(), user("Again")]
+
+    @pytest.mark.parametrize("one_shot", [False, True], ids=["list", "iterator"])
+    def test_lost_thread_replays_the_original_tool_result_blocks(self, respx_mock: MockRouter, one_shot: bool) -> None:
+        queue_responses(
+            respx_mock, message_response("msg_a", tool_use_id="call1"), THREAD_NOT_FOUND, message_response("msg_b")
+        )
+        blocks: list[BetaTextBlockParam] = [{"type": "text", "text": "sunny"}]
+        content = iter(blocks) if one_shot else blocks
+        result: BetaToolResultBlockParam = {"type": "tool_result", "tool_use_id": "call1", "content": content}
+        thread = make_thread()
+        thread.send(user("Weather?"))
+
+        thread.send({"role": "user", "content": [result]})
+
+        _, continued, replayed = request_bodies(respx_mock)
+        sent = {"role": "user", "content": [{**result, "content": blocks}]}
+        assert continued["messages"] == [sent]
+        assert replayed["messages"][-1] == sent
+        assert result["content"] is content
 
     def test_continue_unthreaded_stops_threading_after_an_unsupported_request_that_lists_no_feature(
         self, respx_mock: MockRouter
