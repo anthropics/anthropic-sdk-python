@@ -13,7 +13,13 @@ from respx import MockRouter
 from anthropic import APIError, AnthropicError, BadRequestError, APIConnectionError, InternalServerError
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import beta_async_tool
-from anthropic.types.beta import BetaToolParam, BetaMessageParam, BetaTextBlockParam, BetaBillingPolicyParam
+from anthropic.types.beta import (
+    BetaToolParam,
+    BetaMessageParam,
+    BetaTextBlockParam,
+    BetaBillingPolicyParam,
+    BetaToolResultBlockParam,
+)
 from anthropic.lib.threads import BetaAsyncMessageThread
 
 from .helpers import (
@@ -181,6 +187,27 @@ class TestAsyncMessageThread:
         assert replayed["messages"] == [user("Hello"), assistant(), user("Again")]
         assert thread.previous_message_id == second.id == "msg_c"
 
+    @pytest.mark.parametrize("one_shot", [False, True], ids=["list", "iterator"])
+    async def test_lost_thread_replays_the_original_tool_result_blocks(
+        self, respx_mock: MockRouter, one_shot: bool
+    ) -> None:
+        queue_responses(
+            respx_mock, message_response("msg_a", tool_use_id="call1"), THREAD_NOT_FOUND, message_response("msg_b")
+        )
+        blocks: list[BetaTextBlockParam] = [{"type": "text", "text": "sunny"}]
+        content = iter(blocks) if one_shot else blocks
+        result: BetaToolResultBlockParam = {"type": "tool_result", "tool_use_id": "call1", "content": content}
+        thread = make_async_thread()
+        await thread.send(user("Weather?"))
+
+        await thread.send({"role": "user", "content": [result]})
+
+        _, continued, replayed = request_bodies(respx_mock)
+        sent = {"role": "user", "content": [{**result, "content": blocks}]}
+        assert continued["messages"] == [sent]
+        assert replayed["messages"][-1] == sent
+        assert result["content"] is content
+
     async def test_fork_and_original_continue_independently(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"), message_response("msg_b"), message_response("msg_c"))
         thread = make_async_thread()
@@ -272,6 +299,20 @@ class TestAsyncMessageThread:
 
         assert thread.previous_message_id == "msg_a"
         assert roles(thread.messages) == ["user", "assistant"]
+
+    @pytest.mark.parametrize("one_shot", [False, True], ids=["list", "iterator"])
+    async def test_unthreaded_retry_resends_the_original_message_blocks(
+        self, respx_mock: MockRouter, one_shot: bool
+    ) -> None:
+        queue_responses(respx_mock, unsupported_response(), message_response("msg_a"))
+        blocks: list[BetaTextBlockParam] = [{"type": "text", "text": "alpha"}, {"type": "text", "text": "beta"}]
+        thread = make_async_thread(unsupported_request_behavior="continue_unthreaded")
+
+        await thread.send({"role": "user", "content": iter(blocks) if one_shot else blocks})
+
+        rejected, retried = request_bodies(respx_mock)
+        assert rejected["messages"] == [{"role": "user", "content": blocks}]
+        assert retried["messages"] == rejected["messages"]
 
     async def test_continue_unthreaded_stops_threading_for_good_after_an_unsupported_request(
         self, respx_mock: MockRouter
