@@ -584,6 +584,13 @@ async def test_glob_with_path(tmp_path: Path) -> None:
         ("link/deep/c.py", ["link/deep/c.py"]),
         ("[l]ink/*", []),
         ("a.py/*", []),
+        ("**/*.{py,md}", [".a.py", "a.py", "src/b.py", "src/deep/c.py"]),
+        ("{src,link}/*.py", ["link/b.py", "src/b.py"]),
+        ("{src/deep,src}/*.py", ["src/b.py", "src/deep/c.py"]),
+        ("*.{py,{txt,md}}", [".a.py", "a.py"]),
+        ("{a.py,src/b.py}", ["a.py", "src/b.py"]),
+        ("{*.py,a.py}", [".a.py", "a.py"]),
+        ("[{,}]a.py", []),
     ],
 )
 async def test_glob_patterns(tmp_path: Path, pattern: str, expected: list[str]) -> None:
@@ -594,6 +601,50 @@ async def test_glob_patterns(tmp_path: Path, pattern: str, expected: list[str]) 
     res = await beta_glob_tool(AgentToolContext(workdir=str(tmp_path))).call({"pattern": pattern})
     found = [] if res == "no matches" else sorted(str(res).splitlines())
     assert found == [str(tmp_path.resolve() / name) for name in expected]
+
+
+@needs_pydantic_v2
+@pytest.mark.parametrize(
+    ("pattern", "message"),
+    [
+        ("*.{1..3}", "brace range"),
+        ("{..,src}/*.py", "'..' is not permitted"),
+        ("{/tmp,src}/*.py", "absolute pattern not permitted"),
+        ("{a,b}" * 7, "more than 64 alternatives"),
+    ],
+)
+async def test_glob_brace_errors(tmp_path: Path, pattern: str, message: str) -> None:
+    glob = beta_glob_tool(AgentToolContext(workdir=str(tmp_path)))
+    assert message in await error_of(glob, pattern=pattern)
+
+
+@needs_pydantic_v2
+async def test_glob_brace_expansion_preserves_leading_bracket_class(tmp_path: Path) -> None:
+    # A `]` right after `[` or `[!` is a literal class member, so the braces
+    # and comma inside the class must not be read as a brace group.
+    for name in ("{a.py", ",a.py", "}a.py", "]a.py", "xa.py", "}a.md"):
+        (tmp_path / name).touch()
+    glob = beta_glob_tool(AgentToolContext(workdir=str(tmp_path)))
+
+    async def names(pattern: str) -> list[str]:
+        res = await glob.call({"pattern": pattern})
+        return [] if res == "no matches" else sorted(Path(line).name for line in str(res).splitlines())
+
+    assert await names("[]{,}]a.py") == [",a.py", "]a.py", "{a.py", "}a.py"]
+    assert await names("[!]{,}]a.py") == ["xa.py"]
+    assert await names("[]{,}]a.{py,md}") == [",a.py", "]a.py", "{a.py", "}a.md", "}a.py"]
+
+
+@needs_pydantic_v2
+async def test_glob_brace_alternatives_share_walk_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for directory in ("a", "b"):
+        (tmp_path / directory).mkdir()
+        for name in ("1.txt", "2.txt"):
+            (tmp_path / directory / name).touch()
+    monkeypatch.setattr("anthropic.lib.tools.agent_toolset.WALK_MAX_ENTRIES", 2)
+    res = await beta_glob_tool(AgentToolContext(workdir=str(tmp_path))).call({"pattern": "{a,b}/*.txt"})
+    assert isinstance(res, str)
+    assert len(res.splitlines()) == 2
 
 
 needs_posix_rg = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in rg is a shell script")
