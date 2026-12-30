@@ -827,6 +827,8 @@ def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
         with _refused_by("glob"):
             root, rel = _locate(ctx, path or ".")
             for expanded in patterns:
+                if len(matches) >= WALK_MAX_ENTRIES:
+                    break
                 parts = PurePath(expanded).parts
                 # The directories that the pattern starts with are not matched, so one can be a symlink.
                 named = tuple(takewhile(lambda part: not re.search(r"[*?[]", part), parts[:-1]))
@@ -854,7 +856,7 @@ def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
                             stat = root.stat(entry.path) if entry.kind == "link" else entry
                             if stat:
                                 matches[os.path.join(search, *names)] = stat.mtime_ns
-                    if len(matches) == WALK_MAX_ENTRIES:
+                    if len(matches) >= WALK_MAX_ENTRIES:
                         return "stop"
                     return None if lengths - {len(parts)} else "skip"
 
@@ -879,15 +881,25 @@ def _expand_brace_alternatives(pattern: str) -> list[str]:
     """
     start = None
     depth = 0
-    in_class = False
+    class_end = None
     commas: list[int] = []
     for index, char in enumerate(pattern):
-        if in_class:
-            if char == "]":
-                in_class = False
+        if class_end is not None:
+            if index == class_end:
+                class_end = None
             continue
         if char == "[":
-            in_class = True
+            # Match fnmatch: a `]` right after `[` or `[!` is a literal member
+            # of the class, and a `[` with no closing `]` is itself literal.
+            end = index + 1
+            if end < len(pattern) and pattern[end] == "!":
+                end += 1
+            if end < len(pattern) and pattern[end] == "]":
+                end += 1
+            while end < len(pattern) and pattern[end] != "]":
+                end += 1
+            if end < len(pattern):
+                class_end = end
         elif char == "{":
             if depth == 0:
                 start, commas = index, []
