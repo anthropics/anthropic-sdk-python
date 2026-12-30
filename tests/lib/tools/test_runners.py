@@ -3493,13 +3493,28 @@ def _sse_message(content_block: Dict[str, Any], stop_reason: str, *deltas: Dict[
 
 
 @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+@pytest.mark.parametrize(
+    "content_block, stop_reason",
+    [
+        ({"type": "tool_use", "id": "toolu_time", "name": "get_time", "input": {}}, "tool_use"),
+        (
+            {"type": "server_tool_use", "id": "srvtoolu_search", "name": "web_search", "input": {"query": "time"}},
+            "pause_turn",
+        ),
+    ],
+    ids=["tool_use", "pause_turn"],
+)
 @_sync_and_async
 @pytest.mark.respx(base_url=base_url)
-async def test_streaming_runner_requires_message_stop_before_running_a_tool(
-    sync: bool, client: Anthropic, async_client: AsyncAnthropic, respx_mock: MockRouter
+async def test_streaming_runner_requires_message_stop_before_the_next_request(
+    sync: bool,
+    client: Anthropic,
+    async_client: AsyncAnthropic,
+    respx_mock: MockRouter,
+    content_block: Dict[str, Any],
+    stop_reason: str,
 ) -> None:
-    tool_use = _sse_message({"type": "tool_use", "id": "toolu_time", "name": "get_time", "input": {}}, "tool_use")
-    truncated = tool_use.content.partition(b"event: message_stop\n")[0]
+    truncated = _sse_message(content_block, stop_reason).content.partition(b"event: message_stop\n")[0]
     respx_mock.post("/v1/messages").mock(
         side_effect=[
             httpx2.Response(200, content=truncated, headers={"content-type": "text/event-stream"}),
