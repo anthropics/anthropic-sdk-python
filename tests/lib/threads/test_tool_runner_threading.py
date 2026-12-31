@@ -3,10 +3,12 @@ from __future__ import annotations
 import re
 import json
 from typing import Any, Callable
+from threading import Lock
 from contextlib import nullcontext
 
 import httpx2
 import pytest
+import pydantic
 from respx import MockRouter
 
 from anthropic import AnthropicError, AnthropicVertex, AnthropicBedrock, AnthropicFoundry, AnthropicBedrockMantle
@@ -42,6 +44,7 @@ from .helpers import (
     marked,
     base_url,
     tool_use,
+    unmarked,
     assistant,
     id_headers,
     get_weather,
@@ -396,6 +399,55 @@ class TestToolRunnerThreading:
         assert created["container"] == {"skills": skills}
         assert continued["thread"] == continue_from("msg_a")
         assert continued["container"] == {"skills": skills, "id": "container_a"}
+
+    @RESPONSE_KINDS
+    def test_runner_starts_a_new_thread_when_a_callback_edits_a_message_in_place(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(respx_mock, respond("msg_a", tool_use_id="toolu_a"), respond("msg_b", "Sunny."))
+        question = unmarked("Give the SF forecast in Fahrenheit.")
+        runner = make_runner(stream=stream, messages=[question])
+
+        def use_celsius(params: Any) -> Any:
+            params["messages"][0]["content"][0]["text"] = "Give the SF forecast in Celsius."
+            return params
+
+        next(runner)
+        runner.set_messages_params(use_celsius)
+        runner.until_done()
+
+        first, second = request_bodies(respx_mock)
+        assert first["messages"] == [unmarked("Give the SF forecast in Fahrenheit.")]
+        assert second["thread"] == CREATE
+        assert second["messages"] == [
+            unmarked("Give the SF forecast in Celsius."),
+            tool_use("toolu_a"),
+            tool_result("toolu_a"),
+        ]
+        assert question == unmarked("Give the SF forecast in Fahrenheit.")
+
+    @RESPONSE_KINDS
+    def test_runner_can_edit_params_after_a_parsed_reply_with_private_state(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        class LocalForecast(Forecast):
+            _lock: object = pydantic.PrivateAttr(default_factory=Lock)
+
+        queue_responses(
+            respx_mock,
+            respond("msg_previous", json.dumps({"forecast": "Sunny"})),
+            respond("msg_a", tool_use_id="toolu_a"),
+            respond("msg_b", "Sunny."),
+        )
+        previous = make_runner(output_format=LocalForecast, stream=stream).until_done()
+        runner = make_runner(stream=stream, messages=[WEATHER_QUESTION, previous.to_param(), user("And tomorrow?")])
+
+        next(runner)
+        runner.set_messages_params(lambda params: {**params, "max_tokens": 2048})
+        runner.until_done()
+
+        continued = request_bodies(respx_mock)[2]
+        assert (continued["thread"], continued["max_tokens"]) == (continue_from("msg_a"), 2048)
 
     @LOOP_BODIES
     @RUNNER_MODES
