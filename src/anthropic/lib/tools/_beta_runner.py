@@ -306,11 +306,14 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         params = cast("ParseMessageCreateParamsBase[ResponseFormatT]", {**kept, **params})
         _reject_compaction_param(params)
         reject_thread_param(params.get("thread"))
-        if self._messages_being_compacted is not None and list(params["messages"]) != list(self._thread.messages):
-            raise ValueError(
-                "Message params can't be changed while the conversation is being compacted, because the compaction "
-                "response replaces them. Make the change on the next iteration."
-            )
+        if self._messages_being_compacted is not None:
+            # The thread needs the same messages after this check, even for a one-shot iterator.
+            params["messages"] = list(params["messages"])
+            if params["messages"] != list(self._thread.messages):
+                raise ValueError(
+                    "Message params can't be changed while the conversation is being compacted, because the compaction "
+                    "response replaces them. Make the change on the next iteration."
+                )
         if self._pending_compaction is not None or self._messages_being_compacted is not None:
             self._check_can_compact(params)
         if self._messages is not None:

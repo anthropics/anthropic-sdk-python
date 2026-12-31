@@ -408,8 +408,9 @@ class TestThreadToolRunner:
         assert (later["thread"], later["messages"]) == (CREATE, [COMPACTED])
         assert roles(thread.messages) == ["assistant", "assistant"]
 
+    @pytest.mark.parametrize("one_shot", [False, True])
     def test_runner_takes_other_params_after_a_message_is_appended_to_the_thread_while_it_compacts(
-        self, respx_mock: MockRouter
+        self, respx_mock: MockRouter, one_shot: bool
     ) -> None:
         queue_responses(
             respx_mock,
@@ -425,6 +426,8 @@ class TestThreadToolRunner:
         runner.compact_before_next_turn()
         assert next(runner).stop_reason == "compaction"
         thread.append(user("In one word."))
+        if one_shot:
+            runner.set_messages_params(lambda params: {**params, "messages": iter(params["messages"])})
         runner.set_messages_params(lambda params: {**params, "max_tokens": 12})
         with pytest.raises(ValueError, match="being compacted"):
             runner.set_messages_params(lambda params: {**params, "messages": [user("Hello")]})
