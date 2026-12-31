@@ -1499,6 +1499,33 @@ class TestAsyncMessageThread:
         assert continued["messages"] == [tool_result("toolu_a"), user("In one word.")]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    @ASYNC_RESPONSE_KINDS
+    async def test_runner_starts_a_new_thread_when_a_callback_edits_a_message_in_place(
+        self, respx_mock: MockRouter, respond: Any, stream: bool
+    ) -> None:
+        queue_responses(respx_mock, respond("msg_a", tool_use_id="toolu_a"), respond("msg_b", "Sunny."))
+        question = unmarked("Give the SF forecast in Fahrenheit.")
+        runner = make_async_runner(stream=stream, messages=[question])
+
+        def use_celsius(params: Any) -> Any:
+            params["messages"][0]["content"][0]["text"] = "Give the SF forecast in Celsius."
+            return params
+
+        await anext(runner)
+        runner.set_messages_params(use_celsius)
+        await runner.until_done()
+
+        first, second = request_bodies(respx_mock)
+        assert first["messages"] == [unmarked("Give the SF forecast in Fahrenheit.")]
+        assert second["thread"] == CREATE
+        assert second["messages"] == [
+            unmarked("Give the SF forecast in Celsius."),
+            tool_use("toolu_a"),
+            tool_result("toolu_a"),
+        ]
+        assert question == unmarked("Give the SF forecast in Fahrenheit.")
+
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
     @LOOP_BODIES
     @RUNNER_MODES
     @ASYNC_RESPONSE_KINDS

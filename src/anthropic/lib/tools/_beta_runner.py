@@ -34,7 +34,9 @@ import httpx2
 from opentelemetry.trace import Span
 
 from ..._types import Body, Query, Headers, NotGiven, omit
-from ..._utils import is_list, is_given, is_mapping, consume_sync_iterator, consume_async_iterator
+from ..._utils import is_list, is_given, is_tuple, is_mapping, consume_sync_iterator, consume_async_iterator
+from ..._compat import model_copy
+from ..._models import BaseModel
 from .._tracing import (
     ToolRun,
     tool_use_span,
@@ -56,6 +58,7 @@ from ...types.beta import (
 )
 from ._tool_params import to_tool_params
 from ..._base_client import merge_headers
+from ..._utils._json import is_sent_as_list
 from ._tool_dispatch import (
     tool_family,
     index_runnables,
@@ -132,6 +135,27 @@ def _determine_next_step_from_stop_reason(stop_reason: BetaStopReason | None) ->
         return _STOP_REASON_STEPS[stop_reason]
     # Absent and unknown (forward-compatible) values stop like any other finished turn.
     return "stop"
+
+
+def copy_message_for_edit(value: object) -> object:
+    """Copy message containers and typed reply blocks without consuming iterators or copying file inputs."""
+    if is_mapping(value):
+        return {key: copy_message_for_edit(item) for key, item in value.items()}
+    if is_tuple(value):
+        return tuple(copy_message_for_edit(item) for item in value)
+    if is_sent_as_list(value) and not isinstance(value, Iterator):
+        return [copy_message_for_edit(item) for item in cast("Iterable[object]", value)]
+    if isinstance(value, BaseModel):
+        # Keep application state such as a parsed output out of the copy of the wire fields.
+        block = model_copy(value)
+        excluded = getattr(value, "__api_exclude__", ())
+        for name, item in value:
+            if name in value.model_fields_set and name not in excluded:
+                copied = copy_message_for_edit(item)
+                if copied is not item:
+                    setattr(block, name, copied)
+        return block
+    return value
 
 
 def _reject_compaction_param(params: ParseMessageCreateParamsBase[Any]) -> None:
@@ -299,6 +323,10 @@ class BaseToolRunner(Generic[ThreadT, RunnableToolT, AnyToolsetT, ResponseFormat
         """
         current_params = self._params
         if callable(params):
+            # An in-place edit must leave the history the server holds intact for the thread to compare against.
+            current_params["messages"] = cast(
+                "list[BetaMessageParam]", copy_message_for_edit(current_params["messages"])
+            )
             params = params(current_params)
         kept = {k: v for k, v in current_params.items() if k in ("betas", "user_profile_id", "workspace_id")}
         if "billing_policy" in self._params and "billing_policy" not in params:
