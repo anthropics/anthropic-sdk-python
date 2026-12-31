@@ -224,6 +224,26 @@ async def test_special_new_line_character(
     await assert_empty_iter(iterator)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_blank_lines_and_keepalive_after_id(sync: bool, client: Anthropic, async_client: AsyncAnthropic) -> None:
+    def body() -> Iterator[bytes]:
+        yield b"id: 1\n"
+        yield b"data: hello\n"
+        yield b"\n"
+        yield b"\n"
+        yield b": keepalive\n"
+        yield b"\n"
+
+    iterator = make_event_iterator(content=body(), sync=sync, client=client, async_client=async_client)
+
+    sse = await iter_next(iterator)
+    assert sse.id == "1"
+    assert sse.data == "hello"
+
+    await assert_empty_iter(iterator)
+
+
 READ_FAILURES: dict[str, tuple[type[Exception], type[APIConnectionError], str]] = {
     "dropped": (httpx2.RemoteProtocolError, APIConnectionError, "Connection to example.com failed: failed"),
     "timed out": (httpx2.ReadTimeout, APITimeoutError, "Request to example.com timed out after 5s"),
