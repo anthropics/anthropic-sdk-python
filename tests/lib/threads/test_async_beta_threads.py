@@ -1982,8 +1982,9 @@ class TestAsyncMessageThread:
         assert roles(thread.messages) == ["assistant", "assistant"]
 
     @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    @pytest.mark.parametrize("one_shot", [False, True])
     async def test_runner_takes_other_params_after_a_message_is_appended_to_the_thread_while_it_compacts(
-        self, respx_mock: MockRouter
+        self, respx_mock: MockRouter, one_shot: bool
     ) -> None:
         queue_responses(
             respx_mock,
@@ -2001,6 +2002,8 @@ class TestAsyncMessageThread:
         runner.compact_before_next_turn()
         assert (await anext(runner)).stop_reason == "compaction"
         thread.append(user("In one word."))
+        if one_shot:
+            runner.set_messages_params(lambda params: {**params, "messages": iter(params["messages"])})
         runner.set_messages_params(lambda params: {**params, "max_tokens": 12})
         with pytest.raises(ValueError, match="being compacted"):
             runner.set_messages_params(lambda params: {**params, "messages": [user("Hello")]})
