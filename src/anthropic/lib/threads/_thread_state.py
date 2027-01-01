@@ -421,16 +421,16 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
         elif isinstance(container, dict) and not container.get("id"):
             self._fields["container"] = {**container, "id": reply.container.id}
 
-    def record_partial_reply(self, snapshot: BetaMessage, completed_blocks: int) -> None:
+    def record_partial_reply(self, snapshot: BetaMessage, completed_block_ids: set[int]) -> None:
         """Record a turn whose stream ended after `message_start` and before `message_stop`. The next turn starts a new
-        thread because the server holds either the whole reply or none of it. `completed_blocks` is how many content
-        blocks received `content_block_stop`."""
+        thread because the server holds either the whole reply or none of it. `completed_block_ids` identifies
+        the snapshot objects that received a complete `content_block_stop`."""
         if snapshot.stop_reason == "refusal" and self._thread != "off":
             self.record_reply(snapshot)
             return
         self._take_back_stop()
         self._keep_token_for_retry()
-        partial_reply = _partial_reply(snapshot, completed_blocks)
+        partial_reply = _partial_reply(snapshot, completed_block_ids)
         self._store_turn(
             Reply(partial_reply, sent_with=self._sent_with, turn_number=self._turn_number, partial=True)
             if partial_reply is not None
@@ -831,13 +831,12 @@ def _error_details(error: APIStatusError) -> dict[object, object]:
     return details if is_dict(details) else {}
 
 
-def _partial_reply(snapshot: BetaMessage, completed_blocks: int) -> BetaMessage | None:
+def _partial_reply(snapshot: BetaMessage, completed_block_ids: set[int]) -> BetaMessage | None:
     """The part of a streamed reply worth keeping when the stream ended early, or `None` if nothing is. An unfinished
     block stays only if it is `text`, because the `input` or `signature` of any other is incomplete."""
-    content = list(snapshot.content[:completed_blocks])
-    unfinished = snapshot.content[completed_blocks] if completed_blocks < len(snapshot.content) else None
-    if unfinished is not None and unfinished.type == "text" and unfinished.text:
-        content.append(unfinished)
+    content = [
+        block for block in snapshot.content if id(block) in completed_block_ids or (block.type == "text" and block.text)
+    ]
     if not content:
         return None
     partial_reply = model_copy(snapshot)

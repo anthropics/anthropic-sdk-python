@@ -74,6 +74,7 @@ from .helpers import (
     roles,
     marked,
     base_url,
+    tool_use,
     unmarked,
     assistant,
     id_headers,
@@ -81,6 +82,7 @@ from .helpers import (
     make_client,
     make_thread,
     thread_logs,
+    tool_result,
     marked_twice,
     response_ids,
     server_error,
@@ -102,6 +104,7 @@ from .helpers import (
     history_with_nested_blocks,
     interrupted_stream_response,
     partial_tool_use_stream_response,
+    partial_parallel_tool_use_response,
     partial_tool_use_after_fallback_stream_response,
 )
 
@@ -1934,6 +1937,25 @@ class TestMessageThread:
         assert [block.type for block in thread.messages[-1]["content"]] == ["text"]  # type: ignore
         assert thread.messages[-1]["content"][0].text == "Let me check."  # type: ignore
         assert thread.previous_message_id is None
+
+    @pytest.mark.parametrize("finished", [0, 1])
+    def test_replay_only_the_finished_parallel_tool_call(self, respx_mock: MockRouter, finished: int) -> None:
+        queue_responses(
+            respx_mock,
+            partial_parallel_tool_use_response("msg_a", finished),
+            message_response("msg_b"),
+        )
+        thread = make_thread()
+
+        with thread.stream(user("Check both cities")) as stream:
+            for event in stream:
+                if event.type == "content_block_stop":
+                    break
+
+        thread.send(tool_result("toolu_done"))
+        later = request_bodies(respx_mock)[1]
+        assert later["thread"] == CREATE
+        assert later["messages"] == [user("Check both cities"), tool_use("toolu_done"), tool_result("toolu_done")]
 
     def test_a_partial_reply_does_not_count_an_incomplete_block_as_finished(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, partial_tool_use_after_fallback_stream_response("msg_a", tool_use_id="toolu_a"))
