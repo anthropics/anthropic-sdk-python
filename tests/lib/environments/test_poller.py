@@ -357,6 +357,16 @@ def test_requests_for_an_item_are_in_its_span_and_polls_are_not(sync: bool, requ
         param([(0, "fail", "a", "ack", 404)], {"drain": True}, StatusCode.ERROR, "error", id="ack_refused"),
         param([(0, "fail", "a", "ack", "bug")], {}, StatusCode.ERROR, "client_error", id="ack_raises"),
         param([(0, "fail", "a", "ack", "hang")], {"until": 5}, StatusCode.UNSET, None, id="cancelled_during_the_ack"),
+        param([(0, "fail", "a", "stop", 403)], {"drain": True}, StatusCode.ERROR, "error", id="stop_refused"),
+        param([(0, "fail", "a", "stop", 409)], {"drain": True}, StatusCode.OK, None, id="already_stopped"),
+        param([(0, "fail", "a", "stop", 401)], {"drain": True}, StatusCode.OK, None, id="fallback_succeeds"),
+        param(
+            [(0, "fail", "a", "stop", 401), (0, "fail", "a", "stop", 403)],
+            {"drain": True},
+            StatusCode.ERROR,
+            "error",
+            id="fallback_refused",
+        ),
     ],
 )
 def test_span_status_matches_how_the_item_ended(

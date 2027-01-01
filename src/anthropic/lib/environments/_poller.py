@@ -201,16 +201,18 @@ def iter_work(
         try:
             yield item
         finally:
+            stop_error: Exception | None = None
             if auto_stop:
                 item_work = with_item_token(cast("Anthropic", work._client), item).beta.environments.work
                 stop_item = partial(
                     stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
                 )
                 with as_current_span(work_span.span):
-                    # Not forced, because another worker may be serving the item by now.
-                    if isinstance(stop_item(item_work, force=True), AuthenticationError):
-                        stop_item(work, force=False)
-            work_span.end()
+                    stop_error = stop_item(item_work, force=True)
+                    if isinstance(stop_error, AuthenticationError):
+                        # Not forced, because another worker may be serving the item by now.
+                        stop_error = stop_item(work, force=False)
+            work_span.end(stop_error)
 
 
 def stop(
@@ -294,16 +296,18 @@ async def aiter_work(
         try:
             yield item
         finally:
+            stop_error: Exception | None = None
             if auto_stop:
                 item_work = with_item_token(cast("AsyncAnthropic", work._client), item).beta.environments.work
                 stop_item = partial(
                     async_stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
                 )
                 with as_current_span(work_span.span):
-                    # Not forced, because another worker may be serving the item by now.
-                    if isinstance(await stop_item(item_work, force=True), AuthenticationError):
-                        await stop_item(work, force=False)
-            work_span.end()
+                    stop_error = await stop_item(item_work, force=True)
+                    if isinstance(stop_error, AuthenticationError):
+                        # Not forced, because another worker may be serving the item by now.
+                        stop_error = await stop_item(work, force=False)
+            work_span.end(stop_error)
 
 
 async def async_stop(

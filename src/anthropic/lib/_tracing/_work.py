@@ -20,10 +20,10 @@ log: logging.Logger = logging.getLogger(__name__)
 class WorkSpan:
     """The `anthropic.environment.work` span of the work item that a work poller returned last.
 
-    The poller starts it when a poll returns the item, and ends it with status `OK` when its consumer asks
-    for the next item or stops polling. A consumer that gives the poller its own `WorkSpan`, as the
-    environment worker does, handles the item with `span` current and ends the span first, with how
-    the handling went.
+    The poller starts it when a poll returns the item and ends it when its consumer asks for the next
+    item or stops polling. A failed automatic stop marks the span as an error. A consumer that gives
+    the poller its own `WorkSpan`, as the environment worker does, handles the item with `span` current
+    and ends the span first, with how the handling went.
     """
 
     span: Span | None = None
