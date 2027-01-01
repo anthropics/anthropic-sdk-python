@@ -60,7 +60,7 @@ class BetaMessageStream(Generic[ResponseFormatT]):
         self._raw_stream = raw_stream
         self._iterator = self.__stream__()
         self._message_complete = False
-        self._completed_blocks = 0
+        self._completed_block_ids: set[int] = set()
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
@@ -165,8 +165,8 @@ class BetaMessageStream(Generic[ResponseFormatT]):
             except Exception:
                 withhold_message_snapshot(self._raw_stream)
                 raise
-            if sse_event.type == "content_block_stop":
-                self._completed_blocks = len(self.current_message_snapshot.content)
+            if sse_event.type == "content_block_stop" and not sse_event.incomplete:
+                self._completed_block_ids.add(id(self.current_message_snapshot.content[sse_event.index]))
             elif sse_event.type == "message_stop":
                 self._message_complete = True
 
@@ -237,7 +237,7 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
         self._raw_stream = raw_stream
         self._iterator = self.__stream__()
         self._message_complete = False
-        self._completed_blocks = 0
+        self._completed_block_ids: set[int] = set()
         self.__final_message_snapshot: ParsedBetaMessage[ResponseFormatT] | None = None
         self.__json_bufs: dict[int, bytes] = {}
         self.__output_format = output_format
@@ -342,8 +342,8 @@ class BetaAsyncMessageStream(Generic[ResponseFormatT]):
             except Exception:
                 withhold_message_snapshot(self._raw_stream)
                 raise
-            if sse_event.type == "content_block_stop":
-                self._completed_blocks = len(self.current_message_snapshot.content)
+            if sse_event.type == "content_block_stop" and not sse_event.incomplete:
+                self._completed_block_ids.add(id(self.current_message_snapshot.content[sse_event.index]))
             elif sse_event.type == "message_stop":
                 self._message_complete = True
 

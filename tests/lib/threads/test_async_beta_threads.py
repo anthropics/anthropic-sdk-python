@@ -81,6 +81,7 @@ from .helpers import (
     assert_sends_conversation,
     history_with_nested_blocks,
     async_interrupted_stream_response,
+    partial_parallel_tool_use_response,
 )
 
 pytestmark = pytest.mark.respx(base_url=base_url)
@@ -917,6 +918,25 @@ class TestAsyncMessageThread:
 
         assert final.id == thread.previous_message_id == "msg_a"
         assert roles(thread.messages) == ["user", "assistant"]
+
+    @pytest.mark.parametrize("finished", [0, 1])
+    async def test_replay_only_the_finished_parallel_tool_call(self, respx_mock: MockRouter, finished: int) -> None:
+        queue_responses(
+            respx_mock,
+            partial_parallel_tool_use_response("msg_a", finished, asynchronous=True),
+            message_response("msg_b"),
+        )
+        thread = make_async_thread()
+
+        async with thread.stream(user("Check both cities")) as stream:
+            async for event in stream:
+                if event.type == "content_block_stop":
+                    break
+
+        await thread.send(tool_result("toolu_done"))
+        later = request_bodies(respx_mock)[1]
+        assert later["thread"] == CREATE
+        assert later["messages"] == [user("Check both cities"), tool_use("toolu_done"), tool_result("toolu_done")]
 
     @pytest.mark.parametrize("how", ["break", "close"])
     async def test_a_stream_that_ends_early_records_the_partial_reply_and_starts_a_new_thread(

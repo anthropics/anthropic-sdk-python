@@ -506,6 +506,39 @@ def partial_tool_use_stream_response(id: str, text: str, *, tool_use_id: str) ->
     )
 
 
+def partial_parallel_tool_use_response(id: str, finished: int, *, asynchronous: bool = False) -> httpx2.Response:
+    """Two interleaved tool calls, with only one complete when the caller exits the stream."""
+    events: list[Any] = []
+    for index in (0, 1):
+        tool_id = "toolu_done" if index == finished else "toolu_partial"
+        events.append(
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": {"type": "tool_use", "id": tool_id, "name": "get_weather", "input": {}},
+                },
+            )
+        )
+    for index, data in [(1 - finished, '{"location": "San'), (finished, '{"location": "San Francisco"}')]:
+        events.append(
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": index,
+                    "delta": {"type": "input_json_delta", "partial_json": data},
+                },
+            )
+        )
+    events.append(("content_block_stop", {"type": "content_block_stop", "index": finished}))
+    body = _sse_body(id, content_events=events)
+    return httpx2.Response(
+        200, headers={"content-type": "text/event-stream"}, content=to_async_iter(body) if asynchronous else body
+    )
+
+
 def partial_tool_use_after_fallback_stream_response(id: str, *, tool_use_id: str) -> httpx2.Response:
     """A streamed reply with a thinking block that closes as incomplete, a `fallback` block that takes its index, and a
     `tool_use` block whose input is cut off before `content_block_stop`."""

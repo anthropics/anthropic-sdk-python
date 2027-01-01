@@ -125,6 +125,6 @@ def _end_turn(manager: ThreadMessageStreamManager[Any] | AsyncThreadMessageStrea
             if stream._message_complete:
                 state.record_streamed_reply(snapshot)
             else:
-                state.record_partial_reply(snapshot, stream._completed_blocks)
+                state.record_partial_reply(snapshot, stream._completed_block_ids)
     finally:
         state.end_turn()
