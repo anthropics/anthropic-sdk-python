@@ -608,6 +608,14 @@ class _ThreadShell:
         """Held for one call."""
 
         self.session: BashSession | None = None
+        self.exit_stack: AsyncExitStack[bool | None] | None = None
+
+    async def close_on_exit(self, owner: AsyncExitStack[bool | None]) -> None:
+        # A resumed thread can already have restarted its shell under a new stack.
+        if self.exit_stack is owner:
+            self.exit_stack = None
+            if self.session is not None:
+                await self.session.close()
 
 
 def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
@@ -642,7 +650,9 @@ def beta_bash_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
                     raise ToolError("bash: command is required")
                 if shell.session is None:
                     shell.session = await ctx._start_shell()
-                    exit_stack.push_async_callback(shell.session.close)
+                    if shell.exit_stack is not exit_stack:
+                        shell.exit_stack = exit_stack
+                        exit_stack.push_async_callback(shell.close_on_exit, exit_stack)
                 elif shell.session.closed:
                     raise ToolError(_BASH_COMMAND_NOT_RUN)
                 try:
