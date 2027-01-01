@@ -13,9 +13,7 @@ mcp = pytest.importorskip("mcp")
 from mcp.types import (  # noqa: E402
     Tool,
     TextContent,
-    AudioContent,
     ImageContent,
-    ResourceLink,
     PromptMessage,
     CallToolResult,
     EmbeddedResource,
@@ -135,14 +133,18 @@ class TestMCPContent:
         assert "media_type" in result["source"]
         assert result["source"]["media_type"] == "image/png"
 
+    @pytest.mark.skipif(not hasattr(mcp.types, "AudioContent"), reason="this MCP version has no audio block")
     def test_audio_unsupported(self) -> None:
         with pytest.raises(UnsupportedMCPValueError, match="audio"):
-            mcp_content(AudioContent(type="audio", data="base64data", mimeType="audio/mpeg"))
+            mcp_content(mcp.types.AudioContent(type="audio", data="base64data", mimeType="audio/mpeg"))
 
+    @pytest.mark.skipif(not hasattr(mcp.types, "ResourceLink"), reason="this MCP version has no resource link block")
     def test_resource_link_unsupported(self) -> None:
         with pytest.raises(UnsupportedMCPValueError, match="resource_link"):
             mcp_content(
-                ResourceLink.model_validate({"type": "resource_link", "uri": "https://example.com", "name": "x"})
+                mcp.types.ResourceLink.model_validate(
+                    {"type": "resource_link", "uri": "https://example.com", "name": "x"}
+                )
             )
 
     def test_embedded_resource_no_mime_defaults_to_text(self) -> None:
@@ -331,6 +333,18 @@ class TestAsyncMCPToolFactory:
 
 
 class TestAsyncMCPToolCall:
+    def test_empty_result_without_structured_content_field(self) -> None:
+        async def _test() -> None:
+            result = CallToolResult(content=[], isError=False)
+            # The model had neither spelling before structured tool results were added.
+            for field in ("structuredContent", "structured_content"):
+                if field in type(result).model_fields:
+                    delattr(result, field)
+            tool = Tool(name="empty", inputSchema={"type": "object"})
+            assert await async_mcp_tool(tool, _mock_client(result)).call({}) == []
+
+        anyio.run(_test)
+
     def test_call_success(self) -> None:
         async def _test() -> None:
             tool = Tool(name="calc", inputSchema={"type": "object"})

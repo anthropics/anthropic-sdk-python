@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import base64
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 from urllib.parse import urlparse
 from typing_extensions import Literal
 
@@ -24,7 +24,6 @@ try:
     from mcp.types import (  # type: ignore[import-not-found]
         Tool,
         TextContent,
-        ContentBlock,
         ImageContent,
         PromptMessage,
         CallToolResult,
@@ -38,6 +37,14 @@ except ImportError as _err:
     raise ImportError(
         "The `mcp` package is required to use MCP helpers. Install it with: pip install anthropic[mcp]. Requires Python 3.10 or higher."
     ) from _err
+
+if TYPE_CHECKING:
+    from mcp.types import ContentBlock
+else:
+    # MCP versions before 1.10 expose these types without the ContentBlock alias.
+    from mcp import types as mcp_types
+
+    ContentBlock = getattr(mcp_types, "ContentBlock", TextContent | ImageContent | EmbeddedResource)
 
 from ...types.beta import (
     BetaBase64PDFSourceParam,
@@ -306,9 +313,14 @@ def _convert_tool_result(result: CallToolResult) -> BetaFunctionToolResultType:
     if _mcp_field_v1_or_v2(result, "is_error"):
         raise ToolError([mcp_content(item) for item in result.content])
 
-    structured_content = _mcp_field_v1_or_v2(result, "structured_content")
-    if not result.content and structured_content is not None:
-        return json.dumps(structured_content)
+    if not result.content:
+        try:
+            structured_content = _mcp_field_v1_or_v2(result, "structured_content")
+        except AttributeError:
+            # Early MCP versions only have content, including for empty results.
+            return []
+        if structured_content is not None:
+            return json.dumps(structured_content)
 
     return [mcp_content(item) for item in result.content]
 
