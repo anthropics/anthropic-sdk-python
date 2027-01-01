@@ -670,6 +670,11 @@ class SessionRun:
             with running.tool_scope, running.timeout:
                 content = tool_result_content(await run_runnable_tool(tool, input_, limiter=self._sync_tool_limiter))
                 is_error = False
+        except anyio.get_cancelled_exc_class():
+            # The call is shielded from consumer cancellation. A tool can still await a
+            # cancelled future. Keep that failure local, with stop and timeout taking
+            # precedence below even if the future was awaited during cleanup.
+            content = f"tool {ev.name!r} was cancelled"
         except ToolError as e:
             content = tool_error_content(e)
         except Exception as e:
