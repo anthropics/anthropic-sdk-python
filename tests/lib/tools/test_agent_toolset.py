@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import os
 import re
 import sys
@@ -10,6 +11,7 @@ import subprocess
 from typing import Any, cast
 from pathlib import Path
 from functools import partial
+from contextlib import AsyncExitStack
 from collections.abc import AsyncIterator
 from typing_extensions import Required, get_args, get_origin, get_type_hints
 
@@ -36,6 +38,7 @@ from anthropic.lib.tools.agent_toolset import (
     beta_write_tool,
     beta_agent_toolset_20260401,
 )
+from anthropic.lib.tools._tool_dispatch import SessionThread, current_session_thread
 from anthropic.lib.tools._beta_functions import aclose_runnable_tool
 from anthropic.types.beta.beta_base64_pdf_source_param import BetaBase64PDFSourceParam
 from anthropic.types.beta.beta_base64_image_source_param import BetaBase64ImageSourceParam
@@ -833,6 +836,33 @@ async def bash(ctx: AgentToolContext) -> AsyncIterator[Any]:
     tool = beta_bash_tool(ctx)
     yield tool
     await aclose_runnable_tool(tool)
+
+
+async def test_restarting_bash_releases_replaced_sessions(bash: Any, ctx: AgentToolContext) -> None:
+    for _ in range(4):
+        await bash.call({"command": "true", "restart": True})
+    gc.collect()
+    assert len(ctx._shells) == 1
+
+    await bash.call({"restart": True})
+    gc.collect()
+    assert not ctx._shells
+
+
+async def test_old_thread_cleanup_leaves_restarted_shell_running(bash: Any) -> None:
+    thread_id = ("session", "thread")
+    async with AsyncExitStack() as old, AsyncExitStack() as resumed:
+        token = current_session_thread.set(SessionThread(thread_id, old))
+        try:
+            await bash.call({"command": "X=old"})
+            current_session_thread.set(SessionThread(thread_id, resumed))
+            await bash.call({"command": "X=new", "restart": True})
+            await old.aclose()
+            assert await bash.call({"command": "echo $X"}) == "new"
+            await resumed.aclose()
+            assert await error_of(bash, command="true") == COMMAND_NOT_RUN
+        finally:
+            current_session_thread.reset(token)
 
 
 async def error_of(tool: Any, **input: object) -> str:
