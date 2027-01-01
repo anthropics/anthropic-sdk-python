@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+import asyncio
 import logging
 import itertools
 import threading
@@ -249,6 +250,47 @@ def test_all_running_tools_are_cancelled_and_queued_calls_never_start_once_stopp
     assert sorted(trace.started) == ["a", "c"]
     assert trace.tool_ends == {"a": (about(1), "cancelled"), "c": (about(1), "cancelled")}
     assert sorted(trace.yielded) == yielded
+
+
+async def await_cancelled_future() -> str:
+    pending: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+    pending.cancel()
+    return await pending
+
+
+def test_tool_awaiting_a_cancelled_future_posts_an_error_and_releases_the_next_call() -> None:
+    seen: list[str] = []
+
+    async def lookup(input_: dict[str, str]) -> str:
+        seen.append(input_["id"])
+        if input_["id"] == "b":
+            return "ok"
+        return await await_cancelled_future()
+
+    tool = Tool("lookup", lookup, close=lambda: seen.append("closed"))
+    trace = run([*requiring_action(CUSTOM_A, CUSTOM_B), (1, "terminate")], tools=[tool], until=5)
+
+    assert seen == ["a", "b", "closed"]
+    assert trace.yielded == ["a", "b"]
+    assert [call.is_error for call in trace.calls] == [True, False]
+    assert trace.texts_sent("a") == ["tool 'lookup' was cancelled"]
+    assert trace.texts_sent("b") == ["ok"]
+    assert trace.statuses("send") == [200, 200]
+    assert trace.ended == about(1)
+
+
+@cases("then, sent", interrupted=([(1, "interrupt")], STOPPED), timed_out=([], TIMED_OUT))
+def test_cancelled_future_during_tool_cleanup_preserves_the_stop_reason(then: list[Step], sent: str) -> None:
+    async def cleanup(_input: object) -> str:
+        try:
+            await anyio.sleep_forever()
+        except anyio.get_cancelled_exc_class():
+            pass
+        return await await_cancelled_future()
+
+    trace = run([*requiring_action(A), *then], tools=[Tool("bash", cleanup)])
+
+    assert trace.texts_sent("a") == [sent]
 
 
 def test_only_the_tool_of_the_resolved_call_is_cancelled() -> None:
