@@ -499,6 +499,29 @@ class TestBatches:
         assert i == 1
         assert results.http_response.is_stream_consumed
 
+    @pytest.mark.parametrize("timeout, expected", [(0.06, 0.06), (None, None)])
+    def test_method_results_passes_timeout_to_metadata_lookup(
+        self, timeout: float | None, expected: float | None
+    ) -> None:
+        seen: list[float | None] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request.extensions["timeout"]["read"])
+            if request.url.path.endswith("/results"):
+                return httpx2.Response(200, content=b'{"custom_id":"x","result":{"type":"canceled"}}\n')
+            return httpx2.Response(200, json={"results_url": "/v1/messages/batches/x/results?beta=true"})
+
+        with Anthropic(
+            api_key="fixture",
+            base_url="http://example.test",
+            timeout=1.5,
+            max_retries=0,
+            http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+        ) as client:
+            list(client.beta.messages.batches.results("x", timeout=timeout))
+
+        assert seen == [expected, expected]
+
     @parametrize
     def test_path_params_results(self, client: Anthropic) -> None:
         with pytest.raises(ValueError, match=r"Expected a non-empty value for `message_batch_id` but received ''"):
@@ -1009,6 +1032,31 @@ class TestAsyncBatches:
 
         assert i == 1
         assert results.http_response.is_stream_consumed
+
+    @pytest.mark.parametrize("timeout, expected", [(0.06, 0.06), (None, None)])
+    async def test_method_results_passes_timeout_to_metadata_lookup(
+        self, timeout: float | None, expected: float | None
+    ) -> None:
+        seen: list[float | None] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request.extensions["timeout"]["read"])
+            if request.url.path.endswith("/results"):
+                return httpx2.Response(200, content=b'{"custom_id":"x","result":{"type":"canceled"}}\n')
+            return httpx2.Response(200, json={"results_url": "/v1/messages/batches/x/results?beta=true"})
+
+        async with AsyncAnthropic(
+            api_key="fixture",
+            base_url="http://example.test",
+            timeout=1.5,
+            max_retries=0,
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)),
+        ) as client:
+            results = await client.beta.messages.batches.results("x", timeout=timeout)
+            async for _ in results:
+                pass
+
+        assert seen == [expected, expected]
 
     @parametrize
     async def test_path_params_results(self, async_client: AsyncAnthropic) -> None:
