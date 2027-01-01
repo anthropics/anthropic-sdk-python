@@ -53,14 +53,17 @@ class JSONLDecoder(Generic[_T]):
             for line in chunk.splitlines(keepends=True):
                 buf += line
                 if buf.endswith((b"\r", b"\n", b"\r\n")):
-                    yield construct_type_unchecked(
-                        value=json.loads(buf),
-                        type_=self._line_type,
-                    )
+                    # A line terminator can be split across chunks, which leaves a
+                    # blank line here; a blank line is not a JSON document.
+                    if buf.strip():
+                        yield construct_type_unchecked(
+                            value=json.loads(buf),
+                            type_=self._line_type,
+                        )
                     buf = b""
 
         # flush
-        if buf:
+        if buf.strip():
             yield construct_type_unchecked(
                 value=json.loads(buf),
                 type_=self._line_type,
@@ -114,14 +117,17 @@ class AsyncJSONLDecoder(Generic[_T]):
             for line in chunk.splitlines(keepends=True):
                 buf += line
                 if buf.endswith((b"\r", b"\n", b"\r\n")):
-                    yield construct_type_unchecked(
-                        value=json.loads(buf),
-                        type_=self._line_type,
-                    )
+                    # A line terminator can be split across chunks, which leaves a
+                    # blank line here; a blank line is not a JSON document.
+                    if buf.strip():
+                        yield construct_type_unchecked(
+                            value=json.loads(buf),
+                            type_=self._line_type,
+                        )
                     buf = b""
 
         # flush
-        if buf:
+        if buf.strip():
             yield construct_type_unchecked(
                 value=json.loads(buf),
                 type_=self._line_type,
