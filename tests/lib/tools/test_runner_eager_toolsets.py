@@ -22,6 +22,7 @@ from anthropic.tools.computer import BetaComputerConfirmContext
 from .toolsets._stubs import EchoBrowserToolset, AsyncEchoBrowserToolset
 from .test_runner_eager_tools import (  # the fixtures
     Block,
+    Reply,
     Setup,
     SetupFactory,
     call,
@@ -179,6 +180,53 @@ async def test_does_not_run_a_call_that_confirm_declines_or_the_toolsets_calls_a
     assert [result["tool_use_id"] for result in results] == ["toolu_k1", "toolu_k2"]
     assert results[0]["is_error"] and results[1]["is_error"]
     assert "Not executed" in json.dumps(results[1])
+
+
+@pytest.mark.parametrize("stop_order", [(0, 1), (1, 0)])
+async def test_interleaved_toolset_calls_run_once_in_model_order(
+    setup: SetupFactory, stop_order: tuple[int, int]
+) -> None:
+    calls = (toolset_call("k"), toolset_call("w", "wait", {"duration": 1}))
+    test = setup([Reply(calls, "tool_use", stop_order), done()], computer={})
+
+    async for stream in replies_of(test.runner):
+        async for event in events_of(stream):
+            test.see(event)
+        test.timeline.append("loop body ends")
+
+    assert starts(first_reply(test.timeline)) == ["computer key STARTS", "computer wait STARTS", "loop body ends"]
+    assert [result["tool_use_id"] for result in results_sent(test)] == ["toolu_k", "toolu_w"]
+
+
+async def test_interleaved_toolset_calls_wait_for_an_open_call_of_the_same_toolset(setup: SetupFactory) -> None:
+    other, _ = family_call("browser", "b")
+    calls = (toolset_call("k"), toolset_call("w", "wait", {"duration": 1}), call("a"), other)
+    test = setup([Reply(calls, "tool_use", (0,)), done()], computer={}, browser={})
+    test.desktop.fail["key"] = ToolError("no such key")
+
+    async for stream in replies_of(test.runner):
+        async for event in events_of(stream):
+            test.see(event)
+
+    assert test.desktop.calls == ["key"]
+    assert test.timeline.index("lookup(a) STARTS") < test.timeline.index("k: content_block_stop")
+    results = results_sent(test)
+    assert results[0]["is_error"] and "Not executed" in json.dumps(results[1])
+    assert not results[2].get("is_error") and not results[3].get("is_error")
+
+
+async def test_interleaved_deferred_calls_are_listed_in_model_order(setup: SetupFactory) -> None:
+    test = setup([Reply((toolset_call("a"), toolset_call("b")), "tool_use", (1, 0)), done()], computer={})
+    see = defer_calls(test, "toolu_a", "toolu_b")
+    listed: list[list[str]] = []
+
+    async for stream in replies_of(test.runner):
+        async for event in events_of(stream):
+            see(event)
+        listed.append([tool_use.id for tool_use in test.runner.deferred_tool_calls])
+        break
+
+    assert listed == [["toolu_a", "toolu_b"]]
 
 
 async def test_starts_javascript_exec_like_any_other_call(setup: SetupFactory) -> None:

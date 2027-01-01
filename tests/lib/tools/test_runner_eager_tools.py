@@ -797,6 +797,7 @@ PARAMS: dict[str, Any] = {
 class Reply(NamedTuple):
     blocks: tuple[Block, ...]
     stop_reason: str
+    stop_order: tuple[int, ...] = ()  # Close these blocks after the others, in this order.
 
 
 def call(key: str, json_input: str | None = None) -> Block:
@@ -929,7 +930,9 @@ def to_events(canned: Reply) -> list[dict[str, Any]]:
         events.append({"type": "content_block_start", "index": index, "content_block": start})
         if delta is not None:
             events.append({"type": "content_block_delta", "index": index, "delta": delta})
-        events.append({"type": "content_block_stop", "index": index})
+        if index not in canned.stop_order:
+            events.append({"type": "content_block_stop", "index": index})
+    events.extend({"type": "content_block_stop", "index": index} for index in canned.stop_order)
     events.append(
         {
             "type": "message_delta",

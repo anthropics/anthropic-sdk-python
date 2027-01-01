@@ -1094,10 +1094,10 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
         """Passes on the reply's events, and runs each tool call once the reader is done with the event that shows
         the model has moved on from it. Asking for the next event is how the reader says it is done with the one it
         holds."""
-        moved_on_from: BetaToolUseBlock | None = None
+        ready: list[BetaToolUseBlock] = []
         # The next event is read first, so that no call runs once reading the reply has failed.
         for event in events:
-            if moved_on_from is not None:
+            for moved_on_from in ready:
                 name = moved_on_from.name
                 family = moved_on_from.toolset_name
                 tool = (
@@ -1137,7 +1137,7 @@ class BetaStreamingToolRunner(BaseSyncToolRunner[BetaMessageStream[ResponseForma
                         self._running_eager_tool = False
                     calls.record(moved_on_from, result)
 
-            moved_on_from = calls.track(event)
+            ready = calls.track(event)
             yield event
 
 
@@ -1628,10 +1628,10 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
         """Passes on the reply's events, and runs each tool call once the reader is done with the event that shows
         the model has moved on from it. Asking for the next event is how the reader says it is done with the one it
         holds."""
-        moved_on_from: BetaToolUseBlock | None = None
+        ready: list[BetaToolUseBlock] = []
         # The next event is read first, so that no call runs once reading the reply has failed.
         async for event in events:
-            if moved_on_from is not None:
+            for moved_on_from in ready:
                 name = moved_on_from.name
                 family = moved_on_from.toolset_name
                 tool = (
@@ -1671,7 +1671,7 @@ class BetaAsyncStreamingToolRunner(BaseAsyncToolRunner[BetaAsyncMessageStream[Re
                         self._running_eager_tool = False
                     calls.record(moved_on_from, result)
 
-            moved_on_from = calls.track(event)
+            ready = calls.track(event)
             yield event
 
 
@@ -1695,8 +1695,8 @@ class EagerToolCalls:
         self.results: dict[str, BetaToolResultBlockParam] = {}
         """The result of each call that has run, by `tool_use` id."""
 
-        self._finished = waiting
-        """The `tool_use` blocks that have finished streaming, in the model's order."""
+        self._finished: dict[str, BetaToolUseBlock | None] = {call.id: call for call in waiting}
+        """Calls in the order they started, with a placeholder until each block closes."""
 
         self._held_ids = {tool_use.id for tool_use in waiting} - unreleased_ids
         """The ids of the calls that `defer_tool_call()` is holding."""
@@ -1704,8 +1704,9 @@ class EagerToolCalls:
         self.waiting_toolsets: set[str] = set()
         """The toolsets that have a call waiting for the tool response. Their later calls wait for it too."""
 
-        self._closed: BetaToolUseBlock | None = None
-        """The last `tool_use` block to close, until the model moves on from it."""
+        self._pending: dict[str, str] = {}
+        """Calls the model has not moved on from yet, by id and possible toolset name."""
+        self._closed_since_last_move = False
 
         self._runs_early = not waiting
         """Whether calls run while the reply streams. They stop once a fallback model takes over."""
@@ -1732,7 +1733,7 @@ class EagerToolCalls:
         return tool_use.id in self._held_ids
 
     def held(self) -> list[BetaToolUseBlock]:
-        return [tool_use for tool_use in self._finished if tool_use.id in self._held_ids]
+        return [call for call in self._finished.values() if call is not None and call.id in self._held_ids]
 
     def record(self, tool_use: BetaToolUseBlock, result: BetaToolResultBlockParam) -> None:
         if self.is_held(tool_use):
@@ -1740,35 +1741,48 @@ class EagerToolCalls:
         self._held_ids.discard(tool_use.id)
         self.results[tool_use.id] = result
 
-    def track(self, event: ParsedBetaMessageStreamEvent[Any]) -> BetaToolUseBlock | None:
-        """Follows the reply, and returns the call that `event` shows the model has moved on from, if any.
+    def track(self, event: ParsedBetaMessageStreamEvent[Any]) -> list[BetaToolUseBlock]:
+        """Returns the calls that `event` shows the model has moved on from, in model order.
 
         A call's own `content_block_stop` isn't enough, because a reply that is cut off closes its last call too.
         After a `fallback` block no call is returned, so the rest wait for the reply to end.
         """
-        if event.type == "content_block_stop":
-            if event.content_block.type == "tool_use":
-                if event.content_block.id in self._unreleased_ids:
-                    self._runs_early = False
-                self._finished.append(event.content_block)
-                self._mark_unreleased()
-                self._closed = event.content_block if self._runs_early else None
-            return None
-
-        if event.type == "content_block_start" and event.content_block.type == "fallback":
-            # The refusal that led to the fallback may have cut off the call before it.
-            self._runs_early = False
-            self._closed = None
-            return None
+        if event.type == "content_block_start":
+            if event.content_block.type == "fallback":
+                # The refusal that led to the fallback may have cut off the call before it.
+                self._runs_early = False
+                self._pending.clear()
+            elif event.content_block.type == "tool_use":
+                block = event.content_block
+                self._finished[block.id] = None
+                if self._runs_early:
+                    self._pending[block.id] = block.toolset_name or block.name
+        elif event.type == "content_block_stop" and event.content_block.type == "tool_use":
+            if event.content_block.id in self._unreleased_ids:
+                self._runs_early = False
+            self._finished[event.content_block.id] = event.content_block
+            self._mark_unreleased()
+            self._closed_since_last_move = True
 
         moved_on = event.type == "content_block_start" or (
             event.type == "message_delta" and event.delta.stop_reason == "tool_use"
         )
-        if not moved_on:
-            return None
+        if not self._runs_early or not moved_on or not self._closed_since_last_move:
+            return []
+        self._closed_since_last_move = False
 
-        moved_on_from, self._closed = self._closed, None
-        return moved_on_from
+        # An open call holds back only its own toolset. A call named like a toolset may be a malformed member.
+        waiting: set[str] = set()
+        ready: list[BetaToolUseBlock] = []
+        for tool_use_id, family in self._pending.items():
+            call = self._finished[tool_use_id]
+            if call is None:
+                waiting.add(family)
+            elif call.toolset_name is None or call.toolset_name not in waiting:
+                ready.append(call)
+        for call in ready:
+            del self._pending[call.id]
+        return ready
 
 
 def constructor_arguments_error(**arguments: object) -> TypeError:
