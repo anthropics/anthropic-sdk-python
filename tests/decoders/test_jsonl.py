@@ -192,3 +192,21 @@ def make_jsonl_iterator(
         return JSONLDecoder(line_type=line_type, raw_iterator=content, http_response=httpx2.Response(200))
 
     return AsyncJSONLDecoder(line_type=line_type, raw_iterator=to_aiter(content), http_response=httpx2.Response(200))
+
+
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_crlf_line_terminator_split_across_chunks(
+    sync: bool,
+) -> None:
+    def body() -> Iterator[bytes]:
+        # A JSON Lines stream may use CRLF terminators, and the two bytes of a
+        # terminator can land in different chunks.
+        yield b'{"foo":true}\r'
+        yield b'\n{"bar":false}\r\n'
+
+    iterator = make_jsonl_iterator(content=body(), sync=sync, line_type=object)
+
+    assert await iter_next(iterator) == {"foo": True}
+    assert await iter_next(iterator) == {"bar": False}
+
+    await assert_empty_iter(iterator)
