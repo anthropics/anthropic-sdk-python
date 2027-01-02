@@ -815,6 +815,7 @@ def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
     @beta_async_tool(name="glob", input_schema=BetaManagedAgentsAgentToolset20260401GlobInput)
     async def glob(pattern: str, path: Optional[str] = None) -> str:
         """List files matching a glob pattern, newest first."""
+        directories_only = pattern.endswith(("/", os.sep))
         parts = PurePath(pattern).parts
         if PurePath(pattern).is_absolute():
             raise ToolError("glob: absolute pattern not permitted; pass a relative pattern (and optionally path)")
@@ -830,7 +831,7 @@ def beta_glob_tool(ctx: AgentToolContext) -> BetaAsyncFunctionTool[Any]:
         def visit(entry: Entry) -> Verdict:
             names = entry.path[len(directory) :].lstrip("/").split("/")
             lengths = _matching_prefixes(parts, names)
-            if len(parts) in lengths and (entry.kind == "dir" or not pattern.endswith("/")):
+            if len(parts) in lengths and (entry.kind == "dir" or not directories_only):
                 # The module refuses a link that leads out, and finds nothing at one that leads nowhere.
                 with suppress(SecureFSError):
                     stat = root.stat(entry.path) if entry.kind == "link" else entry
