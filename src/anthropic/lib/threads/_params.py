@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import List, Union, Generic, Mapping, TypeVar, Iterable, cast
+from collections.abc import Iterator
 from typing_extensions import Literal, Required, TypedDict
 
 import httpx2
@@ -135,11 +136,16 @@ def reject_thread_param(thread: object) -> None:
 def given(values: Mapping[str, object]) -> dict[str, object]:
     """`values` without the entries whose value is `omit` or `not_given`, or `None` for an `extra_*` request option
     (whose "not given" default is `None`)."""
-    return {
+    fields = {
         key: value
         for key, value in values.items()
         if is_given(value) and not (value is None and key in NONE_MEANS_NOT_GIVEN)
     }
+    # A fork or a replay sends the create-only system blocks again.
+    system = fields.get("system")
+    if isinstance(system, Iterator):
+        fields["system"] = list(cast("Iterator[object]", system))
+    return fields
 
 
 NONE_MEANS_NOT_GIVEN = frozenset({"extra_headers", "extra_query", "extra_body"})
