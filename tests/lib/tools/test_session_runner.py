@@ -4,14 +4,15 @@ import os
 import sys
 import time
 import logging
+import sqlite3
 import itertools
 import threading
 import importlib.util
 from typing import Any, cast
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import closing, asynccontextmanager
 from dataclasses import replace
-from collections.abc import Callable, Awaitable, AsyncIterable, AsyncIterator
+from collections.abc import Callable, Iterator, Awaitable, AsyncIterable, AsyncIterator
 
 import anyio
 import httpx2
@@ -24,7 +25,7 @@ from anthropic import NotGiven, NotFoundError, AnthropicError, AsyncAnthropic, n
 from anthropic.lib import environments
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import ToolError
-from anthropic.types.beta import BetaManagedAgentsAgentToolConfig
+from anthropic.types.beta import BetaTextBlockParam, BetaManagedAgentsAgentToolConfig
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
 from anthropic.types.beta.sessions import (
     BetaManagedAgentsSessionEvent,
@@ -265,6 +266,25 @@ def test_countdown_starts_when_the_last_of_the_running_calls_has_finished() -> N
     trace = run([*steps, *idle], max_concurrent_calls=2, max_idle=5)
 
     assert trace.ended == about(25.5)
+
+
+def test_sync_tool_can_return_rows_from_its_worker_thread() -> None:
+    def lookup(_input: object) -> Iterator[BetaTextBlockParam]:
+        connection = sqlite3.connect(":memory:")
+
+        def rows() -> Iterator[BetaTextBlockParam]:
+            with closing(connection):
+                for (name,) in connection.execute("SELECT 'tea' UNION ALL SELECT 'water'"):
+                    yield {"type": "text", "text": name}
+
+        return rows()
+
+    steps = [*requiring_action(CUSTOM_A), (0, "exhaust_retries")]
+    trace = run(steps, backend="asyncio", tools=[SyncTool("lookup", lookup)], max_idle=0, until=10)
+
+    [post] = trace.posts
+    assert post.events[0]["is_error"] is False
+    assert post.events[0]["content"] == [text("tea"), text("water")]
 
 
 def test_sync_tools_do_not_wait_for_the_default_thread_limiter() -> None:
