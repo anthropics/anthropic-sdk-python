@@ -65,7 +65,6 @@ if TYPE_CHECKING:
     from pydantic import ConfigDict as ConfigDict
 else:
     if PYDANTIC_V1:
-        # TODO: provide an error message here?
         ConfigDict = None
     else:
         from pydantic import ConfigDict as ConfigDict

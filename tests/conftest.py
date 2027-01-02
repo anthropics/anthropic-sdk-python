@@ -64,13 +64,17 @@ api_key = "my-anthropic-api-key"
 
 @pytest.fixture(scope="session", autouse=True)
 def without_ambient_environment(request: FixtureRequest) -> Iterator[None]:
-    """Removes the variables that the clients read, so that the settings of this machine cannot change a result."""
+    """Removes the variables and hides the AWS config files that the clients read, so that the settings of this
+    machine cannot change a result."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         # A live or a recording run sends real requests, which need the real settings.
         if os.environ.get("ANTHROPIC_LIVE") != "1" and not request.config.getoption("--http-record"):
             for name in list(os.environ):
                 if name.startswith(("ANTHROPIC_", "AWS_")):
                     monkeypatch.delenv(name)
+
+            monkeypatch.setenv("AWS_CONFIG_FILE", os.devnull)
+            monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", os.devnull)
 
         yield
 

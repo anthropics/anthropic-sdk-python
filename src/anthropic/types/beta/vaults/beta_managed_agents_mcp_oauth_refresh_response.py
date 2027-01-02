@@ -1,7 +1,7 @@
 from typing import Union, Optional
 from typing_extensions import Annotated, TypeAlias
 
-from ...._models import BaseModel, UnionDiscriminator
+from ...._models import BaseModel, Sensitive, UnionDiscriminator
 from .beta_managed_agents_token_endpoint_auth_none_response import BetaManagedAgentsTokenEndpointAuthNoneResponse
 from .beta_managed_agents_token_endpoint_auth_post_response import BetaManagedAgentsTokenEndpointAuthPostResponse
 from .beta_managed_agents_token_endpoint_auth_basic_response import BetaManagedAgentsTokenEndpointAuthBasicResponse
@@ -24,7 +24,7 @@ class BetaManagedAgentsMCPOAuthRefreshResponse(BaseModel):
     client_id: str
     """The OAuth client ID used when refreshing the access token."""
 
-    token_endpoint: str
+    token_endpoint: Annotated[str, Sensitive()]
     """Token endpoint URL used to refresh the access token."""
 
     token_endpoint_auth: TokenEndpointAuth

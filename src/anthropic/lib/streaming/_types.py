@@ -109,18 +109,16 @@ MessageStreamEvent = Annotated[
 class ParsedMessageStopEvent(RawMessageStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["message_stop"]
 
-    if TYPE_CHECKING:
-        message: ParsedMessage[ResponseFormatT]
-    else:
+    message: "ParsedMessage[ResponseFormatT]"
+    if not TYPE_CHECKING:
         message: ParsedMessage
 
 
 class ParsedContentBlockStopEvent(RawContentBlockStopEvent, GenericModel, Generic[ResponseFormatT]):
     type: Literal["content_block_stop"]
 
-    if TYPE_CHECKING:
-        content_block: ParsedContentBlock[ResponseFormatT]
-    else:
+    content_block: "ParsedContentBlock[ResponseFormatT]"
+    if not TYPE_CHECKING:
         content_block: ParsedContentBlock
 
 

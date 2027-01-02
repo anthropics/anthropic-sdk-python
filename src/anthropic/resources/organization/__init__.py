@@ -6,6 +6,14 @@ from .users import (
     UsersWithStreamingResponse,
     AsyncUsersWithStreamingResponse,
 )
+from .academy import (
+    Academy,
+    AsyncAcademy,
+    AcademyWithRawResponse,
+    AsyncAcademyWithRawResponse,
+    AcademyWithStreamingResponse,
+    AsyncAcademyWithStreamingResponse,
+)
 from .invites import (
     Invites,
     AsyncInvites,
@@ -13,6 +21,14 @@ from .invites import (
     AsyncInvitesWithRawResponse,
     InvitesWithStreamingResponse,
     AsyncInvitesWithStreamingResponse,
+)
+from .plugins import (
+    Plugins,
+    AsyncPlugins,
+    PluginsWithRawResponse,
+    AsyncPluginsWithRawResponse,
+    PluginsWithStreamingResponse,
+    AsyncPluginsWithStreamingResponse,
 )
 from .api_keys import (
     APIKeys,
@@ -110,6 +126,22 @@ from .compliance_settings import (
     ComplianceSettingsWithStreamingResponse,
     AsyncComplianceSettingsWithStreamingResponse,
 )
+from .plugin_marketplaces import (
+    PluginMarketplaces,
+    AsyncPluginMarketplaces,
+    PluginMarketplacesWithRawResponse,
+    AsyncPluginMarketplacesWithRawResponse,
+    PluginMarketplacesWithStreamingResponse,
+    AsyncPluginMarketplacesWithStreamingResponse,
+)
+from .telemetry_destinations import (
+    TelemetryDestinations,
+    AsyncTelemetryDestinations,
+    TelemetryDestinationsWithRawResponse,
+    AsyncTelemetryDestinationsWithRawResponse,
+    TelemetryDestinationsWithStreamingResponse,
+    AsyncTelemetryDestinationsWithStreamingResponse,
+)
 
 __all__ = [
     "APIKeys",
@@ -190,6 +222,30 @@ __all__ = [
     "AsyncRBACRolesWithRawResponse",
     "RBACRolesWithStreamingResponse",
     "AsyncRBACRolesWithStreamingResponse",
+    "Plugins",
+    "AsyncPlugins",
+    "PluginsWithRawResponse",
+    "AsyncPluginsWithRawResponse",
+    "PluginsWithStreamingResponse",
+    "AsyncPluginsWithStreamingResponse",
+    "PluginMarketplaces",
+    "AsyncPluginMarketplaces",
+    "PluginMarketplacesWithRawResponse",
+    "AsyncPluginMarketplacesWithRawResponse",
+    "PluginMarketplacesWithStreamingResponse",
+    "AsyncPluginMarketplacesWithStreamingResponse",
+    "TelemetryDestinations",
+    "AsyncTelemetryDestinations",
+    "TelemetryDestinationsWithRawResponse",
+    "AsyncTelemetryDestinationsWithRawResponse",
+    "TelemetryDestinationsWithStreamingResponse",
+    "AsyncTelemetryDestinationsWithStreamingResponse",
+    "Academy",
+    "AsyncAcademy",
+    "AcademyWithRawResponse",
+    "AsyncAcademyWithRawResponse",
+    "AcademyWithStreamingResponse",
+    "AsyncAcademyWithStreamingResponse",
     "Organization",
     "AsyncOrganization",
     "OrganizationWithRawResponse",

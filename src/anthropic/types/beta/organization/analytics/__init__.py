@@ -5,6 +5,7 @@ from .user_list_params import UserListParams as UserListParams
 from .skill_list_params import SkillListParams as SkillListParams
 from .usage_list_params import UsageListParams as UsageListParams
 from .plugin_list_params import PluginListParams as PluginListParams
+from .project_list_params import ProjectListParams as ProjectListParams
 from .summary_list_params import SummaryListParams as SummaryListParams
 from .artifact_list_params import ArtifactListParams as ArtifactListParams
 from .connector_list_params import ConnectorListParams as ConnectorListParams

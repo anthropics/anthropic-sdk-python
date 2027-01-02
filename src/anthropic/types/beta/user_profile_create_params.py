@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Dict, List, Union, Optional
-from datetime import datetime
+from typing import Dict, List, Optional
 from typing_extensions import Literal, TypedDict
 
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_user_profile_policy_attestation_params import BetaUserProfilePolicyAttestationParams
 from .beta_user_profile_external_user_details_params import BetaUserProfileExternalUserDetailsParams
 
 __all__ = ["UserProfileCreateParams"]
@@ -25,14 +25,6 @@ class UserProfileCreateParams(TypedDict, total=False):
       resells Claude access to.
     """
 
-    external_id: Optional[str]
-    """Platform's own identifier for this user.
-
-    Not enforced unique. Maximum 255 characters. Legacy field, accepted only under
-    the `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers;
-    without one of them, send `external_user_details.reference_id`.
-    """
-
     external_user_details: BetaUserProfileExternalUserDetailsParams
     """Details about the entity this profile represents, as the platform states them.
 
@@ -40,16 +32,6 @@ class UserProfileCreateParams(TypedDict, total=False):
     `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers, which
     take the top-level `external_id` (and, under `user-profiles-2026-08-18`,
     `external_user_onboarded_at`) instead.
-    """
-
-    external_user_onboarded_at: Union[str, datetime]
-    """
-    When the entity this profile represents opened its account with the platform, in
-    RFC 3339 format: for an `application` profile, when the end-user signed up; for
-    a `passthrough` profile, when the company became the platform's customer. Must
-    be a complete timestamp no more than 1 minute in the future. Optional. Legacy
-    field, accepted only under the `user-profiles-2026-08-18` beta header; without a
-    legacy header, send `external_user_details.onboarded_at`.
     """
 
     metadata: Dict[str, str]
@@ -65,6 +47,16 @@ class UserProfileCreateParams(TypedDict, total=False):
     Real-world name of the entity this profile represents (company or individual);
     for a company the platform resells Claude access to (`access_type`
     `passthrough`), that company's name where known. Maximum 255 characters.
+    """
+
+    policy_attestations: Dict[str, Optional[BetaUserProfilePolicyAttestationParams]]
+    """
+    Policy attestations to record on the new profile, keyed by attestation key (for
+    example `efs_edc_20261119`). Each value says how the platform established the
+    attestation. A key sent with `null` records nothing. Keys must be attestation
+    keys that Anthropic has published; any other key is rejected. Needs the
+    `platform-efs-attestation-2026-11-05` beta header, and only platforms that
+    Anthropic has approved for this can send it.
     """
 
     betas: List[AnthropicBetaParam]

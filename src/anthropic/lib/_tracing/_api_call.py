@@ -12,7 +12,7 @@ from ...types import Message
 from ._content import set_message_content
 from ._response import set_usage_sums
 from ..._tracing import (
-    ApiCallResult,
+    APICallResult,
     StreamObserver,
     response_data,
     end_api_call_span,
@@ -36,7 +36,7 @@ __all__ = [
 log: logging.Logger = logging.getLogger(__name__)
 
 
-def finish_api_call_span(client: BaseClient[Any, Any], span: trace.Span, result: ApiCallResult) -> None:
+def finish_api_call_span(client: BaseClient[Any, Any], span: trace.Span, result: APICallResult) -> None:
     """Records the call's `result` on its span, and ends the span.
 
     The body of a stream or of an unread raw response keeps the span until the application has read,
@@ -52,7 +52,7 @@ def finish_api_call_span(client: BaseClient[Any, Any], span: trace.Span, result:
         log.debug("Could not end the span of an API call", exc_info=True)
 
 
-def record_api_call(client: BaseClient[Any, Any], span: trace.Span, result: ApiCallResult) -> StreamObserver | None:
+def record_api_call(client: BaseClient[Any, Any], span: trace.Span, result: APICallResult) -> StreamObserver | None:
     """Sets the attributes of the call that are not read off its request or its response as they are. Never raises.
 
     Returns the observer that records a streamed Message as the application reads it, and `None` for any other result.
@@ -74,7 +74,7 @@ def record_api_call(client: BaseClient[Any, Any], span: trace.Span, result: ApiC
 def record_messages_create(
     client: BaseClient[Any, Any],
     span: trace.Span,
-    result: ApiCallResult,
+    result: APICallResult,
     returns: type[Message] | type[BetaMessage],
 ) -> StreamObserver | None:
     """Records the response of a `messages.create` call, and in content mode the request's messages too.

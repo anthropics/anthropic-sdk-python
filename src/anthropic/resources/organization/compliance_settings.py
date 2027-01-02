@@ -12,7 +12,6 @@ from ..._response import (
     async_to_streamed_response_wrapper,
 )
 from ..._base_client import make_request_options
-from ...types.organization import ComplianceSettingsStateParam
 from ...types.organization.compliance_settings_state_param import ComplianceSettingsStateParam
 from ...types.organization.organization_compliance_settings import OrganizationComplianceSettings
 
@@ -92,12 +91,11 @@ class ComplianceSettings(SyncAPIResource):
         enabled.
 
         A request that sets `state` to its current value succeeds and leaves the
-        resource unchanged. A `disabled` request stays in effect until a later `enabled`
-        request or the organization's next provisioning action that enables Access
-        Transparency: enabling Access Transparency also enables the Compliance API,
-        which serves its activity events, so such provisioning (including re-runs)
-        re-enables the Compliance API even after a `disabled` request. Automated
-        provisioning never disables compliance settings.
+        resource unchanged. Automated provisioning never disables compliance settings.
+
+        A `disabled` request that would turn the Compliance API off can be refused with
+        a 400 error (`error_code` `compliance_api_in_use`) if the organization has a
+        feature that requires it. The error message says which feature.
 
         Args:
           state: Desired state. Accepts the string shorthand "enabled" or "disabled" in place of
@@ -112,6 +110,8 @@ class ComplianceSettings(SyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          ComplianceAPIInUseError:
+
           SandboxEgressRestrictedError:
         """
         return self._post(
@@ -202,12 +202,11 @@ class AsyncComplianceSettings(AsyncAPIResource):
         enabled.
 
         A request that sets `state` to its current value succeeds and leaves the
-        resource unchanged. A `disabled` request stays in effect until a later `enabled`
-        request or the organization's next provisioning action that enables Access
-        Transparency: enabling Access Transparency also enables the Compliance API,
-        which serves its activity events, so such provisioning (including re-runs)
-        re-enables the Compliance API even after a `disabled` request. Automated
-        provisioning never disables compliance settings.
+        resource unchanged. Automated provisioning never disables compliance settings.
+
+        A `disabled` request that would turn the Compliance API off can be refused with
+        a 400 error (`error_code` `compliance_api_in_use`) if the organization has a
+        feature that requires it. The error message says which feature.
 
         Args:
           state: Desired state. Accepts the string shorthand "enabled" or "disabled" in place of
@@ -222,6 +221,8 @@ class AsyncComplianceSettings(AsyncAPIResource):
           timeout: Override the client-level default timeout for this request, in seconds
 
         Raises:
+          ComplianceAPIInUseError:
+
           SandboxEgressRestrictedError:
         """
         return await self._post(

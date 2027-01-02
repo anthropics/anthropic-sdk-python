@@ -46,6 +46,9 @@ class TurnOverrides(ThreadSendParams, RequestOptions, total=False):
 
     tools: Iterable[BetaToolUnionParam]
 
+    _helper_headers: Headers
+    """A tool runner's helper tags, which add to the turn's `extra_headers` instead of replacing them."""
+
 
 RunnableToolT = TypeVar("RunnableToolT", bound=BetaRunnableTool | BetaAsyncRunnableTool)
 

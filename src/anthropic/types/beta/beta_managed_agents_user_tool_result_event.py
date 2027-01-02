@@ -39,7 +39,10 @@ class BetaManagedAgentsUserToolResultEvent(BaseModel):
     The id of the `agent.tool_use` event this result corresponds to, which can be
     found in the last `session.status_idle`
     [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids)
-    `stop_reason.event_ids` field.
+    `stop_reason.event_ids` field. If the session has `async_tools` enabled, the
+    session may never enter the idle state, so watch for `agent.tool_use` events and
+    not session status. Run a call only if its `evaluated_permission` is `allow`, or
+    after a `user.tool_confirmation` allows it.
     """
 
     type: Literal["user.tool_result"]

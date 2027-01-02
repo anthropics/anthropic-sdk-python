@@ -16,7 +16,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaSpendLimitPeriod
 from .....types.beta.organization.beta_spend_limit_period import BetaSpendLimitPeriod
 from .....types.beta.organization.spend_limits.beta_spend_limit_increase_request import BetaSpendLimitIncreaseRequest
 from .....types.beta.organization.spend_limits.increase_request_approve_response import IncreaseRequestApproveResponse

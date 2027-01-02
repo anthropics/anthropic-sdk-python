@@ -9,10 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsDeployment,
-    BetaManagedAgentsDeploymentRun,
-)
+from anthropic.types.beta import BetaManagedAgentsDeployment, BetaManagedAgentsDeploymentRun
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -65,6 +62,7 @@ class TestDeployments:
                 }
             ],
             name="Daily order report",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -215,6 +213,7 @@ class TestDeployments:
         deployment = client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
             agent="string",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -591,6 +590,7 @@ class TestAsyncDeployments:
                 }
             ],
             name="Daily order report",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",
@@ -741,6 +741,7 @@ class TestAsyncDeployments:
         deployment = await async_client.beta.deployments.update(
             deployment_id="depl_011CZkZcDH3vPqd7xnEfwTai",
             agent="string",
+            async_tools={"type": "enabled"},
             budget={
                 "max_list_cost": {
                     "amount": "2500",

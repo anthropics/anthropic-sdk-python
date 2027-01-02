@@ -6,6 +6,22 @@ from .bundles import (
     BundlesWithStreamingResponse,
     AsyncBundlesWithStreamingResponse,
 )
+from .domains import (
+    Domains,
+    AsyncDomains,
+    DomainsWithRawResponse,
+    AsyncDomainsWithRawResponse,
+    DomainsWithStreamingResponse,
+    AsyncDomainsWithStreamingResponse,
+)
+from .plugins import (
+    Plugins,
+    AsyncPlugins,
+    PluginsWithRawResponse,
+    AsyncPluginsWithRawResponse,
+    PluginsWithStreamingResponse,
+    AsyncPluginsWithStreamingResponse,
+)
 from .targets import (
     Targets,
     AsyncTargets,
@@ -14,8 +30,48 @@ from .targets import (
     TargetsWithStreamingResponse,
     AsyncTargetsWithStreamingResponse,
 )
+from .credentials import (
+    Credentials,
+    AsyncCredentials,
+    CredentialsWithRawResponse,
+    AsyncCredentialsWithRawResponse,
+    CredentialsWithStreamingResponse,
+    AsyncCredentialsWithStreamingResponse,
+)
+from .repositories import (
+    Repositories,
+    AsyncRepositories,
+    RepositoriesWithRawResponse,
+    AsyncRepositoriesWithRawResponse,
+    RepositoriesWithStreamingResponse,
+    AsyncRepositoriesWithStreamingResponse,
+)
 
 __all__ = [
+    "Plugins",
+    "AsyncPlugins",
+    "PluginsWithRawResponse",
+    "AsyncPluginsWithRawResponse",
+    "PluginsWithStreamingResponse",
+    "AsyncPluginsWithStreamingResponse",
+    "Repositories",
+    "AsyncRepositories",
+    "RepositoriesWithRawResponse",
+    "AsyncRepositoriesWithRawResponse",
+    "RepositoriesWithStreamingResponse",
+    "AsyncRepositoriesWithStreamingResponse",
+    "Credentials",
+    "AsyncCredentials",
+    "CredentialsWithRawResponse",
+    "AsyncCredentialsWithRawResponse",
+    "CredentialsWithStreamingResponse",
+    "AsyncCredentialsWithStreamingResponse",
+    "Domains",
+    "AsyncDomains",
+    "DomainsWithRawResponse",
+    "AsyncDomainsWithRawResponse",
+    "DomainsWithStreamingResponse",
+    "AsyncDomainsWithStreamingResponse",
     "Targets",
     "AsyncTargets",
     "TargetsWithRawResponse",

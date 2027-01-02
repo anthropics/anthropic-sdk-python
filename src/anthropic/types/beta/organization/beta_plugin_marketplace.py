@@ -1,15 +1,13 @@
-from typing import Union, Optional
+from typing import Optional
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ...._models import BaseModel, UnionDiscriminator
-from .beta_plugin_owner_user import BetaPluginOwnerUser
-from .beta_plugin_owner_organization import BetaPluginOwnerOrganization
+from ...._models import BaseModel
+from .beta_plugin_owner import BetaPluginOwner
+from .beta_plugin_marketplace_source import BetaPluginMarketplaceSource
+from .beta_plugin_installation_preference import BetaPluginInstallationPreference
 
-__all__ = ["BetaPluginMarketplace", "Owner"]
-
-Owner: TypeAlias = Annotated[Union[BetaPluginOwnerOrganization, BetaPluginOwnerUser], UnionDiscriminator("type")]
-"""The organization, or the member whose personal plugin marketplace it is."""
+__all__ = ["BetaPluginMarketplace"]
 
 
 class BetaPluginMarketplace(BaseModel):
@@ -19,7 +17,7 @@ class BetaPluginMarketplace(BaseModel):
     created_at: datetime
     """RFC 3339."""
 
-    default_installation_preference: Optional[Literal["auto_install", "available", "not_available", "required"]] = None
+    default_installation_preference: Optional[BetaPluginInstallationPreference] = None
     """
     Organization plugin marketplace: the organization-wide setting every Plugin in
     it with no setting of its own gets. Null for a member's personal plugin
@@ -48,10 +46,10 @@ class BetaPluginMarketplace(BaseModel):
     name: str
     """Fixed for the plugin marketplace's lifetime."""
 
-    owner: Owner
+    owner: BetaPluginOwner
     """The organization, or the member whose personal plugin marketplace it is."""
 
-    source: Literal["directory", "github", "gitlab", "manual", "public_git"]
+    source: BetaPluginMarketplaceSource
     """
     Where the plugin marketplace's Plugins come from: `manual` when they are
     uploaded; `github`, `gitlab` or `public_git` when they are synchronized from the

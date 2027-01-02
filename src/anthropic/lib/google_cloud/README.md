@@ -31,9 +31,9 @@ Precedence (first match wins, unless `skip_auth=True`):
    workload identity on GKE/Cloud Run, and the GCE/Cloud Functions metadata server.
 
 When the URL is derived, a `workspace_id` is required for every route outside
-`/v1/organizations` and `/v1/user_profiles`; those organization-level routes are
-sent to the project's organization endpoint and need none. `skip_auth` is
-mutually exclusive with the credential arguments.
+`/v1/organizations`, `/v1/user_profiles` and `/v1/compliance`; those
+organization-level routes are sent to the project's organization endpoint and
+need none. `skip_auth` is mutually exclusive with the credential arguments.
 
 ## Usage
 
@@ -55,7 +55,9 @@ message = client.messages.create(
     max_tokens=1024,
     messages=[{"role": "user", "content": "Hello!"}],
 )
-print(message.content[0].text)
+for block in message.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
 `project` may be omitted: it is taken from an explicit `credentials=` object when

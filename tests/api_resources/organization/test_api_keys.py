@@ -112,7 +112,9 @@ class TestAPIKeys:
             after_id="after_id",
             before_id="before_id",
             created_by_user_id="created_by_user_id",
+            key_types=["user"],
             limit=1,
+            principal_ids=["string"],
             status="active",
             workspace_id="workspace_id",
         )
@@ -240,7 +242,9 @@ class TestAsyncAPIKeys:
             after_id="after_id",
             before_id="before_id",
             created_by_user_id="created_by_user_id",
+            key_types=["user"],
             limit=1,
+            principal_ids=["string"],
             status="active",
             workspace_id="workspace_id",
         )

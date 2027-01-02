@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import cast
 from typing_extensions import TypeVar
 
 from ..._types import NotGiven
@@ -30,7 +31,7 @@ def parse_beta_response(
         if content.type == "text":
             content_list.append(
                 construct_type_unchecked(
-                    type_=ParsedBetaTextBlock[ResponseFormatT],
+                    type_=cast("type[ParsedBetaTextBlock[ResponseFormatT]]", ParsedBetaTextBlock),
                     value={**content.to_dict(), "parsed_output": parse_text(content.text, output_format)},
                 )
             )
@@ -38,7 +39,7 @@ def parse_beta_response(
             content_list.append(content)  # type: ignore
 
     return construct_type_unchecked(
-        type_=ParsedBetaMessage[ResponseFormatT],
+        type_=cast("type[ParsedBetaMessage[ResponseFormatT]]", ParsedBetaMessage),
         value={
             **response.to_dict(),
             "content": content_list,
@@ -56,7 +57,7 @@ def parse_response(
         if content.type == "text":
             content_list.append(
                 construct_type_unchecked(
-                    type_=ParsedTextBlock[ResponseFormatT],
+                    type_=cast("type[ParsedTextBlock[ResponseFormatT]]", ParsedTextBlock),
                     value={**content.to_dict(), "parsed_output": parse_text(content.text, output_format)},
                 )
             )
@@ -64,7 +65,7 @@ def parse_response(
             content_list.append(content)  # type: ignore
 
     return construct_type_unchecked(
-        type_=ParsedMessage[ResponseFormatT],
+        type_=cast("type[ParsedMessage[ResponseFormatT]]", ParsedMessage),
         value={
             **response.to_dict(),
             "content": content_list,

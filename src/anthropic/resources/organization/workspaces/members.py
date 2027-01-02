@@ -14,7 +14,6 @@ from ...._response import (
 )
 from ....pagination import SyncPage, AsyncPage
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import WorkspaceRole, NoBillingWorkspaceRole
 from ....types.organization.workspace_role import WorkspaceRole
 from ....types.organization.workspace_member import WorkspaceMember
 from ....types.organization.no_billing_workspace_role import NoBillingWorkspaceRole

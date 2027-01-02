@@ -557,6 +557,16 @@ class TestRefusalFallback:
         # the error is raised before any request is sent
         assert len(respx_mock.calls) == 0
 
+    @pytest.mark.respx(base_url=base_url, assert_all_called=False)
+    def test_resumption_raises_an_error(self, respx_mock: MockRouter) -> None:
+        client = make_sync_client(middleware=[BetaRefusalFallbackMiddleware([{"model": "fallback-model"}])])
+
+        with pytest.raises(AnthropicError, match="does not support .resumption."):
+            client.beta.messages.create(
+                model="primary-model", max_tokens=1024, messages=[], resumption={"type": "enabled"}
+            )
+        assert len(respx_mock.calls) == 0
+
     @pytest.mark.respx(base_url=base_url)
     def test_an_empty_chain_disables_the_middleware(self, respx_mock: MockRouter) -> None:
         respx_mock.post("/v1/messages").mock(side_effect=[refusal("primary-model", "credit-token")])

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import pathlib
 from typing import TYPE_CHECKING, Any, cast
+from pathlib import Path
 from typing_extensions import Literal, override
 
 import httpx2
@@ -145,11 +145,13 @@ class APIConnectionError(APIError):
 
 
 class APITimeoutError(APIConnectionError):
-    def __init__(self, request: httpx2.Request) -> None:
-        super().__init__(
-            message="Request timed out or interrupted. This could be due to a network timeout, dropped connection, or request cancellation. See https://docs.anthropic.com/en/api/errors#long-requests for more details.",
-            request=request,
-        )
+    def __init__(
+        self,
+        request: httpx2.Request,
+        *,
+        message: str = "Request timed out or interrupted. This could be due to a network timeout, dropped connection, or request cancellation. See https://docs.anthropic.com/en/api/errors#long-requests for more details.",
+    ) -> None:
+        super().__init__(message=message, request=request)
 
 
 class RetryableError(AnthropicError):
@@ -172,9 +174,9 @@ class IdentityTokenFileError(CredentialsError):
     waiting for a projected token to appear can retry without parsing the message.
     """
 
-    path: pathlib.Path | None
+    path: Path | None
 
-    def __init__(self, message: str, *, path: pathlib.Path | None = None) -> None:
+    def __init__(self, message: str, *, path: Path | None = None) -> None:
         super().__init__(message)
         self.path = path
 

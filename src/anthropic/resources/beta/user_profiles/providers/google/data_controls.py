@@ -17,10 +17,6 @@ from ......_response import (
 )
 from ......_base_client import make_request_options
 from ......types.anthropic_beta_param import AnthropicBetaParam
-from ......types.beta.user_profiles.providers.google import (
-    BetaGoogleManagedCMEKControlParams,
-    BetaGoogleManagedStorageControlParams,
-)
 from ......types.beta.user_profiles.providers.google.beta_google_managed_data_controls import (
     BetaGoogleManagedDataControls,
 )

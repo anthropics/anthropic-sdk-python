@@ -1,0 +1,17 @@
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"incomplete_content":[],"model":"claude-opus-5-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":25,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"","citations":[]}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"replayed":false,"delta":{"type":"text_delta","text":"Take thr"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0,"incomplete":true}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"server_timeout","stop_sequence":null,"stop_details":{"type":"server_timeout","resumption":{"type":"available","token":"T1"}}},"usage":{"output_tokens":8}}
+
+event: message_stop
+data: {"type":"message_stop"}

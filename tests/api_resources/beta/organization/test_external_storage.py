@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization import (
-    BetaExternalStorage,
-    BetaDeletedExternalStorage,
-)
+from anthropic.types.beta.organization import BetaExternalStorage, BetaDeletedExternalStorage
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -25,7 +22,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -38,7 +35,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             display_name="x",
@@ -54,7 +51,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -71,7 +68,7 @@ class TestExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -343,7 +340,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -356,7 +353,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             display_name="x",
@@ -372,7 +369,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},
@@ -389,7 +386,7 @@ class TestAsyncExternalStorage:
             provider_config={
                 "account_id": "111122223333",
                 "bucket_name": "acme-safety-retention",
-                "region": "us-east-2",
+                "region": "us-east-1",
                 "type": "aws",
             },
             extra_query={"beta": "true"},

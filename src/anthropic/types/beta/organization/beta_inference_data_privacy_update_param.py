@@ -27,6 +27,10 @@ class BetaInferenceDataPrivacyUpdateParam(TypedDict, total=False):
     the change takes effect. `external` sends it to the External Storage that
     `external_storage_id` names. `internal` means no External Storage: it goes to
     Anthropic's storage or, on a cloud provider's platform, to that provider's
+    storage. Organizations with zero data retention must use the Console to change
+    to `internal`. For these organizations, `none` turns retention off and detaches
+    this field's External Storage, while changing to `external` turns retention on.
+    If an existing Workspace can't change to `external`, create a new one with that
     storage. When omitted, unchanged. Cannot be null.
     """
 

@@ -7,10 +7,7 @@ import pytest
 
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
-from anthropic.types import (
-    Message,
-    MessageTokensCount,
-)
+from anthropic.types import Message, MessageTokensCount
 from anthropic.resources.messages import DEPRECATED_MODELS
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
@@ -105,8 +102,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -254,8 +257,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -395,8 +404,14 @@ class TestMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -547,8 +562,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -696,8 +717,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },
@@ -837,8 +864,14 @@ class TestAsyncMessages:
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "location": "bar",
-                            "unit": "bar",
+                            "location": {
+                                "description": "The city and state, e.g. San Francisco, CA",
+                                "type": "string",
+                            },
+                            "unit": {
+                                "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                "type": "string",
+                            },
                         },
                         "required": ["location"],
                     },

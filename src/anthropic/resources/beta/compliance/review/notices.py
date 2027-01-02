@@ -17,7 +17,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.compliance import BetaComplianceReviewOrder
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.compliance.beta_compliance_review_order import BetaComplianceReviewOrder
 from .....types.beta.compliance.review.beta_compliance_review_notice import BetaComplianceReviewNotice

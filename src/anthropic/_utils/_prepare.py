@@ -19,12 +19,11 @@ from datetime import date
 from collections.abc import Callable
 from typing_extensions import Literal
 
-import anyio
 import pydantic
 
 from ._json import is_sent_as_list, openapi_dumps_str, openapi_model_dump
 from ._utils import is_mapping
-from .._files import is_base64_file_input
+from .._files import read_file_content, is_base64_file_input, async_read_file_content
 from .._types import Omit, NotGiven, Base64FileInput
 from .._constants import FILE_INPUT_MARKERS
 
@@ -179,15 +178,15 @@ def copy_items(items: Any, visit_later: VisitLater) -> list[object]:
 
 
 def read_base64(file: Base64FileInput) -> str:
-    if isinstance(file, pathlib.Path):
-        return b64encode(file, file.read_bytes())
+    if isinstance(file, pathlib.PurePath):
+        return b64encode(file, read_file_content(file))
 
     return b64encode(file, readable(file).read())
 
 
 async def async_read_base64(file: Base64FileInput) -> str:
-    if isinstance(file, pathlib.Path):
-        return b64encode(file, await anyio.Path(file).read_bytes())
+    if isinstance(file, pathlib.PurePath):
+        return b64encode(file, await async_read_file_content(file))
 
     return b64encode(file, readable(file).read())
 

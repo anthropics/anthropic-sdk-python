@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.memory_stores import (
-    BetaManagedAgentsMemoryVersion,
-)
+from anthropic.types.beta.memory_stores import BetaManagedAgentsMemoryVersion
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 

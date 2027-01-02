@@ -1,21 +1,11 @@
-from typing import Union
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ....._models import BaseModel, UnionDiscriminator
-from ..beta_plugin_target_rbac_group import BetaPluginTargetRBACGroup
-from ..beta_plugin_target_organization import BetaPluginTargetOrganization
-from ..beta_plugin_target_organization_member import BetaPluginTargetOrganizationMember
+from ....._models import BaseModel
+from ..beta_plugin_installation_target import BetaPluginInstallationTarget
+from ..beta_plugin_installation_preference import BetaPluginInstallationPreference
 
-__all__ = ["BetaPluginInstallationSetting", "Target"]
-
-Target: TypeAlias = Annotated[
-    Union[BetaPluginTargetOrganization, BetaPluginTargetRBACGroup, BetaPluginTargetOrganizationMember],
-    UnionDiscriminator("type"),
-]
-"""
-Whose setting this is: `organization` (the Plugin's own organization-wide setting) or `rbac_group` (one RBAC Group's own setting); `organization_member` does not occur here.
-"""
+__all__ = ["BetaPluginInstallationSetting"]
 
 
 class BetaPluginInstallationSetting(BaseModel):
@@ -29,7 +19,7 @@ class BetaPluginInstallationSetting(BaseModel):
     created_at: datetime
     """When the target was first given a setting for this Plugin."""
 
-    installation_preference: Literal["auto_install", "available", "not_available", "required"]
+    installation_preference: BetaPluginInstallationPreference
     """The setting the target holds for this Plugin.
 
     One of `required`, `auto_install`, `available`, `not_available`; a value this
@@ -39,11 +29,10 @@ class BetaPluginInstallationSetting(BaseModel):
     plugin_id: str
     """The Plugin's ID."""
 
-    target: Target
+    target: BetaPluginInstallationTarget
     """
     Whose setting this is: `organization` (the Plugin's own organization-wide
-    setting) or `rbac_group` (one RBAC Group's own setting); `organization_member`
-    does not occur here.
+    setting) or `rbac_group` (one RBAC Group's own setting).
     """
 
     type: Literal["plugin_installation_setting"]

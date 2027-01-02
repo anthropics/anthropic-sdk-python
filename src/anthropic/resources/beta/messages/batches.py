@@ -107,6 +107,8 @@ class Batches(SyncAPIResource):
 
           WorkspaceHumanReviewDisabledError:
 
+          LinkedBillingRequiredError:
+
           EnforcedSpendLimitReachedError:
         """
         extra_headers = {
@@ -612,6 +614,8 @@ class AsyncBatches(AsyncAPIResource):
           OrganizationOnHoldError:
 
           WorkspaceHumanReviewDisabledError:
+
+          LinkedBillingRequiredError:
 
           EnforcedSpendLimitReachedError:
         """

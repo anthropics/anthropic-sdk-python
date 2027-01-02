@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaTunnel,
-    BetaTunnelToken,
-)
+from anthropic.types.beta import BetaTunnel, BetaTunnelToken
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -29,7 +26,7 @@ class TestTunnels:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         tunnel = client.beta.tunnels.create(
-            display_name="x",
+            display_name="Internal MCP servers",
             betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},
@@ -324,7 +321,7 @@ class TestAsyncTunnels:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         tunnel = await async_client.beta.tunnels.create(
-            display_name="x",
+            display_name="Internal MCP servers",
             betas=["computer-use-2024-10-22"],
             workspace_id="wrkspc_011CZkZaBF1tNoB5wlCeusgy",
             extra_query={"beta": "true"},

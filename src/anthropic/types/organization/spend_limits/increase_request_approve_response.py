@@ -8,6 +8,7 @@ from ..spend_summary import SpendSummary
 from ..spend_limit_period import SpendLimitPeriod
 from .spend_limit_increase_request_actor import SpendLimitIncreaseRequestActor
 from .spend_limit_increase_request_status import SpendLimitIncreaseRequestStatus
+from .spend_limit_increase_request_resolution import SpendLimitIncreaseRequestResolution
 from .spend_limit_increase_request_resolved_by import SpendLimitIncreaseRequestResolvedBy
 
 __all__ = ["IncreaseRequestApproveResponse"]
@@ -22,6 +23,9 @@ class IncreaseRequestApproveResponse(BaseModel):
     created_at: datetime
 
     period: SpendLimitPeriod
+
+    resolution: Optional[SpendLimitIncreaseRequestResolution] = None
+    """How the request was resolved, or `null` while it is pending."""
 
     resolved_at: Optional[datetime] = None
 

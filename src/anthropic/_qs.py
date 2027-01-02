@@ -75,7 +75,6 @@ class Querystring:
             for subkey, subvalue in value.items():
                 items.extend(
                     self._stringify_item(
-                        # TODO: error if unknown format
                         f"{key}.{subkey}" if nested_format == "dots" else f"{key}[{subkey}]",
                         subvalue,
                         opts,

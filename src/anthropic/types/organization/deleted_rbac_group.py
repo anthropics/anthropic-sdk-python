@@ -7,6 +7,12 @@ __all__ = ["DeletedRBACGroup"]
 
 class DeletedRBACGroup(BaseModel):
     id: str
+    """Deprecated: Use `rbac_group_id` instead; `id` always has the same value.
+
+    ID of the RBAC Group.
+    """
+
+    rbac_group_id: str
     """ID of the RBAC Group."""
 
     type: Literal["rbac_group_deleted"]

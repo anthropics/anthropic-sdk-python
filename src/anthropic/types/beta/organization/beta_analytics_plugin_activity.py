@@ -29,28 +29,40 @@ class BetaAnalyticsPluginActivity(BaseModel):
     Number of distinct users with recorded install or invocation activity for the
     plugin on the requested day (install-only users count), or, in date-range mode,
     over the requested window — recomputed as an exact distinct count over the
-    window's per-member daily rows, never a sum of per-day values.
+    window, never a sum of per-day values.
     """
 
     install_count: Optional[int] = None
     """
     Number of distinct users who installed the plugin on the requested day, or, in
     date-range mode, over the requested window — recomputed as an exact distinct
-    count over the window's per-member daily rows, never a sum of per-day values.
+    count over the window, never a sum of per-day values.
     """
 
     invocation_count: int
     """Number of plugin invocations on the requested day"""
 
-    plugin_id: Optional[str] = None
-    """Stable plugin identifier when available (e.g.
+    organization_plugin_id: Optional[str] = None
+    """ID of the organization's own plugin, as the Plugins API returns it.
 
-    `serena@claude-plugins-official`). Null for third-party Claude Code plugins
-    (redacted at the source) and Cowork slash commands that carry only a hashed id.
+    Null for other plugins, and if the ID isn't known. A future API version will
+    return it as `plugin_id` instead.
+    """
+
+    plugin_id: Optional[str] = None
+    """Same as `qualified_plugin_name`.
+
+    A future API version will return the plugin's ID here instead.
     """
 
     plugin_name: str
     """Name of the plugin"""
+
+    qualified_plugin_name: Optional[str] = None
+    """Plugin and marketplace name (e.g.
+
+    `serena@claude-plugins-official`). Null if it isn't known.
+    """
 
     chat_cowork_unified_metrics: Optional[BetaAnalyticsPluginChatCoworkUnifiedMetrics] = None
     """

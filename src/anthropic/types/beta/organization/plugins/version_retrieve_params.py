@@ -25,7 +25,4 @@ class VersionRetrieveParams(TypedDict, total=False):
     """
 
     betas: List[AnthropicBetaParam]
-    """
-    This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-    header.
-    """
+    """Optional header to specify the beta version(s) you want to use."""

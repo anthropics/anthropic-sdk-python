@@ -17,12 +17,7 @@ from ..._response import (
     async_to_streamed_response_wrapper,
 )
 from ...pagination import SyncPageCursor, AsyncPageCursor
-from ...types.beta import (
-    BetaManagedAgentsScheduleParams,
-    BetaManagedAgentsDeploymentStatus,
-    deployment_create_params,
-    deployment_update_params,
-)
+from ...types.beta import deployment_create_params, deployment_update_params
 from ..._base_client import AsyncPaginator, make_request_options
 from ...types.anthropic_beta_param import AnthropicBetaParam
 from ...types.beta.beta_managed_agents_deployment import BetaManagedAgentsDeployment
@@ -30,6 +25,7 @@ from ...types.beta.beta_managed_agents_deployment_run import BetaManagedAgentsDe
 from ...types.beta.beta_managed_agents_schedule_params import BetaManagedAgentsScheduleParams
 from ...types.beta.beta_managed_agents_deployment_status import BetaManagedAgentsDeploymentStatus
 from ...types.beta.beta_managed_agents_budget_limit_param import BetaManagedAgentsBudgetLimitParam
+from ...types.beta.beta_managed_agents_session_async_tools_params import BetaManagedAgentsSessionAsyncToolsParams
 from ...types.beta.beta_managed_agents_deployment_initial_event_params import (
     BetaManagedAgentsDeploymentInitialEventParams,
 )
@@ -64,6 +60,7 @@ class Deployments(SyncAPIResource):
         environment_id: str,
         initial_events: Iterable[BetaManagedAgentsDeploymentInitialEventParams],
         name: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -95,6 +92,11 @@ class Deployments(SyncAPIResource):
               maximum 50.
 
           name: Human-readable name for the deployment.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Applies to each session created from this deployment. With `enabled`, the
+              request gets a 400 if a model that the agent can use does not support async
+              tools. Defaults to `{"type": "disabled"}`.
 
           budget: Enforced spend ceiling stamped onto each session created from this deployment,
               copied at session-creation time. Omit to leave sessions uncapped. The deployment
@@ -153,6 +155,7 @@ class Deployments(SyncAPIResource):
                 "environment_id": environment_id,
                 "initial_events": initial_events,
                 "name": name,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "metadata": metadata,
@@ -244,6 +247,7 @@ class Deployments(SyncAPIResource):
         deployment_id: str,
         *,
         agent: deployment_update_params.Agent | Omit = omit,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         environment_id: str | Omit = omit,
@@ -271,6 +275,11 @@ class Deployments(SyncAPIResource):
           agent: Agent to deploy. Accepts the `agent` ID string, which re-pins to the latest
               version, or an `agent` object with both id and version specified. Omit to
               preserve. Cannot be cleared.
+
+          async_tools: Whether the agent in future sessions can keep working and respond to messages
+              while its tool calls run. With `enabled`, the request gets a 400 if a model that
+              the agent can use does not support async tools. Omit to preserve; cannot be
+              null. Applies from the next run.
 
           budget: Spend ceiling for future sessions. Full replacement. Omit to preserve; send null
               to clear (sessions created afterwards are uncapped). The deployment agent's
@@ -336,6 +345,7 @@ class Deployments(SyncAPIResource):
             path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             body={
                 "agent": agent,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "environment_id": environment_id,
@@ -743,6 +753,7 @@ class AsyncDeployments(AsyncAPIResource):
         environment_id: str,
         initial_events: Iterable[BetaManagedAgentsDeploymentInitialEventParams],
         name: str,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         metadata: Dict[str, str] | Omit = omit,
@@ -774,6 +785,11 @@ class AsyncDeployments(AsyncAPIResource):
               maximum 50.
 
           name: Human-readable name for the deployment.
+
+          async_tools: Whether the agent can keep working and respond to messages while its tool calls
+              run. Applies to each session created from this deployment. With `enabled`, the
+              request gets a 400 if a model that the agent can use does not support async
+              tools. Defaults to `{"type": "disabled"}`.
 
           budget: Enforced spend ceiling stamped onto each session created from this deployment,
               copied at session-creation time. Omit to leave sessions uncapped. The deployment
@@ -832,6 +848,7 @@ class AsyncDeployments(AsyncAPIResource):
                 "environment_id": environment_id,
                 "initial_events": initial_events,
                 "name": name,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "metadata": metadata,
@@ -923,6 +940,7 @@ class AsyncDeployments(AsyncAPIResource):
         deployment_id: str,
         *,
         agent: deployment_update_params.Agent | Omit = omit,
+        async_tools: BetaManagedAgentsSessionAsyncToolsParams | Omit = omit,
         budget: Optional[BetaManagedAgentsBudgetLimitParam] | Omit = omit,
         description: Optional[str] | Omit = omit,
         environment_id: str | Omit = omit,
@@ -950,6 +968,11 @@ class AsyncDeployments(AsyncAPIResource):
           agent: Agent to deploy. Accepts the `agent` ID string, which re-pins to the latest
               version, or an `agent` object with both id and version specified. Omit to
               preserve. Cannot be cleared.
+
+          async_tools: Whether the agent in future sessions can keep working and respond to messages
+              while its tool calls run. With `enabled`, the request gets a 400 if a model that
+              the agent can use does not support async tools. Omit to preserve; cannot be
+              null. Applies from the next run.
 
           budget: Spend ceiling for future sessions. Full replacement. Omit to preserve; send null
               to clear (sessions created afterwards are uncapped). The deployment agent's
@@ -1015,6 +1038,7 @@ class AsyncDeployments(AsyncAPIResource):
             path_template("/v1/deployments/{deployment_id}", deployment_id=deployment_id),
             body={
                 "agent": agent,
+                "async_tools": async_tools,
                 "budget": budget,
                 "description": description,
                 "environment_id": environment_id,

@@ -3,6 +3,7 @@ from typing_extensions import Annotated, TypeAlias
 
 from ...._models import BaseModel, UnionDiscriminator
 from .beta_spend_limit_period import BetaSpendLimitPeriod
+from .beta_spend_limit_auto_raise import BetaSpendLimitAutoRaise
 from .beta_spend_limit_user_actor import BetaSpendLimitUserActor
 from .beta_spend_limit_user_scope import BetaSpendLimitUserScope
 from .beta_spend_limit_seat_tier_scope import BetaSpendLimitSeatTierScope
@@ -57,6 +58,13 @@ class BetaSpendSummary(BaseModel):
     unit of `currency` (cents for USD). `null` means no limit applies for this row's
     `period` — each period resolves independently, so another period may still cap
     this member.
+    """
+
+    auto_raise: Optional[BetaSpendLimitAutoRaise] = None
+    """
+    The `auto_raise` of the limit that `spend_limit_id` identifies: `null` unless
+    `source` is the member's own per-user limit (type `user`) and that limit has an
+    automatic raise.
     """
 
     currency: str

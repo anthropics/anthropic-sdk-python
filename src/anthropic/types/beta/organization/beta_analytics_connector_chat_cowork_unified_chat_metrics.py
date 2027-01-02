@@ -15,6 +15,6 @@ class BetaAnalyticsConnectorChatCoworkUnifiedChatMetrics(BaseModel):
     """
     Same measure as `chat_metrics.distinct_conversation_connector_used_count`, for
     activity recorded while members had Chat and Cowork unified turned on.
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """

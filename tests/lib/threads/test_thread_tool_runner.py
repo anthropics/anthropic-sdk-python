@@ -7,7 +7,7 @@ import httpx2
 import pytest
 from respx import MockRouter
 
-from anthropic import AnthropicError, BadRequestError, InternalServerError
+from anthropic import AnthropicError, BadRequestError, APIConnectionError, InternalServerError
 from anthropic._compat import PYDANTIC_V1
 from anthropic.lib.tools import beta_tool
 from anthropic.types.beta import BetaToolParam
@@ -476,12 +476,13 @@ class TestThreadToolRunner:
         thread = make_thread(tools=[beta_tool(get_weather)])
         thread.append(WEATHER_QUESTION)
         runner = thread.tool_runner(stream=True)
-        with pytest.raises(httpx2.ReadError):
+        with pytest.raises(APIConnectionError) as caught:
             for stream in runner:
                 stream.until_done()
 
         thread.send(user("Are you there?"))
 
+        assert isinstance(caught.value.__cause__, httpx2.ReadError)
         later = request_bodies(respx_mock)[1]
         assert (later["thread"], later["messages"]) == (
             CREATE,

@@ -8,9 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.organization import (
-    Workspace,
-)
+from anthropic.types.organization import Workspace
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -177,6 +175,7 @@ class TestWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(SyncPage[Workspace], workspace, path=["response"])
 
@@ -403,6 +402,7 @@ class TestAsyncWorkspaces:
             include_archived=True,
             include_default=True,
             limit=1,
+            user_profile_ids=["string"],
         )
         assert_matches_type(AsyncPage[Workspace], workspace, path=["response"])
 

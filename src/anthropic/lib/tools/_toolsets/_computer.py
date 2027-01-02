@@ -169,7 +169,7 @@ class BetaAbstractComputerToolset20260801(
             confirm: `(context) -> bool`, called before every member call the SDK is about to run (never for a
                 call already refused). Required while `type`, `key` or `hold_key` is enabled, and optional
                 otherwise. Return `True` to run the call, `False` to answer the model with a refusal; decide by
-                `context.member` which members actually prompt a person. `context` also carries the parsed `input`.
+                `context.member` and `context.input` which calls actually prompt a person.
             tool_configs: Optional fields set on the `tools[]` entry itself rather than on a member:
                 `{"cache_control": {"type": "ephemeral"}}`.
         """
@@ -289,7 +289,7 @@ class BetaAsyncAbstractComputerToolset20260801(
             confirm: `(context) -> bool`, called before every member call the SDK is about to run (never for a
                 call already refused). Required while `type`, `key` or `hold_key` is enabled, and optional
                 otherwise. Return `True` to run the call, `False` to answer the model with a refusal; decide by
-                `context.member` which members actually prompt a person. `context` also carries the parsed `input`.
+                `context.member` and `context.input` which calls actually prompt a person.
             tool_configs: Optional fields set on the `tools[]` entry itself rather than on a member:
                 `{"cache_control": {"type": "ephemeral"}}`.
         """

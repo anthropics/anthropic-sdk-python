@@ -405,8 +405,8 @@ def set_message_content(span: AnthropicSpan, body: MessageCreateBody, output: ob
     outputs: OutputMessages | None = None if output is None else [{"role": "assistant", "parts": content_parts(output)}]
 
     # An array of strings, not JSON, as the conventions type it.
-    stop_sequences = body.get("stop_sequences")
-    stops: list[str] = list(stop_sequences) if isinstance(stop_sequences, (list, tuple)) else []
+    stop_sequences: object = body.get("stop_sequences")
+    stops = list(cast("list[str]", stop_sequences)) if isinstance(stop_sequences, (list, tuple)) else []
 
     set_content_attributes(
         span,

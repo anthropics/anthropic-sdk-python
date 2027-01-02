@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import List, Optional
-from itertools import chain
 from typing_extensions import Literal
 
 import httpx2
@@ -19,6 +18,7 @@ from ....._response import (
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
 from .....types.anthropic_beta_param import AnthropicBetaParam
+from .....types.beta.organization.beta_plugin_installation_preference import BetaPluginInstallationPreference
 from .....types.beta.organization.plugins.beta_plugin_installation_setting import BetaPluginInstallationSetting
 from .....types.beta.organization.plugins.beta_deleted_plugin_installation_setting import (
     BetaDeletedPluginInstallationSetting,
@@ -47,6 +47,102 @@ class InstallationSettings(SyncAPIResource):
         """
         return InstallationSettingsWithStreamingResponse(self)
 
+    def update(
+        self,
+        target: str,
+        *,
+        plugin_id: str,
+        installation_preference: BetaPluginInstallationPreference,
+        betas: List[AnthropicBetaParam] | Omit = omit,
+        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
+        # The extra values given here take precedence over values defined on the client or passed to this method.
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
+    ) -> BetaPluginInstallationSetting:
+        """
+        Set or change an organization-owned Plugin's installation setting for the whole
+        organization or for one RBAC Group.
+
+        Writing the value a target already holds of its own changes nothing.
+
+        A member-owned Plugin has shares instead of installation settings, so this path
+        returns 404 for one.
+
+        Send a Plugin's installation-setting writes one at a time. If several writes for
+        the same Plugin arrive at the same time, the server handles them one after
+        another and can answer some of them with `503` instead of applying them. That
+        `503` carries `x-should-retry: true`, and the write is safe to repeat: wait a
+        second or two, then send it again.
+
+        **Accepted credentials:** an Admin API key with the `write:plugins` scope.
+
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
+
+        Args:
+          plugin_id: ID of the Plugin (prefixed `plugin_`).
+
+          target: The target whose setting is written: the literal `organization` for the Plugin's
+              organization-wide setting, or an RBAC Group's ID (prefixed `rbac_group_`) for
+              that group's own setting. Writing the `organization` target stops the Plugin
+              from inheriting its marketplace's default, even when the value written equals
+              that default.
+
+          installation_preference: The installation setting the target is to hold for this Plugin: one of
+              `required`, `auto_install`, `available`, `not_available`.
+
+          betas: Optional header to specify the beta version(s) you want to use.
+
+          extra_headers: Send extra headers
+
+          extra_query: Add additional query parameters to the request
+
+          extra_body: Add additional JSON properties to the request
+
+          timeout: Override the client-level default timeout for this request, in seconds
+
+        Raises:
+          SandboxEgressRestrictedError:
+        """
+        if not plugin_id:
+            raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
+        if not target:
+            raise ValueError(f"Expected a non-empty value for `target` but received {target!r}")
+        extra_headers = {
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
+            **(extra_headers or {}),
+        }
+        return self._post(
+            path_template(
+                "/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
+                plugin_id=plugin_id,
+                target=target,
+            ),
+            body={"installation_preference": installation_preference},
+            options=make_request_options(
+                extra_headers=extra_headers,
+                extra_query=extra_query,
+                extra_body=extra_body,
+                timeout=timeout,
+                qualifiers={"beta": "true"},
+                span_name="anthropic.organization.plugins.installation_settings.update",
+                span_route="/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
+                span_attributes={
+                    "anthropic.organization.plugin.id": plugin_id,
+                    "anthropic.organization.plugin.installation_setting.id": target,
+                },
+            ),
+            cast_to=BetaPluginInstallationSetting,
+        )
+
     def list(
         self,
         plugin_id: str,
@@ -73,14 +169,18 @@ class InstallationSettings(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -103,8 +203,7 @@ class InstallationSettings(SyncAPIResource):
           target_type: Only settings for this kind of target: `organization` (the organization-wide
               setting) or `rbac_group` (an RBAC Group's).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -117,16 +216,9 @@ class InstallationSettings(SyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
             path_template("/v1/organizations/plugins/{plugin_id}/installation_settings", plugin_id=plugin_id),
             page=SyncPageCursor[BetaPluginInstallationSetting],
@@ -184,12 +276,14 @@ class InstallationSettings(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -199,8 +293,7 @@ class InstallationSettings(SyncAPIResource):
               `rbac_group_`) for that group's own setting. Removing the `organization` setting
               returns the Plugin to its marketplace's default.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -218,16 +311,9 @@ class InstallationSettings(SyncAPIResource):
         if not target:
             raise ValueError(f"Expected a non-empty value for `target` but received {target!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._delete(
             path_template(
                 "/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
@@ -250,12 +336,33 @@ class InstallationSettings(SyncAPIResource):
             cast_to=BetaDeletedPluginInstallationSetting,
         )
 
-    def set(
+
+class AsyncInstallationSettings(AsyncAPIResource):
+    @cached_property
+    def with_raw_response(self) -> AsyncInstallationSettingsWithRawResponse:
+        """
+        This property can be used as a prefix for any HTTP method call to return
+        the raw response object instead of the parsed content.
+
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
+        """
+        return AsyncInstallationSettingsWithRawResponse(self)
+
+    @cached_property
+    def with_streaming_response(self) -> AsyncInstallationSettingsWithStreamingResponse:
+        """
+        An alternative to `.with_raw_response` that doesn't eagerly read the response body.
+
+        For more information, see https://platform.claude.com/docs/en/api/sdks/python
+        """
+        return AsyncInstallationSettingsWithStreamingResponse(self)
+
+    async def update(
         self,
         target: str,
         *,
         plugin_id: str,
-        installation_preference: Literal["auto_install", "available", "not_available", "required"],
+        installation_preference: BetaPluginInstallationPreference,
         betas: List[AnthropicBetaParam] | Omit = omit,
         # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
         # The extra values given here take precedence over values defined on the client or passed to this method.
@@ -281,12 +388,14 @@ class InstallationSettings(SyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -300,8 +409,7 @@ class InstallationSettings(SyncAPIResource):
           installation_preference: The installation setting the target is to hold for this Plugin: one of
               `required`, `auto_install`, `available`, `not_available`.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -319,17 +427,10 @@ class InstallationSettings(SyncAPIResource):
         if not target:
             raise ValueError(f"Expected a non-empty value for `target` but received {target!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
-        return self._post(
+        return await self._post(
             path_template(
                 "/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
                 plugin_id=plugin_id,
@@ -342,7 +443,7 @@ class InstallationSettings(SyncAPIResource):
                 extra_body=extra_body,
                 timeout=timeout,
                 qualifiers={"beta": "true"},
-                span_name="anthropic.organization.plugins.installation_settings.set",
+                span_name="anthropic.organization.plugins.installation_settings.update",
                 span_route="/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
                 span_attributes={
                     "anthropic.organization.plugin.id": plugin_id,
@@ -351,27 +452,6 @@ class InstallationSettings(SyncAPIResource):
             ),
             cast_to=BetaPluginInstallationSetting,
         )
-
-
-class AsyncInstallationSettings(AsyncAPIResource):
-    @cached_property
-    def with_raw_response(self) -> AsyncInstallationSettingsWithRawResponse:
-        """
-        This property can be used as a prefix for any HTTP method call to return
-        the raw response object instead of the parsed content.
-
-        For more information, see https://platform.claude.com/docs/en/api/sdks/python
-        """
-        return AsyncInstallationSettingsWithRawResponse(self)
-
-    @cached_property
-    def with_streaming_response(self) -> AsyncInstallationSettingsWithStreamingResponse:
-        """
-        An alternative to `.with_raw_response` that doesn't eagerly read the response body.
-
-        For more information, see https://platform.claude.com/docs/en/api/sdks/python
-        """
-        return AsyncInstallationSettingsWithStreamingResponse(self)
 
     def list(
         self,
@@ -399,14 +479,18 @@ class AsyncInstallationSettings(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `read:plugins` or
         `read:org_audit` scope, or a Compliance Access Key with the
-        `read:compliance_org_data` scope.
+        `read:compliance_org_data` scope. That scope is accepted only while the
+        Compliance API is enabled.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 300 requests per minute for the organization the key was created
+        in (the parent organization, if the key has no organization of its own), shared
+        by all Plugins API `GET` and validation requests.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -429,8 +513,7 @@ class AsyncInstallationSettings(AsyncAPIResource):
           target_type: Only settings for this kind of target: `organization` (the organization-wide
               setting) or `rbac_group` (an RBAC Group's).
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -443,16 +526,9 @@ class AsyncInstallationSettings(AsyncAPIResource):
         if not plugin_id:
             raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return self._get_api_list(
             path_template("/v1/organizations/plugins/{plugin_id}/installation_settings", plugin_id=plugin_id),
             page=AsyncPageCursor[BetaPluginInstallationSetting],
@@ -510,12 +586,14 @@ class AsyncInstallationSettings(AsyncAPIResource):
 
         **Accepted credentials:** an Admin API key with the `write:plugins` scope.
 
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
+        **Rate limit:** 60 requests per minute per organization, shared by all Plugins
+        API requests that create, change, or delete something.
+
+        The `anthropic-beta: ce-plugins-2026-09-01` header is accepted but not required.
+        A request without it must send `anthropic-version`. The Plugins API is available
+        to Claude Enterprise organizations only. It is not available to Claude Platform
+        (Claude Console) organizations, or to organizations with HIPAA readiness
+        enabled.
 
         Args:
           plugin_id: ID of the Plugin (prefixed `plugin_`).
@@ -525,8 +603,7 @@ class AsyncInstallationSettings(AsyncAPIResource):
               `rbac_group_`) for that group's own setting. Removing the `organization` setting
               returns the Plugin to its marketplace's default.
 
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
+          betas: Optional header to specify the beta version(s) you want to use.
 
           extra_headers: Send extra headers
 
@@ -544,16 +621,9 @@ class AsyncInstallationSettings(AsyncAPIResource):
         if not target:
             raise ValueError(f"Expected a non-empty value for `target` but received {target!r}")
         extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
+            **strip_not_given({"anthropic-beta": ",".join(str(e) for e in betas) if is_given(betas) else not_given}),
             **(extra_headers or {}),
         }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
         return await self._delete(
             path_template(
                 "/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
@@ -576,121 +646,19 @@ class AsyncInstallationSettings(AsyncAPIResource):
             cast_to=BetaDeletedPluginInstallationSetting,
         )
 
-    async def set(
-        self,
-        target: str,
-        *,
-        plugin_id: str,
-        installation_preference: Literal["auto_install", "available", "not_available", "required"],
-        betas: List[AnthropicBetaParam] | Omit = omit,
-        # Use the following arguments if you need to pass additional parameters to the API that aren't available via kwargs.
-        # The extra values given here take precedence over values defined on the client or passed to this method.
-        extra_headers: Headers | None = None,
-        extra_query: Query | None = None,
-        extra_body: Body | None = None,
-        timeout: float | httpx2.Timeout | None | NotGiven = not_given,
-    ) -> BetaPluginInstallationSetting:
-        """
-        Set or change an organization-owned Plugin's installation setting for the whole
-        organization or for one RBAC Group.
-
-        Writing the value a target already holds of its own changes nothing.
-
-        A member-owned Plugin has shares instead of installation settings, so this path
-        returns 404 for one.
-
-        Send a Plugin's installation-setting writes one at a time. If several writes for
-        the same Plugin arrive at the same time, the server handles them one after
-        another and can answer some of them with `503` instead of applying them. That
-        `503` carries `x-should-retry: true`, and the write is safe to repeat: wait a
-        second or two, then send it again.
-
-        **Accepted credentials:** an Admin API key with the `write:plugins` scope.
-
-        Every request must include the beta header
-        `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
-        exactly as if the endpoint did not exist. The Plugins API is in beta and is
-        available to Claude Enterprise organizations only. It is not available to Claude
-        Platform (Claude Console) organizations, or to organizations with HIPAA
-        readiness enabled.
-
-        Args:
-          plugin_id: ID of the Plugin (prefixed `plugin_`).
-
-          target: The target whose setting is written: the literal `organization` for the Plugin's
-              organization-wide setting, or an RBAC Group's ID (prefixed `rbac_group_`) for
-              that group's own setting. Writing the `organization` target stops the Plugin
-              from inheriting its marketplace's default, even when the value written equals
-              that default.
-
-          installation_preference: The installation setting the target is to hold for this Plugin: one of
-              `required`, `auto_install`, `available`, `not_available`.
-
-          betas: This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-              header.
-
-          extra_headers: Send extra headers
-
-          extra_query: Add additional query parameters to the request
-
-          extra_body: Add additional JSON properties to the request
-
-          timeout: Override the client-level default timeout for this request, in seconds
-
-        Raises:
-          SandboxEgressRestrictedError:
-        """
-        if not plugin_id:
-            raise ValueError(f"Expected a non-empty value for `plugin_id` but received {plugin_id!r}")
-        if not target:
-            raise ValueError(f"Expected a non-empty value for `target` but received {target!r}")
-        extra_headers = {
-            **strip_not_given(
-                {
-                    "anthropic-beta": ",".join(chain((str(e) for e in betas), ["ce-plugins-2026-09-01"]))
-                    if is_given(betas)
-                    else not_given
-                }
-            ),
-            **(extra_headers or {}),
-        }
-        extra_headers = {"anthropic-beta": "ce-plugins-2026-09-01", **(extra_headers or {})}
-        return await self._post(
-            path_template(
-                "/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
-                plugin_id=plugin_id,
-                target=target,
-            ),
-            body={"installation_preference": installation_preference},
-            options=make_request_options(
-                extra_headers=extra_headers,
-                extra_query=extra_query,
-                extra_body=extra_body,
-                timeout=timeout,
-                qualifiers={"beta": "true"},
-                span_name="anthropic.organization.plugins.installation_settings.set",
-                span_route="/v1/organizations/plugins/{plugin_id}/installation_settings/{target}",
-                span_attributes={
-                    "anthropic.organization.plugin.id": plugin_id,
-                    "anthropic.organization.plugin.installation_setting.id": target,
-                },
-            ),
-            cast_to=BetaPluginInstallationSetting,
-        )
-
 
 class InstallationSettingsWithRawResponse:
     def __init__(self, installation_settings: InstallationSettings) -> None:
         self._installation_settings = installation_settings
 
+        self.update = to_raw_response_wrapper(
+            installation_settings.update,
+        )
         self.list = to_raw_response_wrapper(
             installation_settings.list,
         )
         self.remove = to_raw_response_wrapper(
             installation_settings.remove,
-        )
-        self.set = to_raw_response_wrapper(
-            installation_settings.set,
         )
 
 
@@ -698,14 +666,14 @@ class AsyncInstallationSettingsWithRawResponse:
     def __init__(self, installation_settings: AsyncInstallationSettings) -> None:
         self._installation_settings = installation_settings
 
+        self.update = async_to_raw_response_wrapper(
+            installation_settings.update,
+        )
         self.list = async_to_raw_response_wrapper(
             installation_settings.list,
         )
         self.remove = async_to_raw_response_wrapper(
             installation_settings.remove,
-        )
-        self.set = async_to_raw_response_wrapper(
-            installation_settings.set,
         )
 
 
@@ -713,14 +681,14 @@ class InstallationSettingsWithStreamingResponse:
     def __init__(self, installation_settings: InstallationSettings) -> None:
         self._installation_settings = installation_settings
 
+        self.update = to_streamed_response_wrapper(
+            installation_settings.update,
+        )
         self.list = to_streamed_response_wrapper(
             installation_settings.list,
         )
         self.remove = to_streamed_response_wrapper(
             installation_settings.remove,
-        )
-        self.set = to_streamed_response_wrapper(
-            installation_settings.set,
         )
 
 
@@ -728,12 +696,12 @@ class AsyncInstallationSettingsWithStreamingResponse:
     def __init__(self, installation_settings: AsyncInstallationSettings) -> None:
         self._installation_settings = installation_settings
 
+        self.update = async_to_streamed_response_wrapper(
+            installation_settings.update,
+        )
         self.list = async_to_streamed_response_wrapper(
             installation_settings.list,
         )
         self.remove = async_to_streamed_response_wrapper(
             installation_settings.remove,
-        )
-        self.set = async_to_streamed_response_wrapper(
-            installation_settings.set,
         )

@@ -108,3 +108,32 @@ async def test_async_count_tokens_rejects_a_schema_dict(async_client: AsyncAnthr
             messages=[{"role": "user", "content": "hi"}],
             output_format={"type": "json_schema", "schema": {"type": "object"}},  # type: ignore[arg-type]
         )
+
+
+def test_count_tokens_rejects_a_string(client: Anthropic) -> None:
+    with pytest.raises(TypeError, match="must be a type"):
+        client.messages.count_tokens(
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "hi"}],
+            output_format="int",  # type: ignore[arg-type]
+        )
+
+
+def test_stream_rejects_a_string(client: Anthropic) -> None:
+    with pytest.raises(TypeError, match="must be a type"):
+        client.messages.stream(
+            max_tokens=16,
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "hi"}],
+            output_format="int",  # type: ignore[arg-type]
+        )
+
+
+def test_beta_stream_rejects_a_string(client: Anthropic) -> None:
+    with pytest.raises(TypeError, match="must be a type"):
+        client.beta.messages.stream(
+            max_tokens=16,
+            model="claude-sonnet-5-5",
+            messages=[{"role": "user", "content": "hi"}],
+            output_format="int",  # type: ignore[arg-type]
+        )

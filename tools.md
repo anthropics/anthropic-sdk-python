@@ -54,7 +54,7 @@ message = client.beta.messages.create(
     tools=[get_weather],
     # ...
     max_tokens=1024,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     messages=[{"role": "user", "content": "What is 2 + 2?"}],
 )
 ```
@@ -63,12 +63,12 @@ or you can use our [tool runner](#tool-runner)!
 
 ## Tool runner
 
-We provide a `client.beta.messages.tool_runner()` method that can automatically call tools defined with `@beta_tool()`. This method returns a `BetaToolRunner` class that is an iterator where each iteration yields a new `BetaMessage` instance from an API call. Iteration is driven by each message's `stop_reason`: on `tool_use` the runner executes the requested tools and sends the results back, on `pause_turn` or `compaction` it sends the turn back unchanged so the server can resume it, and on any other stop reason it stops after yielding that final message without running tools.
+We provide a `client.beta.messages.tool_runner()` method that can automatically call tools defined with `@beta_tool()`. This method returns a `BetaToolRunner` class that is an iterator where each iteration yields a new `BetaMessage` instance from an API call. Iteration is driven by each message's `stop_reason`: on `tool_use` the runner executes the requested tools and sends the results back, on `pause_turn` or `compaction` it sends the turn back unchanged so the server can resume it, and on any other stop reason it stops after yielding that final message without running tools. With `resumption` enabled (beta), it sends the token of a `pause_turn`, or disables `resumption` if there is none. With the `resumption-2026-10-08` beta, it does not run the calls before a `fallback` block. With [`BetaAutoResumeMiddleware`](helpers.md#resuming-a-turn-automatically) on the client, it also stops at a `pause_turn` that reached the middleware's limits.
 
 ```py
 runner = client.beta.messages.tool_runner(
     max_tokens=1024,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     tools=[sum],
     messages=[{"role": "user", "content": "What is 9 + 10?"}],
 )
@@ -87,7 +87,7 @@ By default, the runner runs a reply's tools after your loop body for that reply 
 ```py
 runner = client.beta.messages.tool_runner(
     max_tokens=1024,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     tools=[list_files, delete_file],
     messages=[{"role": "user", "content": "Clean up the log files in /tmp/demo."}],
     stream=True,
@@ -106,7 +106,7 @@ for stream in runner:
 
 Here, `break` means the held call never runs. A call that ran while the reply streamed can't be taken back: if the reply is then cut short, or you replace the history, the model never gets its result and may ask for the same call again. So defer calls that aren't safe to run twice. See [`examples/tools_runner_deferred_streaming.py`](examples/tools_runner_deferred_streaming.py).
 
-The calls run one at a time, in the order the model has moved on from them, and reading the stream waits while one runs.
+The calls run one at a time, in the order the model has moved on from them, and reading the stream waits while one runs. When a `resumption` token continues a turn that has calls waiting, those calls are held, and no call of the reply runs until your loop body ends. They then run, even if an earlier runner already ran them. A call that was held when you left the loop early gets an error result instead only from a new runner on the same thread. `until_done()` or a runner you give the token runs it. If the reply stopped at `max_tokens` or `server_timeout`, `until_done()` only stops holding the call, and the next runner on the thread runs it.
 
 A toolset call, such as a browser or computer action, runs while the reply streams too, and its toolset's `confirm` is still asked before it runs. Once a toolset's call is held, that toolset's later calls in the reply wait with it until your loop body ends. Once one fails, they are not run at all.
 
@@ -117,7 +117,7 @@ With the `compact-2026-09-04` beta you decide when a conversation is compacted: 
 ```py
 runner = client.beta.messages.tool_runner(
     max_tokens=1024,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     betas=["compact-2026-09-04"],
     tools=[search_docs],
     messages=[{"role": "user", "content": "Find every page that mentions rate limits."}],
@@ -127,7 +127,7 @@ for message in runner:
         runner.compact_before_next_turn()
 ```
 
-The call only schedules the compaction. Once the current turn has finished, including any tool calls, the runner requests a summary, replaces its message history with the compaction response the API returns, and carries on. A turn that was paused (`pause_turn`) is resumed and finished first. If the current turn is the last one, the runner compacts and then stops. If you call it before iterating, the compaction is the first request.
+The call only schedules the compaction. Once the current turn has finished, including any tool calls, the runner requests a summary, replaces its message history with the compaction response the API returns, and carries on. If the current turn is the last one, the runner compacts and then stops. If you call it before iterating, the compaction is the first request. A turn that was paused (`pause_turn`) is resumed and finished first.
 
 The compaction response is yielded like any other message and doesn't count towards `max_iterations`. It has `stop_reason == "compaction"`, the summary is in `message.content[0].content`, and its top-level `usage.input_tokens` and `usage.output_tokens` are 0: what the compaction cost is in `usage.iterations`. Calling `compact_before_next_turn()` while handling that message does nothing, so a threshold like the one above doesn't compact twice.
 
@@ -144,7 +144,7 @@ A few things to know:
 - `context_management`, `stop_sequences`, a `tool_choice` that forces a tool (`any` or `tool`) and the output format (`output_format` or `output_config["format"]`, including the one in each of the `fallbacks`) are left out of the compaction request, because the API doesn't accept them together with `compaction`, and are sent again afterwards. `compact_before_next_turn()` raises if `context_management` has a `compact_*` edit.
 - While you're handling the compaction response, `append_messages()` and replacing `messages` with `set_messages_params()` raise, because the compaction response is about to replace the messages. Other params can still be changed.
 - If the API returns no summary, the runner logs a warning and keeps the history as it is.
-- If the run ends on a turn that was cut short with tool calls whose results were never sent (`stop_reason == "max_tokens"`, for example), the pending compaction is skipped with a warning. It is also skipped if the run stops at `max_iterations` or you `break` out of the loop.
+- If the run ends on a turn that was cut short with tool calls whose results were never sent (`stop_reason == "max_tokens"`, for example), the pending compaction is skipped with a warning. With the resumption beta, the same goes for a turn whose last complete block is thinking or a server tool's call or result. It is also skipped if the run stops at `max_iterations` or you `break` out of the loop.
 - The `compaction` param itself can't be set on a tool runner, because every request in the loop would compact again.
 
 ### Adding and removing tools during a run
@@ -154,7 +154,7 @@ Changing the `tools` param in the middle of a conversation misses the prompt cac
 ```py
 runner = client.beta.messages.tool_runner(
     max_tokens=1024,
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     betas=["inline-tools-2026-09-15"],
     tools=[get_time],
     messages=[{"role": "user", "content": "Find a slot for a 30 minute call with Sam next week."}],

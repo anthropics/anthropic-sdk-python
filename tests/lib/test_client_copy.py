@@ -119,6 +119,7 @@ PLATFORM_ARGUMENTS: dict[str, list[dict[str, object]]] = {
             "workspace_id": "wrkspc_fake",
             "token_provider": provide_token,
             "credentials": GOOGLE_CREDENTIALS,
+            "webhook_key": "fake-webhook-key",
             "base_url": BASE_URL,
         },
         {"skip_auth": True, "project": "fake-project", "workspace_id": "wrkspc_fake"},

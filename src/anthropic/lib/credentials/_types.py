@@ -56,10 +56,10 @@ class AccessTokenProvider(Protocol):
     paths) but the *cache* lives in `TokenCache`, not here.
 
     The optional `force_refresh` flag is set by
-    `TokenCache.invalidate` after a 401: providers with on-disk caches
-    (user_oauth, oidc_federation) must bypass their freshness short-circuit
-    and always fetch fresh when it is True. Providers without a cache can
-    accept and ignore the flag.
+    `TokenCache` after a 401: providers with on-disk caches (user_oauth,
+    oidc_federation) must not re-serve the rejected token when it is True.
+    They fetch a fresh one, or may serve a newer one that another process
+    stored. Providers without a cache can accept and ignore the flag.
     """
 
     def __call__(self, *, force_refresh: bool = False) -> AccessToken: ...

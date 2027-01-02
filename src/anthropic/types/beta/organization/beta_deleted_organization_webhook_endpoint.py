@@ -9,7 +9,13 @@ class BetaDeletedOrganizationWebhookEndpoint(BaseModel):
     """A deleted organization webhook endpoint."""
 
     id: str
-    """ID of the deleted webhook endpoint."""
+    """Deprecated: Use `webhook_endpoint_id` instead; `id` always has the same value.
+
+    ID of the deleted webhook endpoint.
+    """
 
     type: Literal["webhook_endpoint_deleted"]
     """Always `webhook_endpoint_deleted`."""
+
+    webhook_endpoint_id: str
+    """ID of the deleted webhook endpoint."""

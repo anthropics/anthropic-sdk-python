@@ -7,9 +7,9 @@ from .version_list_params import VersionListParams as VersionListParams
 from .version_create_params import VersionCreateParams as VersionCreateParams
 from .version_download_params import VersionDownloadParams as VersionDownloadParams
 from .version_retrieve_params import VersionRetrieveParams as VersionRetrieveParams
-from .installation_setting_set_params import InstallationSettingSetParams as InstallationSettingSetParams
 from .beta_plugin_installation_setting import BetaPluginInstallationSetting as BetaPluginInstallationSetting
 from .installation_setting_list_params import InstallationSettingListParams as InstallationSettingListParams
+from .installation_setting_update_params import InstallationSettingUpdateParams as InstallationSettingUpdateParams
 from .beta_deleted_plugin_installation_setting import (
     BetaDeletedPluginInstallationSetting as BetaDeletedPluginInstallationSetting,
 )

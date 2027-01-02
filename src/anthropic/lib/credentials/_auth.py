@@ -60,8 +60,11 @@ class AccessTokenAuth(httpx2.Auth):
     plus the OAuth beta header on every request, with proactive refresh handled by
     `TokenCache`.
 
+    A 401 response drops the token this flow attached from the cache, so the next
+    request gets a refreshed one. The client decides whether to retry.
+
     If the outgoing request already carries an `Authorization` or `X-Api-Key`
-    header, this auth flow is a no-op.
+    header, this auth flow is a no-op, and a 401 leaves the cache alone.
     """
 
     requires_response_body = False
@@ -96,7 +99,10 @@ class AccessTokenAuth(httpx2.Auth):
             return
         token = self._token_cache.get_token()
         self._apply(request, token)
-        yield request
+        response = yield request
+        # Hooks and transports can change the request's headers, so only `token` says what was rejected.
+        if response.status_code == 401:
+            self._token_cache._invalidate_rejected(token)
 
     @override
     async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
@@ -105,4 +111,7 @@ class AccessTokenAuth(httpx2.Auth):
             return
         token = await self._token_cache.async_get_token()
         self._apply(request, token)
-        yield request
+        response = yield request
+        # Hooks and transports can change the request's headers, so only `token` says what was rejected.
+        if response.status_code == 401:
+            self._token_cache._invalidate_rejected(token)

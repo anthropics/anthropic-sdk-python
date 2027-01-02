@@ -9,9 +9,7 @@ from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic._utils import parse_datetime
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta import (
-    BetaManagedAgentsAgent,
-)
+from anthropic.types.beta import BetaManagedAgentsAgent
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -22,7 +20,7 @@ class TestAgents:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         agent = client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -31,7 +29,12 @@ class TestAgents:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         agent = client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={
+                "id": "claude-opus-5-5",
+                "effort": "high",
+                "inference_geo": "inference_geo",
+                "speed": "standard",
+            },
             name="My First Agent",
             description="A general-purpose starter agent.",
             execution_identity={
@@ -100,7 +103,7 @@ class TestAgents:
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.beta.agents.with_raw_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -113,7 +116,7 @@ class TestAgents:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.beta.agents.with_streaming_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         ) as response:
@@ -383,7 +386,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         agent = await async_client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -392,7 +395,12 @@ class TestAsyncAgents:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         agent = await async_client.beta.agents.create(
-            model="claude-opus-5-5",
+            model={
+                "id": "claude-opus-5-5",
+                "effort": "high",
+                "inference_geo": "inference_geo",
+                "speed": "standard",
+            },
             name="My First Agent",
             description="A general-purpose starter agent.",
             execution_identity={
@@ -461,7 +469,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.beta.agents.with_raw_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         )
@@ -474,7 +482,7 @@ class TestAsyncAgents:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.beta.agents.with_streaming_response.create(
-            model="claude-opus-5-5",
+            model={"id": "claude-opus-5-5"},
             name="My First Agent",
             extra_query={"beta": "true"},
         ) as response:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from anthropic._secure_fs import Root, SecureFSError
 from anthropic.lib.tools._memories import SessionMemoryStores
 
 from .conftest import run_sync, listing_interrupted_by
@@ -162,21 +163,16 @@ async def test_a_failed_re_read_does_not_resurrect_a_server_deleted_memory(tmp_p
     mean "retry next sync", not "file gone": dropping the entry would make
     the next sync upload the file as new, re-creating the memory the server
     just deleted."""
-    from anthropic.lib.tools import _file_store
-
     local, server, stores = await _downloaded(tmp_path, {"z.md": "v1", "keep.md": "v1"})
     server.delete("z.md")
 
-    real_hash_file = _file_store.LocalFileStore.hash_file
-
-    async def flaky_hash_file(self: _file_store.LocalFileStore, rel_path: str) -> str | None:
-        if rel_path == "z.md":
-            raise OSError(5, "I/O error")
-        return await real_hash_file(self, rel_path)
-
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_file_store.LocalFileStore, "hash_file", flaky_hash_file)
-        await run_sync(stores)
+
+        def fail(_files: Root, rel: str) -> None:
+            raise SecureFSError("io", rel, errno="EIO")
+
+        with listing_interrupted_by(stores, lambda: mp.setattr(Root, "read_stream", fail)):
+            await run_sync(stores)
 
     # The error held everything: file still on disk, nothing pushed.
     assert (local / "z.md").read_text() == "v1"

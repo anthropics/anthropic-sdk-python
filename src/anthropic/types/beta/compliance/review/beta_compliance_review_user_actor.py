@@ -7,7 +7,9 @@ __all__ = ["BetaComplianceReviewUserActor"]
 
 
 class BetaComplianceReviewUserActor(BaseModel):
-    """A signed-in user."""
+    """
+    A user: the signed-in user who sent the message, the user that the sending API key is linked to, or the creator of a key in a Claude Code Workspace.
+    """
 
     email_address: Optional[str] = None
     """The user's email address.

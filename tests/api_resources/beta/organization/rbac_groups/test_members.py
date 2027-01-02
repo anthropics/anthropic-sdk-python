@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPageCursor, AsyncPageCursor
-from anthropic.types.beta.organization.rbac_groups import (
-    BetaRBACGroupMember,
-    BetaDeletedRBACGroupMember,
-)
+from anthropic.types.beta.organization.rbac_groups import BetaRBACGroupMember, BetaDeletedRBACGroupMember
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 

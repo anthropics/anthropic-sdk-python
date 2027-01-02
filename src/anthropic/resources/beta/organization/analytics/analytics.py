@@ -40,6 +40,14 @@ from .plugins import (
     PluginsWithStreamingResponse,
     AsyncPluginsWithStreamingResponse,
 )
+from .projects import (
+    Projects,
+    AsyncProjects,
+    ProjectsWithRawResponse,
+    AsyncProjectsWithRawResponse,
+    ProjectsWithStreamingResponse,
+    AsyncProjectsWithStreamingResponse,
+)
 from .apps.apps import (
     Apps,
     AsyncApps,
@@ -124,6 +132,10 @@ class Analytics(SyncAPIResource):
         return Apps(self._client)
 
     @cached_property
+    def projects(self) -> Projects:
+        return Projects(self._client)
+
+    @cached_property
     def connectors(self) -> Connectors:
         return Connectors(self._client)
 
@@ -195,6 +207,10 @@ class AsyncAnalytics(AsyncAPIResource):
     @cached_property
     def apps(self) -> AsyncApps:
         return AsyncApps(self._client)
+
+    @cached_property
+    def projects(self) -> AsyncProjects:
+        return AsyncProjects(self._client)
 
     @cached_property
     def connectors(self) -> AsyncConnectors:
@@ -273,6 +289,10 @@ class AnalyticsWithRawResponse:
         return AppsWithRawResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> ProjectsWithRawResponse:
+        return ProjectsWithRawResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithRawResponse:
         return ConnectorsWithRawResponse(self._analytics.connectors)
 
@@ -328,6 +348,10 @@ class AsyncAnalyticsWithRawResponse:
     @cached_property
     def apps(self) -> AsyncAppsWithRawResponse:
         return AsyncAppsWithRawResponse(self._analytics.apps)
+
+    @cached_property
+    def projects(self) -> AsyncProjectsWithRawResponse:
+        return AsyncProjectsWithRawResponse(self._analytics.projects)
 
     @cached_property
     def connectors(self) -> AsyncConnectorsWithRawResponse:
@@ -387,6 +411,10 @@ class AnalyticsWithStreamingResponse:
         return AppsWithStreamingResponse(self._analytics.apps)
 
     @cached_property
+    def projects(self) -> ProjectsWithStreamingResponse:
+        return ProjectsWithStreamingResponse(self._analytics.projects)
+
+    @cached_property
     def connectors(self) -> ConnectorsWithStreamingResponse:
         return ConnectorsWithStreamingResponse(self._analytics.connectors)
 
@@ -442,6 +470,10 @@ class AsyncAnalyticsWithStreamingResponse:
     @cached_property
     def apps(self) -> AsyncAppsWithStreamingResponse:
         return AsyncAppsWithStreamingResponse(self._analytics.apps)
+
+    @cached_property
+    def projects(self) -> AsyncProjectsWithStreamingResponse:
+        return AsyncProjectsWithStreamingResponse(self._analytics.projects)
 
     @cached_property
     def connectors(self) -> AsyncConnectorsWithStreamingResponse:

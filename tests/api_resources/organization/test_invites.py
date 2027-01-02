@@ -8,10 +8,7 @@ import pytest
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.organization import (
-    OrganizationInvite,
-    InviteDeleteResponse,
-)
+from anthropic.types.organization import OrganizationInvite, InviteDeleteResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -22,7 +19,7 @@ class TestInvites:
     @parametrize
     def test_method_create(self, client: Anthropic) -> None:
         invite = client.organization.invites.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         )
         assert_matches_type(OrganizationInvite, invite, path=["response"])
@@ -30,7 +27,7 @@ class TestInvites:
     @parametrize
     def test_method_create_with_all_params(self, client: Anthropic) -> None:
         invite = client.organization.invites.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
             rbac_group_ids=["string"],
         )
@@ -39,7 +36,7 @@ class TestInvites:
     @parametrize
     def test_raw_response_create(self, client: Anthropic) -> None:
         response = client.organization.invites.with_raw_response.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         )
 
@@ -51,7 +48,7 @@ class TestInvites:
     @parametrize
     def test_streaming_response_create(self, client: Anthropic) -> None:
         with client.organization.invites.with_streaming_response.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         ) as response:
             assert not response.is_closed
@@ -184,7 +181,7 @@ class TestAsyncInvites:
     @parametrize
     async def test_method_create(self, async_client: AsyncAnthropic) -> None:
         invite = await async_client.organization.invites.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         )
         assert_matches_type(OrganizationInvite, invite, path=["response"])
@@ -192,7 +189,7 @@ class TestAsyncInvites:
     @parametrize
     async def test_method_create_with_all_params(self, async_client: AsyncAnthropic) -> None:
         invite = await async_client.organization.invites.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
             rbac_group_ids=["string"],
         )
@@ -201,7 +198,7 @@ class TestAsyncInvites:
     @parametrize
     async def test_raw_response_create(self, async_client: AsyncAnthropic) -> None:
         response = await async_client.organization.invites.with_raw_response.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         )
 
@@ -213,7 +210,7 @@ class TestAsyncInvites:
     @parametrize
     async def test_streaming_response_create(self, async_client: AsyncAnthropic) -> None:
         async with async_client.organization.invites.with_streaming_response.create(
-            email="user@emaildomain.com",
+            email="user@example.com",
             role="user",
         ) as response:
             assert not response.is_closed

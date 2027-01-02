@@ -8,7 +8,9 @@ BetaStopReason: TypeAlias = Literal[
     "stop_sequence",
     "tool_use",
     "pause_turn",
+    "server_timeout",
     "compaction",
     "refusal",
     "model_context_window_exceeded",
+    "schema_enforcement_failed",
 ]

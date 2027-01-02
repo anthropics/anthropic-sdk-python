@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing_extensions import Literal
+from typing_extensions import Literal, Annotated
 
-from ..._models import BaseModel
+from ..._models import BaseModel, Sensitive
 
 __all__ = ["UserProfileActionURL"]
 
@@ -15,7 +15,7 @@ class UserProfileActionURL(BaseModel):
     type: Literal["user_profile_action_url"]
     """Object type. Always `user_profile_action_url`."""
 
-    url: str
+    url: Annotated[str, Sensitive()]
     """The URL to give to the person who takes the action.
 
     Anyone who holds it can open it until `expires_at`.

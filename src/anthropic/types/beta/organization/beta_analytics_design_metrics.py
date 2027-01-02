@@ -19,14 +19,14 @@ class BetaAnalyticsDesignMetrics(BaseModel):
     distinct_projects_used_count: Optional[int] = None
     """Number of distinct Claude Design projects the user worked in.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 
     distinct_session_count: Optional[int] = None
     """Number of distinct Claude Design sessions.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """
 

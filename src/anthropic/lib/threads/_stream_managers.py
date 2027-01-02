@@ -123,7 +123,7 @@ def _end_turn(manager: ThreadMessageStreamManager[Any] | AsyncThreadMessageStrea
         snapshot = stream._current_snapshot_or_none()
         if snapshot is not None:
             if stream._message_complete:
-                state.record_reply(snapshot)
+                state.record_streamed_reply(snapshot)
             else:
                 state.record_partial_reply(snapshot, stream._completed_blocks)
     finally:

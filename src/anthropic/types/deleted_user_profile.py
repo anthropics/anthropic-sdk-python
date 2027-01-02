@@ -7,7 +7,13 @@ __all__ = ["DeletedUserProfile"]
 
 class DeletedUserProfile(BaseModel):
     id: str
-    """Identifier of the deleted user profile, prefixed `uprof_`."""
+    """Deprecated: Use `user_profile_id` instead; `id` always has the same value.
+
+    Identifier of the deleted user profile, prefixed `uprof_`.
+    """
 
     type: Literal["user_profile_deleted"]
     """Object type. Always `user_profile_deleted`."""
+
+    user_profile_id: str
+    """Identifier of the deleted user profile, prefixed `uprof_`."""

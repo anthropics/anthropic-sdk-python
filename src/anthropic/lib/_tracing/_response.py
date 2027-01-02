@@ -21,6 +21,7 @@ def set_time_to_first_chunk(span: AnthropicSpan, start_time: int) -> None:
 
 FINAL_FROM_MESSAGE_DELTA: tuple[tuple[str, ...], ...] = (
     ("stop_reason",),
+    ("stop_details",),
     ("usage", "output_tokens"),
     ("usage", "output_tokens_details"),
 )
@@ -43,7 +44,7 @@ def without_message_delta_fields(message: BaseModel) -> dict[str, object]:
 
 
 def set_usage_sums(span: AnthropicSpan, message: object, *, complete: bool, iterations: bool) -> None:
-    """Sets the usage attributes that are sums of fields of `message`, a Message as a model or as a decoded body.
+    """Sets the token sums of the compactions of `message`, a Message as a model or as a decoded body.
 
     The compaction sums need `complete`, because a streamed Message has its iterations from its `message_delta`,
     and `iterations`, because only the beta usage has them.
@@ -52,16 +53,10 @@ def set_usage_sums(span: AnthropicSpan, message: object, *, complete: bool, iter
     field can be missing or of another type.
     """
     try:
-        usage = get(message, "usage")
-        input_tokens = get(usage, "input_tokens")
-        if isinstance(input_tokens, int):
-            cached = tokens(usage, "cache_read_input_tokens") + tokens(usage, "cache_creation_input_tokens")
-            span.set_attribute("gen_ai.usage.input_tokens", input_tokens + cached)
         if not (complete and iterations):
             return
 
-        # The usage above leaves out the tokens of the compactions.
-        entries = get(usage, "iterations")
+        entries = get(get(message, "usage"), "iterations")
         compactions = [entry for entry in entries if get(entry, "type") == "compaction"] if is_list(entries) else []
         if not compactions:
             return

@@ -3,12 +3,13 @@ from __future__ import annotations
 from typing import List, Union, Iterable, Optional
 from typing_extensions import Literal, TypedDict
 
+from . import message_create_params
 from ..._types import Omit, SequenceNotStr
-from ...types.beta import message_create_params
 from ..model_param import ModelParam
 from .beta_metadata_param import BetaMetadataParam
 from .beta_fallbacks_param import BetaFallbacksParam
 from ..anthropic_beta_param import AnthropicBetaParam
+from .beta_resumption_param import BetaResumptionParam
 from .beta_text_block_param import BetaTextBlockParam
 from .beta_diagnostics_param import BetaDiagnosticsParam
 from .beta_tool_choice_param import BetaToolChoiceParam
@@ -29,8 +30,9 @@ class ThreadSendParams(TypedDict, total=False):
     max_tokens: int | Omit
     """The maximum number of tokens to generate before stopping.
 
-    Note that our models may stop _before_ reaching this maximum. This parameter
-    only specifies the absolute maximum number of tokens to generate.
+    Note that our models may stop _before_ reaching this maximum. The limit applies
+    to each call to the requested model. A request that uses server tools can call
+    the model more than once, so `usage.output_tokens` can exceed `max_tokens`.
 
     Set to `0` to populate the
     [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache)
@@ -147,6 +149,25 @@ class ThreadSendParams(TypedDict, total=False):
     metadata: BetaMetadataParam | Omit
     """An object describing metadata about the request."""
 
+    resumption: Optional[BetaResumptionParam] | Omit
+    """
+    With `{"type": "enabled"}`, a response that stops at `max_tokens`, the server
+    timeout, `pause_turn` or a refusal leaves any incomplete block out of `content`,
+    and `stop_details.resumption` says whether a token continues the turn. After a
+    refusal, the token is for another model. `{"type": "disabled"}`, the default,
+    returns no token.
+    """
+
+    server_timeout_minutes: Optional[int] | Omit
+    """How many minutes the server works on the request: an integer from 15 to 60.
+
+    The default is 60. The value is an upper bound and is not precise. A request
+    that is still running at the timeout ends in a `timeout_error`. With
+    `resumption` enabled, it ends with `stop_reason: "server_timeout"` instead,
+    unless it has no new output or the server cannot stop it cleanly. A client that
+    enables `resumption` can set its own timeout to the same value.
+    """
+
     service_tier: Literal["auto", "standard_only"] | Omit
     """
     Determines whether to use priority capacity (if available) or standard capacity
@@ -162,8 +183,8 @@ class ThreadSendParams(TypedDict, total=False):
 
     `"fast"` enables high output-tokens-per-second inference.
 
-    Some models require the `fast-mode-2026-02-01` beta header for any `speed`
-    value. See
+    Some models require the `fast-mode-2026-02-01` beta header when `speed` is
+    `"fast"`. See
     [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for
     which models.
     """

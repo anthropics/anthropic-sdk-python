@@ -12,6 +12,15 @@ from .beta_spend_limit_increase_request_actor import (
 from .beta_spend_limit_increase_request_status import (
     BetaSpendLimitIncreaseRequestStatus as BetaSpendLimitIncreaseRequestStatus,
 )
+from .beta_spend_limit_increase_request_resolution import (
+    BetaSpendLimitIncreaseRequestResolution as BetaSpendLimitIncreaseRequestResolution,
+)
 from .beta_spend_limit_increase_request_resolved_by import (
     BetaSpendLimitIncreaseRequestResolvedBy as BetaSpendLimitIncreaseRequestResolvedBy,
+)
+from .beta_spend_limit_increase_request_decision_resolution import (
+    BetaSpendLimitIncreaseRequestDecisionResolution as BetaSpendLimitIncreaseRequestDecisionResolution,
+)
+from .beta_spend_limit_increase_request_auto_approval_resolution import (
+    BetaSpendLimitIncreaseRequestAutoApprovalResolution as BetaSpendLimitIncreaseRequestAutoApprovalResolution,
 )

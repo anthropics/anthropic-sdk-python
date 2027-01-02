@@ -14,7 +14,14 @@ from typing import Any
 import httpx2
 import pytest
 
-from anthropic import Anthropic, AnthropicAWS, AsyncAnthropic, AsyncAnthropicAWS, OpenTelemetryOptions
+from anthropic import (
+    Anthropic,
+    AnthropicAWS,
+    AsyncAnthropic,
+    AsyncAnthropicAWS,
+    OpenTelemetryOptions,
+    ResolvedOpenTelemetryOptions,
+)
 from anthropic.lib._scoped_client import ClientT, copy_scoped_client, _copy_client_with_bearer_auth
 
 
@@ -272,6 +279,10 @@ async def test_async_aws_client_in_api_key_mode_sends_only_the_bearer() -> None:
     assert captured[0].headers.get("x-api-key") is None
 
 
+def with_conversation_id(options: ResolvedOpenTelemetryOptions) -> OpenTelemetryOptions:
+    return {**options, "conversation_id": "conv_1"}
+
+
 def test_copy_of_a_scoped_client_keeps_its_bearer_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     """A new client reads `ANTHROPIC_CUSTOM_HEADERS` again, and a custom header goes before the client's own
     credentials. A plain `copy()` of the scoped sub-client would send these in place of its Bearer."""
@@ -283,7 +294,7 @@ def test_copy_of_a_scoped_client_keeps_its_bearer_alone(monkeypatch: pytest.Monk
     def copy_of_scoped(parent: ClientT) -> ClientT:
         scoped = _copy_client_with_bearer_auth(parent, auth_token="env-key", helper="session-tool-runner")
         assert scoped.open_telemetry == parent.open_telemetry
-        return copy_scoped_client(scoped, open_telemetry={**scoped.open_telemetry, "conversation_id": "conv_1"})
+        return copy_scoped_client(scoped, open_telemetry=with_conversation_id(scoped.open_telemetry))
 
     open_telemetry: OpenTelemetryOptions = {"traces": {"content_mode": "content", "max_content_bytes": 4096}}
     sync_copy = copy_of_scoped(Anthropic(api_key="parent-key", open_telemetry=open_telemetry))
@@ -325,7 +336,7 @@ def test_scoped_client_and_its_copy_keep_what_the_parent_read_from_the_environme
 
     def scoped_and_copy(parent: ClientT) -> tuple[ClientT, ClientT]:
         scoped = _copy_client_with_bearer_auth(parent, auth_token="env-key", helper="session-tool-runner")
-        return scoped, copy_scoped_client(scoped, open_telemetry={**scoped.open_telemetry, "conversation_id": "conv_1"})
+        return scoped, copy_scoped_client(scoped, open_telemetry=with_conversation_id(scoped.open_telemetry))
 
     for scoped, copy in (scoped_and_copy(sync_parent), scoped_and_copy(async_parent)):
         assert scoped.open_telemetry == resolved

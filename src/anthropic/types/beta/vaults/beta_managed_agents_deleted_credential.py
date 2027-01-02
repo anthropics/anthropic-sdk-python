@@ -9,6 +9,12 @@ class BetaManagedAgentsDeletedCredential(BaseModel):
     """Confirmation of a deleted credential."""
 
     id: str
-    """The unique ID of the deleted credential (`vcrd_...`)."""
+    """Deprecated: Use `vault_credential_id` instead; `id` always has the same value.
+
+    The unique ID of the deleted credential (`vcrd_...`).
+    """
 
     type: Literal["vault_credential_deleted"]
+
+    vault_credential_id: str
+    """The unique ID of the deleted credential (`vcrd_...`)."""

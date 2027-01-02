@@ -9,6 +9,18 @@ __all__ = ["BundleUpdateParams"]
 
 
 class BundleUpdateParams(TypedDict, total=False):
+    description: Optional[str]
+    """What the Bundle is for, up to 2,000 bytes (UTF-8).
+
+    Leading and trailing white space is removed. Null or blank clears it.
+    """
+
+    display_name: str
+    """The Bundle's name: a single line of up to 200 bytes (UTF-8) that is not blank.
+
+    Another Bundle can have the same name.
+    """
+
     instructions: Optional[str]
     """
     Instructions for Claude, up to 10,000 bytes (UTF-8), added to the instructions

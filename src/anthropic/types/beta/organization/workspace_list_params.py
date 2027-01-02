@@ -41,6 +41,13 @@ class WorkspaceListParams(TypedDict, total=False):
     Defaults to `20`. Ranges from `1` to `1000`.
     """
 
+    user_profile_ids: SequenceNotStr[str]
+    """Only the Workspaces with one of these user profiles (`uprof_...`) attached.
+
+    At most 10 IDs. `before_id` isn't accepted with this filter; page forward with
+    `after_id`.
+    """
+
     betas: List[AnthropicBetaParam]
     """Optional.
 

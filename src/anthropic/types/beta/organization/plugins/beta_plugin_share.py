@@ -1,21 +1,10 @@
-from typing import Union
 from datetime import datetime
-from typing_extensions import Literal, Annotated, TypeAlias
+from typing_extensions import Literal
 
-from ....._models import BaseModel, UnionDiscriminator
-from ..beta_plugin_target_rbac_group import BetaPluginTargetRBACGroup
-from ..beta_plugin_target_organization import BetaPluginTargetOrganization
-from ..beta_plugin_target_organization_member import BetaPluginTargetOrganizationMember
+from ....._models import BaseModel
+from ..beta_plugin_share_target import BetaPluginShareTarget
 
-__all__ = ["BetaPluginShare", "Target"]
-
-Target: TypeAlias = Annotated[
-    Union[BetaPluginTargetOrganization, BetaPluginTargetRBACGroup, BetaPluginTargetOrganizationMember],
-    UnionDiscriminator("type"),
-]
-"""
-Who the Plugin is shared with: `organization` (every member), `rbac_group` (one RBAC Group), or `organization_member` (one member).
-"""
+__all__ = ["BetaPluginShare"]
 
 
 class BetaPluginShare(BaseModel):
@@ -35,7 +24,7 @@ class BetaPluginShare(BaseModel):
     plugin_id: str
     """The Plugin's ID."""
 
-    target: Target
+    target: BetaPluginShareTarget
     """
     Who the Plugin is shared with: `organization` (every member), `rbac_group` (one
     RBAC Group), or `organization_member` (one member).

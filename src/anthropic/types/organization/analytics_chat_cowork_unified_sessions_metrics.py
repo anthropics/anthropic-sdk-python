@@ -40,32 +40,32 @@ class AnalyticsChatCoworkUnifiedSessionsMetrics(BaseModel):
     distinct_connectors_used_count: Optional[int] = None
     """
     Same measure as `cowork_metrics.distinct_connectors_used_count`, for activity
-    recorded while members had Chat and Cowork unified turned on. Approximate (HLL,
-    typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    recorded while members had Chat and Cowork unified turned on. Approximate
+    (typical error <2%) in date-range mode. Null on aggregated rows where a distinct
     count cannot be computed.
     """
 
     distinct_plugins_used_count: Optional[int] = None
     """
     Same measure as `cowork_metrics.distinct_plugins_used_count`, for activity
-    recorded while members had Chat and Cowork unified turned on. Approximate (HLL,
-    typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    recorded while members had Chat and Cowork unified turned on. Approximate
+    (typical error <2%) in date-range mode. Null on aggregated rows where a distinct
     count cannot be computed.
     """
 
     distinct_session_count: Optional[int] = None
     """
     Same measure as `cowork_metrics.distinct_session_count`, for activity recorded
-    while members had Chat and Cowork unified turned on. Approximate (HLL, typical
-    error <2%) in date-range mode. Null on aggregated rows where a distinct count
-    cannot be computed.
+    while members had Chat and Cowork unified turned on. Approximate (typical error
+    <2%) in date-range mode. Null on aggregated rows where a distinct count cannot
+    be computed.
     """
 
     distinct_skills_used_count: Optional[int] = None
     """
     Same measure as `cowork_metrics.distinct_skills_used_count`, for activity
-    recorded while members had Chat and Cowork unified turned on. Approximate (HLL,
-    typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    recorded while members had Chat and Cowork unified turned on. Approximate
+    (typical error <2%) in date-range mode. Null on aggregated rows where a distinct
     count cannot be computed.
     """
 
@@ -110,8 +110,8 @@ class AnalyticsChatCoworkUnifiedSessionsMetrics(BaseModel):
     sessions_with_file_edits_count: Optional[int] = None
     """
     Same measure as `cowork_metrics.sessions_with_file_edits_count`, for activity
-    recorded while members had Chat and Cowork unified turned on. Approximate (HLL,
-    typical error <2%) in date-range mode. Null on aggregated rows where a distinct
+    recorded while members had Chat and Cowork unified turned on. Approximate
+    (typical error <2%) in date-range mode. Null on aggregated rows where a distinct
     count cannot be computed.
     """
 

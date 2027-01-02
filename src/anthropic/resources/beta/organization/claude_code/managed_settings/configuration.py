@@ -17,9 +17,6 @@ from ......_response import (
 )
 from ......_base_client import make_request_options
 from ......types.anthropic_beta_param import AnthropicBetaParam
-from ......types.beta.organization.claude_code.managed_settings import (
-    BetaClaudeCodeManagedSettingsModeParam,
-)
 from ......types.beta.organization.claude_code.managed_settings.beta_claude_code_managed_settings_mode_param import (
     BetaClaudeCodeManagedSettingsModeParam,
 )

@@ -16,7 +16,6 @@ from ...._response import (
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import NoBillingWorkspaceRole
 from ....types.organization.no_billing_workspace_role import NoBillingWorkspaceRole
 from ....types.organization.service_account_workspace_member import ServiceAccountWorkspaceMember
 from ....types.organization.workspaces.service_account_remove_response import ServiceAccountRemoveResponse

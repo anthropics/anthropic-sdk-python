@@ -16,7 +16,6 @@ from ...._response import (
 )
 from ....pagination import SyncPageCursor, AsyncPageCursor
 from ...._base_client import AsyncPaginator, make_request_options
-from ....types.organization import AnalyticsOrder
 from ....types.organization.analytics_order import AnalyticsOrder
 from ....types.organization.analytics_connector_activity import AnalyticsConnectorActivity
 from ....types.organization.analytics_connector_group_by import AnalyticsConnectorGroupBy
@@ -117,9 +116,13 @@ class Connectors(SyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `connector_name`, `distinct_user_count`,
+              `read_call_count`, `unclassified_call_count`, `write_call_count`. An unsupported
+              value returns 400. The default is `connector_name`. Sending it, or `order`
+              without `order_by`, returns 400 if the request also has `group_by[]` or a filter
+              on `product`, `rbac_group_id`, or `user_id`. `read_call_count`,
+              `write_call_count`, and `unclassified_call_count` return 400 when the requested
+              dates include a day before 2026-05-29.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -127,9 +130,9 @@ class Connectors(SyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than
@@ -263,9 +266,13 @@ class AsyncConnectors(AsyncAPIResource):
               to `order_by`, or to the endpoint's default sort field when `order_by` is
               omitted.
 
-          order_by: Sort field. Restricted to the endpoint's sort column plus its rankable metrics
-              (metrics default to descending; a few metrics rank in date-range mode only, per
-              the endpoint's documented orderable set).
+          order_by: Sort field. Supported on this endpoint: `connector_name`, `distinct_user_count`,
+              `read_call_count`, `unclassified_call_count`, `write_call_count`. An unsupported
+              value returns 400. The default is `connector_name`. Sending it, or `order`
+              without `order_by`, returns 400 if the request also has `group_by[]` or a filter
+              on `product`, `rbac_group_id`, or `user_id`. `read_call_count`,
+              `write_call_count`, and `unclassified_call_count` return 400 when the requested
+              dates include a day before 2026-05-29.
 
           page: Opaque cursor from a previous response's `next_page` field.
 
@@ -273,9 +280,9 @@ class AsyncConnectors(AsyncAPIResource):
               mode: one row per entity aggregated over the whole range — addable counters are
               summed across days, and a distinct count is never summed where summing could
               double-count (a field's range value is recomputed exactly over the window,
-              approximate via HLL with typical error under 2%, null, or — for the
-              creation-event counts, whose per-day values cannot overlap — a per-day sum that
-              is itself exact; each field's own description says which). Use either `date` or
+              approximate with typical error under 2%, null, or — for the creation-event
+              counts, whose per-day values cannot overlap — a per-day sum that is itself
+              exact; each field's own description says which). Use either `date` or
               `starting_date`, not both. Data is typically available with a 1-day lag (varies
               by query; the error for a too-recent date names the latest available day) and
               may be revised by a few percent over the following days. No earlier than

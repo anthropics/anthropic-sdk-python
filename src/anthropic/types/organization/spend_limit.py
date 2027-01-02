@@ -4,6 +4,7 @@ from typing_extensions import Literal, Annotated, TypeAlias
 
 from ..._models import BaseModel, UnionDiscriminator
 from .spend_limit_period import SpendLimitPeriod
+from .spend_limit_auto_raise import SpendLimitAutoRaise
 from .spend_limit_user_scope import SpendLimitUserScope
 from .spend_limit_seat_tier_scope import SpendLimitSeatTierScope
 from .spend_limit_workspace_scope import SpendLimitWorkspaceScope
@@ -43,6 +44,20 @@ class SpendLimit(BaseModel):
     Limit amount as a non-negative integer decimal string in the minor unit of
     `currency` (cents for USD): "50000" is $500.00. `null` means no numeric cap is
     configured at this scope — see the effective report for whether a limit applies.
+    """
+
+    auto_raise: Optional[SpendLimitAutoRaise] = None
+    """Read-only.
+
+    The automatic raise on this limit, or `null` if it has none. Only a Claude
+    Enterprise member's per-user limit can have one. The raise is set when the
+    member's spend-limit increase request is approved automatically, and Anthropic
+    reverts the limit some time after the raise's `expires_at`. Setting the limit to
+    a different amount before the revert, through this API or in claude.ai, ends the
+    raise for good: this field becomes `null` and the limit is not reverted, even if
+    a later write sets the raised amount again. Setting the same amount leaves the
+    raise in place, and the limit still reverts. A later period's automatic approval
+    can start a new raise on the same limit.
     """
 
     created_at: datetime

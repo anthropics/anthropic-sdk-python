@@ -6,8 +6,6 @@ __all__ = ["BetaBundleOnCallErrorDetails"]
 
 
 class BetaBundleOnCallErrorDetails(BaseModel):
-    """
-    This Bundle's instructions are managed in claude.ai and can't be changed through the API.
-    """
+    """This Bundle is managed in claude.ai and can't be changed through the API."""
 
     error_code: Literal["bundle_on_call"]

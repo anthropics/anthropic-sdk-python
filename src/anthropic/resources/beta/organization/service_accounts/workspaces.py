@@ -16,7 +16,6 @@ from ....._response import (
 )
 from .....pagination import SyncPageCursor, AsyncPageCursor
 from ....._base_client import AsyncPaginator, make_request_options
-from .....types.beta.organization import BetaNoBillingWorkspaceRole
 from .....types.anthropic_beta_param import AnthropicBetaParam
 from .....types.beta.organization.beta_no_billing_workspace_role import BetaNoBillingWorkspaceRole
 from .....types.beta.organization.beta_service_account_workspace_member import BetaServiceAccountWorkspaceMember

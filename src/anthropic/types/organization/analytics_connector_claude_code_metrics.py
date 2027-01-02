@@ -11,6 +11,6 @@ class AnalyticsConnectorClaudeCodeMetrics(BaseModel):
     distinct_session_connector_used_count: Optional[int] = None
     """Number of distinct Claude Code sessions in which the connector was used.
 
-    Approximate (HLL, typical error <2%) in date-range mode. Null on aggregated rows
+    Approximate (typical error <2%) in date-range mode. Null on aggregated rows
     where a distinct count cannot be computed.
     """

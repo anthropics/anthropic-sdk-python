@@ -38,9 +38,10 @@ class WorkspaceUpdateParams(TypedDict, total=False):
     Changes to where the Workspace's retained inference data and transcript copies
     go, and to whether Anthropic's human review applies. Requires the
     `efs-2026-10-01` `anthropic-beta` value. An omitted member is unchanged. Cannot
-    be null. An Admin API key can't set this field, because it doesn't belong to a
-    user or a service account. Use an API key that belongs to one, or an OAuth
-    token.
+    be null. To set this field, use an OAuth token or an API key that belongs to a
+    user or a service account. An Admin API key can only set `safeguards_storage` to
+    `none`, and only if the organization is on zero data retention and the change
+    doesn't detach storage.
     """
 
     name: str
@@ -57,10 +58,10 @@ class WorkspaceUpdateParams(TypedDict, total=False):
 
     Every inference request through the Workspace must then name this user profile;
     the API rejects a request that names none or a different one. Once set, it can't
-    be replaced or removed (sending the same ID again changes nothing); only
-    deleting the user profile clears it. It can't be set on a Workspace whose
-    External Key isn't bound to this user profile. The default Workspace can't have
-    a user profile.
+    be replaced or removed (sending the same ID again changes nothing), and the user
+    profile can't be deleted until every Workspace that has it is archived. It can't
+    be set on a Workspace whose External Key isn't bound to this user profile. The
+    default Workspace can't have a user profile.
     """
 
     betas: List[AnthropicBetaParam]

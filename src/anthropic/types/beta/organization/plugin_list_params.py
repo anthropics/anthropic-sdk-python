@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import List, Union, Optional
 from datetime import datetime
-from typing_extensions import Literal, TypedDict
+from typing_extensions import TypedDict
 
 from ...anthropic_beta_param import AnthropicBetaParam
+from .beta_plugin_owner_type import BetaPluginOwnerType
 
 __all__ = ["PluginListParams"]
 
@@ -43,7 +44,7 @@ class PluginListParams(TypedDict, total=False):
     organization of its own must always pass `organization_id`.
     """
 
-    owner_type: Optional[Literal["organization", "user"]]
+    owner_type: Optional[BetaPluginOwnerType]
     """
     `organization` for Plugins in the organization's plugin marketplaces, `user` for
     Plugins in members' personal plugin marketplaces.
@@ -59,7 +60,4 @@ class PluginListParams(TypedDict, total=False):
     """Optionally set to the `next_page` token from the previous response."""
 
     betas: List[AnthropicBetaParam]
-    """
-    This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this
-    header.
-    """
+    """Optional header to specify the beta version(s) you want to use."""

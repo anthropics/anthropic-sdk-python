@@ -11,11 +11,7 @@ from respx import MockRouter
 from anthropic import Anthropic, AsyncAnthropic
 from tests.utils import assert_matches_type
 from anthropic.pagination import SyncPage, AsyncPage
-from anthropic.types.beta.messages import (
-    BetaMessageBatch,
-    BetaDeletedMessageBatch,
-    BetaMessageBatchIndividualResponse,
-)
+from anthropic.types.beta.messages import BetaMessageBatch, BetaDeletedMessageBatch, BetaMessageBatchIndividualResponse
 
 base_url = os.environ.get("TEST_API_BASE_URL", "http://127.0.0.1:4010")
 
@@ -146,6 +142,11 @@ class TestBatches:
                                 "remaining": 0,
                             },
                         },
+                        "resumption": {
+                            "type": "enabled",
+                            "token": "token",
+                        },
+                        "server_timeout_minutes": 15,
                         "service_tier": "auto",
                         "speed": "standard",
                         "stop_sequences": ["string"],
@@ -185,8 +186,14 @@ class TestBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },
@@ -645,6 +652,11 @@ class TestAsyncBatches:
                                 "remaining": 0,
                             },
                         },
+                        "resumption": {
+                            "type": "enabled",
+                            "token": "token",
+                        },
+                        "server_timeout_minutes": 15,
                         "service_tier": "auto",
                         "speed": "standard",
                         "stop_sequences": ["string"],
@@ -684,8 +696,14 @@ class TestAsyncBatches:
                                 "input_schema": {
                                     "type": "object",
                                     "properties": {
-                                        "location": "bar",
-                                        "unit": "bar",
+                                        "location": {
+                                            "description": "The city and state, e.g. San Francisco, CA",
+                                            "type": "string",
+                                        },
+                                        "unit": {
+                                            "description": "Unit for the output - one of (celsius, fahrenheit)",
+                                            "type": "string",
+                                        },
                                     },
                                     "required": ["location"],
                                 },

@@ -4,9 +4,9 @@ from typing_extensions import Literal
 from ..._models import BaseModel
 from .beta_container import BetaContainer
 from .beta_stop_reason import BetaStopReason
+from .beta_stop_details import BetaStopDetails
 from .beta_message_delta_usage import BetaMessageDeltaUsage
 from .beta_input_transformation import BetaInputTransformation
-from .beta_refusal_stop_details import BetaRefusalStopDetails
 from .beta_context_management_response import BetaContextManagementResponse
 
 __all__ = ["BetaRawMessageDeltaEvent", "Delta"]
@@ -19,7 +19,7 @@ class Delta(BaseModel):
     This will be non-null if a container tool (e.g. code execution) was used.
     """
 
-    stop_details: Optional[BetaRefusalStopDetails] = None
+    stop_details: Optional[BetaStopDetails] = None
     """Structured information about why model output stopped.
 
     This is `null` when the `stop_reason` has no additional detail to report.

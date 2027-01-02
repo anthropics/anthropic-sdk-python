@@ -1,20 +1,29 @@
 from __future__ import annotations
 
+import json
 import time
+import base64
 import socket
 import logging
 from uuid import uuid4
-from collections.abc import Iterator, AsyncIterator
-from typing_extensions import TypeGuard
+from typing import TYPE_CHECKING, cast
+from functools import partial
+from collections.abc import Iterator, AsyncGenerator
 
 import anyio
+from pydantic import SecretStr
 
-from .._retry import TRANSIENT_ERRORS, jitter, backoff, is_fatal_status_error
+from .._retry import TRANSIENT_ERRORS, jitter, backoff, rejecting_non_json, is_fatal_status_error
 from ..._types import Headers, omit
+from ..._utils import is_mapping
 from .._tracing import WorkSpan, as_current_span
-from ..._exceptions import APIStatusError
+from ..._exceptions import ConflictError, AuthenticationError
+from .._scoped_client import ClientT, _copy_client_with_bearer_auth
 from ...types.beta.environments import BetaSelfHostedWork
 from ...resources.beta.environments.work import Work, AsyncWork
+
+if TYPE_CHECKING:
+    from ..._client import Anthropic, AsyncAnthropic
 
 __all__ = [
     "iter_work",
@@ -26,40 +35,37 @@ __all__ = [
 POLL_BLOCK_MS = 999
 _POLL_BACKOFF_CAP = 60.0
 _IDLE_REPORT_INTERVAL = 300.0
+STOP_RETRIES = 5
+STOP_ATTEMPT_TIMEOUT = 10.0
+STOP_TIMEOUT = 60.0
+# The client's own timeout can be longer than the lease.
+WORK_REQUEST_TIMEOUT = 30.0
 
 log = logging.getLogger(__name__)
 
 
-def _backoff(attempt: int) -> float:
-    return backoff(attempt, cap=_POLL_BACKOFF_CAP)
-
-
-def _jitter(low: float, high: float) -> float:
-    return jitter(low, high)
-
-
-def _is_fatal_4xx(err: Exception) -> bool:
-    return is_fatal_status_error(err)
-
-
-def _is_status(err: Exception, code: int) -> TypeGuard[APIStatusError]:
-    return isinstance(err, APIStatusError) and err.status_code == code
-
-
-class _IdleLog:
-    """Keeps an idle poll loop visible in the logs without an INFO line per poll.
-
-    The first empty poll after start-up or after a claim logs at INFO and later
-    ones at DEBUG, with an INFO reminder every `_IDLE_REPORT_INTERVAL` seconds
-    while the loop stays idle.
-    """
-
+class PollDelays:
     def __init__(self, environment_id: str) -> None:
         self._environment_id = environment_id
+        self._failures = 0
         self._idle_since: float | None = None
         self._last_report = 0.0
 
-    def on_empty_poll(self) -> None:
+    def after_failed_poll(self, error: Exception) -> float:
+        if is_fatal_status_error(error):
+            log.error("poll failed permanently error=%s", error)
+            raise error
+
+        delay = self.after_failure()
+        log.warning("poll failed, backing off attempt=%d backoff=%.1fs error=%s", self._failures, delay, error)
+        return delay
+
+    def after_failure(self) -> float:
+        self._failures += 1
+        return backoff(self._failures, cap=_POLL_BACKOFF_CAP) + jitter(0.0, 1.0)
+
+    def after_empty_poll(self) -> float:
+        self._failures = 0
         now = time.monotonic()
         if self._idle_since is None:
             self._idle_since = self._last_report = now
@@ -69,8 +75,10 @@ class _IdleLog:
             log.info("still polling environment_id=%s; idle for %.0fs", self._environment_id, now - self._idle_since)
         else:
             log.debug("poll returned no work environment_id=%s", self._environment_id)
+        return jitter(1.0, 3.0)
 
-    def on_claim(self) -> None:
+    def reset(self) -> None:
+        self._failures = 0
         self._idle_since = None
 
 
@@ -95,9 +103,9 @@ def iter_work(
 ) -> Iterator[BetaSelfHostedWork]:
     """Iterate work items claimed from a self-hosted environment.
 
-    Each yielded `BetaSelfHostedWork` has already been ack'd. The `work`
-    resource must be bound to a client authenticated for the environment — the
-    poller itself does not handle credentials. Use
+    Each yielded `BetaSelfHostedWork` has already been ack'd, and an item whose
+    ack fails is neither yielded nor stopped. The `work`
+    resource must be bound to a client authenticated for the environment. Use
     `client.beta.environments.work.poller(...)` for the user-facing entry
     point that constructs a scoped sub-client for you.
 
@@ -105,7 +113,7 @@ def iter_work(
     the poll response); the poller passes it through untouched — consumers
     such as `anthropic.lib.environments.EnvironmentWorker` extract the
     sessions token it carries and prefer that over the environment key for the
-    item's downstream calls. Treat it as opaque and never log it.
+    item's downstream calls, as `auto_stop` does. Treat it as opaque and never log it.
 
     Each item has an OpenTelemetry span, `anthropic.environment.work`, when the
     client has spans. It is open from when the poll returns the item until the
@@ -116,7 +124,7 @@ def iter_work(
     Two consumption shapes are supported:
 
     - **Long-running runner** (`drain=False, auto_stop=True`, the default):
-      loops forever, sleeps with jitter on empty polls, and calls `work.stop`
+      loops forever, sleeps with jitter on empty polls, and force-stops the item
       when the consuming for-loop body returns or raises. The poller owns the
       whole work-item lifecycle.
     - **Drain-and-dispatch** (`drain=True, auto_stop=False`): returns as soon
@@ -132,7 +140,7 @@ def iter_work(
       drain: When True, return after the first empty poll instead of sleeping
         and re-polling. Lets a webhook-driven dispatcher drain the queue and
         respond.
-      auto_stop: When True (default), call `work.stop` after the consumer's
+      auto_stop: When True (default), call `work.stop(force=True)` after the consumer's
         loop body completes. Set False when the work item is handed off to
         another process that owns the stop call — otherwise the lease is
         terminated out from under it.
@@ -140,22 +148,17 @@ def iter_work(
         older than this many ms. Useful in drain mode so a dead runner's
         work re-surfaces on the next webhook delivery.
       extra_headers: Optional headers passed through per request on every
-        poll / ack / stop call (including the force-stop of an unprocessable
-        item). They are threaded into each call's `extra_headers=` and are
+        poll / ack / stop call. They are threaded into each call's `extra_headers=` and are
         never assigned onto the client, so client state is not mutated.
         Credentials and `x-stainless-helper` come from the bound client,
         not this argument; a header given here overrides the bound client's
         same-named default for that one request, so use it for caller
         passthrough (e.g. trace ids), not to set auth.
     """
+    work = rejecting_non_json(work)
     worker_id = worker_id or _default_worker_id()
     log.info("poller starting environment_id=%s drain=%s auto_stop=%s", environment_id, drain, auto_stop)
-    # Poll and ack each get their own backoff counter so a run of ack failures
-    # can't inflate the next poll failure's backoff (and vice versa) — each is
-    # reset on its own success, and the `continue` paths leave them untouched.
-    poll_attempt = 0
-    ack_attempt = 0
-    idle = _IdleLog(environment_id)
+    delays = PollDelays(environment_id)
     # The consumer that gave `_work_span` reads the item's span from it, and ends it before this generator does.
     work_span = _work_span if _work_span is not None else WorkSpan()
     while True:
@@ -168,84 +171,66 @@ def iter_work(
                 extra_headers=extra_headers,
             )
         except TRANSIENT_ERRORS as e:
-            if _is_fatal_4xx(e):
-                log.error("poll failed permanently error=%s", e)
-                raise
-            poll_attempt += 1
-            wait = _backoff(poll_attempt) + _jitter(0.0, 1.0)
-            log.warning("poll failed attempt=%d backoff=%.1fs error=%s", poll_attempt, wait, e)
-            time.sleep(wait)
+            time.sleep(delays.after_failed_poll(e))
             continue
-        poll_attempt = 0
         if item is None:
             if drain:
                 log.info("queue drained environment_id=%s", environment_id)
                 return
-            idle.on_empty_poll()
-            time.sleep(_jitter(1.0, 3.0))
+            time.sleep(delays.after_empty_poll())
             continue
-        idle.on_claim()
         work_span.start(work._client, item)
-        log.info("claimed work work_id=%s work_type=%s", item.id, getattr(item.data, "type", None))
         try:
             with as_current_span(work_span.span):
                 work.ack(
                     item.id,
-                    environment_id=environment_id,
+                    environment_id=item.environment_id,
                     extra_headers=extra_headers,
+                    timeout=WORK_REQUEST_TIMEOUT,
                 )
         except TRANSIENT_ERRORS as e:
-            if _is_fatal_4xx(e):
-                log.error("ack failed permanently; force-stopping work_id=%s error=%s", item.id, e)
-                with as_current_span(work_span.span):
-                    _force_stop_quietly(work, item.id, environment_id=environment_id, extra_headers=extra_headers)
-                work_span.end(e)
-                continue
-            ack_attempt += 1
-            wait = _backoff(ack_attempt) + _jitter(0.0, 1.0)
-            log.warning(
-                "ack failed, backing off work_id=%s attempt=%d backoff=%.1fs error=%s", item.id, ack_attempt, wait, e
-            )
+            log.warning("ack failed work_id=%s error=%s", item.id, e)
             work_span.end(e)
-            time.sleep(wait)
+            time.sleep(delays.after_failure())
             continue
         except BaseException as e:
             work_span.end(e)
             raise
-        ack_attempt = 0
-        if not auto_stop:
-            try:
-                yield item
-            finally:
-                work_span.end()
-            continue
+        delays.reset()
+        log.info("claimed work work_id=%s work_type=%s", item.id, getattr(item.data, "type", None))
         try:
             yield item
         finally:
-            try:
+            if auto_stop:
+                item_work = with_item_token(cast("Anthropic", work._client), item).beta.environments.work
+                stop_item = partial(
+                    stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
+                )
                 with as_current_span(work_span.span):
-                    work.stop(
-                        item.id,
-                        environment_id=environment_id,
-                        extra_headers=extra_headers,
-                    )
-            except Exception as e:
-                if not _is_status(e, 409):
-                    log.warning("stop failed work_id=%s error=%s", item.id, e)
+                    # Not forced, because another worker may be serving the item by now.
+                    if isinstance(stop_item(item_work, force=True), AuthenticationError):
+                        stop_item(work, force=False)
             work_span.end()
 
 
-def _force_stop_quietly(work: Work, work_id: str, *, environment_id: str, extra_headers: Headers | None = None) -> None:
-    """Best-effort `work.stop(force=True)` for an item that can't be processed.
-
-    A 409 just means the work already stopped; anything else is logged but not
-    raised, since the poll loop must keep going regardless.
-    """
+def stop(
+    work: Work, work_id: str, *, environment_id: str, force: bool, extra_headers: Headers | None
+) -> Exception | None:
+    """Returns its error instead of raising it, because it runs in `finally` blocks."""
     try:
-        work.stop(work_id, environment_id=environment_id, force=True, extra_headers=extra_headers)
+        rejecting_non_json(work, max_retries=STOP_RETRIES).stop(
+            work_id,
+            environment_id=environment_id,
+            force=force,
+            extra_headers=extra_headers,
+            timeout=STOP_ATTEMPT_TIMEOUT,
+        )
+    except ConflictError:
+        pass  # the item has already stopped
     except Exception as e:
-        if not _is_status(e, 409):
-            log.error("force-stop of unprocessable work failed work_id=%s error=%s", work_id, e)
+        log.error("stop failed work_id=%s error=%r", work_id, e)
+        return e
+    return None
 
 
 async def aiter_work(
@@ -259,15 +244,14 @@ async def aiter_work(
     auto_stop: bool = True,
     extra_headers: Headers | None = None,
     _work_span: WorkSpan | None = None,
-) -> AsyncIterator[BetaSelfHostedWork]:
+) -> AsyncGenerator[BetaSelfHostedWork, None]:
     """Async version of `iter_work`. See its docstring for semantics,
     including how `extra_headers` is passed through per request.
     """
+    work = rejecting_non_json(work)
     worker_id = worker_id or _default_worker_id()
     log.info("poller starting environment_id=%s drain=%s auto_stop=%s", environment_id, drain, auto_stop)
-    poll_attempt = 0
-    ack_attempt = 0
-    idle = _IdleLog(environment_id)
+    delays = PollDelays(environment_id)
     # The consumer that gave `_work_span` reads the item's span from it, and ends it before this generator does.
     work_span = _work_span if _work_span is not None else WorkSpan()
     while True:
@@ -280,81 +264,83 @@ async def aiter_work(
                 extra_headers=extra_headers,
             )
         except TRANSIENT_ERRORS as e:
-            if _is_fatal_4xx(e):
-                log.error("poll failed permanently error=%s", e)
-                raise
-            poll_attempt += 1
-            wait = _backoff(poll_attempt) + _jitter(0.0, 1.0)
-            log.warning("poll failed attempt=%d backoff=%.1fs error=%s", poll_attempt, wait, e)
-            await anyio.sleep(wait)
+            await anyio.sleep(delays.after_failed_poll(e))
             continue
-        poll_attempt = 0
         if item is None:
             if drain:
                 log.info("queue drained environment_id=%s", environment_id)
                 return
-            idle.on_empty_poll()
-            await anyio.sleep(_jitter(1.0, 3.0))
+            await anyio.sleep(delays.after_empty_poll())
             continue
-        idle.on_claim()
         work_span.start(work._client, item)
-        log.info("claimed work work_id=%s work_type=%s", item.id, getattr(item.data, "type", None))
         try:
             with as_current_span(work_span.span):
                 await work.ack(
                     item.id,
-                    environment_id=environment_id,
+                    environment_id=item.environment_id,
                     extra_headers=extra_headers,
+                    timeout=WORK_REQUEST_TIMEOUT,
                 )
         except TRANSIENT_ERRORS as e:
-            if _is_fatal_4xx(e):
-                log.error("ack failed permanently; force-stopping work_id=%s error=%s", item.id, e)
-                with as_current_span(work_span.span):
-                    await _aforce_stop_quietly(
-                        work, item.id, environment_id=environment_id, extra_headers=extra_headers
-                    )
-                work_span.end(e)
-                continue
-            ack_attempt += 1
-            wait = _backoff(ack_attempt) + _jitter(0.0, 1.0)
-            log.warning(
-                "ack failed, backing off work_id=%s attempt=%d backoff=%.1fs error=%s", item.id, ack_attempt, wait, e
-            )
+            log.warning("ack failed work_id=%s error=%s", item.id, e)
             work_span.end(e)
-            await anyio.sleep(wait)
+            await anyio.sleep(delays.after_failure())
             continue
         except BaseException as e:
             work_span.end(e)
             raise
-        ack_attempt = 0
-        if not auto_stop:
-            try:
-                yield item
-            finally:
-                work_span.end()
-            continue
+        delays.reset()
+        log.info("claimed work work_id=%s work_type=%s", item.id, getattr(item.data, "type", None))
         try:
             yield item
         finally:
-            try:
+            if auto_stop:
+                item_work = with_item_token(cast("AsyncAnthropic", work._client), item).beta.environments.work
+                stop_item = partial(
+                    async_stop, work_id=item.id, environment_id=item.environment_id, extra_headers=extra_headers
+                )
                 with as_current_span(work_span.span):
-                    await work.stop(
-                        item.id,
-                        environment_id=environment_id,
-                        extra_headers=extra_headers,
-                    )
-            except Exception as e:
-                if not _is_status(e, 409):
-                    log.warning("stop failed work_id=%s error=%s", item.id, e)
+                    # Not forced, because another worker may be serving the item by now.
+                    if isinstance(await stop_item(item_work, force=True), AuthenticationError):
+                        await stop_item(work, force=False)
             work_span.end()
 
 
-async def _aforce_stop_quietly(
-    work: AsyncWork, work_id: str, *, environment_id: str, extra_headers: Headers | None = None
-) -> None:
-    """Async version of `_force_stop_quietly`."""
+async def async_stop(
+    work: AsyncWork, work_id: str, *, environment_id: str, force: bool, extra_headers: Headers | None
+) -> Exception | None:
+    """Async version of `stop`, which a cancellation does not interrupt."""
     try:
-        await work.stop(work_id, environment_id=environment_id, force=True, extra_headers=extra_headers)
+        with anyio.fail_after(STOP_TIMEOUT, shield=True):
+            await rejecting_non_json(work, max_retries=STOP_RETRIES).stop(
+                work_id,
+                environment_id=environment_id,
+                force=force,
+                extra_headers=extra_headers,
+                timeout=STOP_ATTEMPT_TIMEOUT,
+            )
+    except ConflictError:
+        pass  # the item has already stopped
     except Exception as e:
-        if not _is_status(e, 409):
-            log.error("force-stop of unprocessable work failed work_id=%s error=%s", work_id, e)
+        log.error("stop failed work_id=%s error=%r", work_id, e)
+        return e
+    return None
+
+
+def with_item_token(client: ClientT, item: BetaSelfHostedWork) -> ClientT:
+    token = sessions_token_from_secret(item.secret)
+    if token is None:
+        return client
+    return _copy_client_with_bearer_auth(client, auth_token=token.get_secret_value(), helper="environments-work-poller")
+
+
+def sessions_token_from_secret(secret: str | None) -> SecretStr | None:
+    """`secret` is URL-safe base64 of JSON. Never log it or the token."""
+    if not secret:
+        return None
+    try:
+        payload: object = json.loads(base64.urlsafe_b64decode(secret + "=" * (-len(secret) % 4)))
+    except (ValueError, TypeError):
+        return None
+    token = payload.get("sessions_token") if is_mapping(payload) else None
+    return SecretStr(token) if isinstance(token, str) and token else None

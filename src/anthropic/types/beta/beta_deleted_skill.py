@@ -7,10 +7,15 @@ __all__ = ["BetaDeletedSkill"]
 
 class BetaDeletedSkill(BaseModel):
     id: str
-    """Unique identifier for the skill.
+    """Deprecated: Use `skill_id` instead; `id` always has the same value.
+
+    Unique identifier for the skill.
 
     The format and length of IDs may change over time.
     """
+
+    skill_id: str
+    """ID of the deleted Skill."""
 
     type: Literal["skill_deleted"]
     """Deleted object type.

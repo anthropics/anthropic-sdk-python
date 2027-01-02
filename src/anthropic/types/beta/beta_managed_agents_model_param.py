@@ -7,6 +7,8 @@ __all__ = ["BetaManagedAgentsModelParam"]
 
 BetaManagedAgentsModelParam: TypeAlias = Union[
     Literal[
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
         "claude-fable-5-2",
         "claude-haiku-5-5",
         "claude-sonnet-5-5",
@@ -23,8 +25,6 @@ BetaManagedAgentsModelParam: TypeAlias = Union[
         "claude-haiku-4-5-20251001",
         "claude-opus-4-5",
         "claude-opus-4-5-20251101",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-5-20250929",
     ],
     str,
 ]
