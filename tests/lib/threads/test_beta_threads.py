@@ -162,6 +162,30 @@ class TestMessageThread:
         replayed = request_bodies(respx_mock)[2]
         assert (replayed["thread"], replayed["system"], replayed["tools"]) == (CREATE, "You are terse.", [NOOP_TOOL])
 
+    @pytest.mark.parametrize("source", ["thread", "update", "send"])
+    def test_replay_and_fork_preserve_system_block_iterators(self, respx_mock: MockRouter, source: str) -> None:
+        queue_responses(
+            respx_mock,
+            message_response("msg_a"),
+            THREAD_NOT_FOUND,
+            message_response("msg_b"),
+            message_response("msg_c"),
+        )
+        blocks: list[BetaTextBlockParam] = [{"type": "text", "text": "Use Celsius."}]
+        thread = make_thread(system=iter(blocks)) if source == "thread" else make_thread()
+        if source == "update":
+            thread.update(system=iter(blocks))
+        if source == "send":
+            thread.send(user("Hello"), system=iter(blocks))
+        else:
+            thread.send(user("Hello"))
+        thread.send(user("Again"))
+        thread.fork().send(user("Fork"))
+
+        created, continued, replayed, forked = request_bodies(respx_mock)
+        assert "system" not in continued
+        assert created["system"] == replayed["system"] == forked["system"] == blocks
+
     def test_send_overrides_apply_to_that_turn_only(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"), message_response("msg_b"))
         thread = make_thread(max_tokens=1024)
