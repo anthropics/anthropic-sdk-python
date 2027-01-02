@@ -304,13 +304,13 @@ async def run_runnable_tool(
 ) -> BetaFunctionToolResultType:
     """Call `tool` with `input`, awaiting the result if the tool is async.
 
-    Sync tools run on a worker thread. If the caller cancels (for example on a
-    timeout), the thread is left to finish on its own and its result is
-    dropped.
+    Sync tools run on a worker thread, including iteration over their result
+    blocks. If the caller cancels (for example on a timeout), the thread is
+    left to finish on its own and its result is dropped.
     """
     if isinstance(tool, (BetaFunctionTool, BetaBuiltinFunctionTool)):
-        return await run_sync(tool.call, input, abandon_on_cancel=True, limiter=limiter)
+        return await run_sync(lambda: tool_result_content(tool.call(input)), abandon_on_cancel=True, limiter=limiter)
     result = tool.call(input)
     if inspect.isawaitable(result):
-        return await result
-    return result
+        result = await result
+    return tool_result_content(result)

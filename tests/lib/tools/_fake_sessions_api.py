@@ -27,7 +27,12 @@ import pytest
 from anyio.lowlevel import checkpoint
 
 from anthropic import AnthropicError, APIStatusError, AsyncAnthropic
-from anthropic.lib.tools import ToolError, BetaBuiltinFunctionTool, BetaAsyncBuiltinFunctionTool
+from anthropic.lib.tools import (
+    ToolError,
+    BetaBuiltinFunctionTool,
+    BetaFunctionToolResultType,
+    BetaAsyncBuiltinFunctionTool,
+)
 from anthropic.types.beta import BetaToolParam
 from anthropic.lib.environments import SessionToolRunner, DispatchedToolCall
 
@@ -860,7 +865,7 @@ class Tool(BetaAsyncBuiltinFunctionTool):
 
 
 class SyncTool(BetaBuiltinFunctionTool):
-    def __init__(self, name: str, fn: Callable[[object], str]) -> None:
+    def __init__(self, name: str, fn: Callable[[object], BetaFunctionToolResultType]) -> None:
         self._name, self._fn, self.started = name, fn, threading.Event()
 
     @override
@@ -868,7 +873,7 @@ class SyncTool(BetaBuiltinFunctionTool):
         return {"name": self._name, "input_schema": {"type": "object"}}
 
     @override
-    def call(self, input: object) -> str:
+    def call(self, input: object) -> BetaFunctionToolResultType:
         self.started.set()
         return self._fn(input)
 

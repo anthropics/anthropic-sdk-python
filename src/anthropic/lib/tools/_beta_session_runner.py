@@ -38,7 +38,6 @@ from ._tool_dispatch import (
     tool_registry,
     run_runnable_tool,
     tool_error_content,
-    tool_result_content,
     current_session_thread,
 )
 from .._scoped_client import copy_scoped_client, _copy_client_with_bearer_auth
@@ -668,7 +667,7 @@ class SessionRun:
         running.timeout.shield = isinstance(tool, _SYNC_RUNNABLES)
         try:
             with running.tool_scope, running.timeout:
-                content = tool_result_content(await run_runnable_tool(tool, input_, limiter=self._sync_tool_limiter))
+                content = await run_runnable_tool(tool, input_, limiter=self._sync_tool_limiter)
                 is_error = False
         except ToolError as e:
             content = tool_error_content(e)
