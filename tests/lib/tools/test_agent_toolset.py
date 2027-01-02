@@ -567,6 +567,17 @@ async def test_glob_with_path(tmp_path: Path) -> None:
 
 
 @needs_pydantic_v2
+async def test_glob_trailing_separator_only_lists_directories(tmp_path: Path) -> None:
+    source = tmp_path / "src"
+    subdir = source / "package"
+    subdir.mkdir(parents=True)
+    (source / "module.py").touch()
+    tool = beta_glob_tool(AgentToolContext(workdir=str(tmp_path)))
+
+    assert await tool.call({"pattern": os.path.join("src", "**", "")}) == str(subdir.resolve())
+
+
+@needs_pydantic_v2
 @needs_symlinks
 @pytest.mark.parametrize(
     ("pattern", "expected"),
