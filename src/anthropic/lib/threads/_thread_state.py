@@ -177,6 +177,11 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
         if self._tools is not None:
             self.runnable_tools, self._fields["tools"] = _split_tools(self._tools)
 
+    def _adopt_create_only_fields(self, overrides: TurnOverrides) -> None:
+        # Keep the runnable tools when the turn sent their own definitions.
+        tools = overrides.get("tools")
+        self.update(overrides, tools=None if tools == self._fields.get("tools") else tools)
+
     def fork(self) -> ThreadState[RunnableToolT, ResponseFormatT]:
         """A copy with the same history, request fields, tools and options that continues from no stored reply and
         has no turn in flight."""
@@ -190,6 +195,8 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
         fork._thread = New() if self.threading else self._thread
         fork._turn = None
         if self._turn is not None:
+            if isinstance(self._thread, Created):
+                fork._adopt_create_only_fields(self._thread.given_for_the_turn)
             if self._turn.replacement_history is not None:
                 fork._stored = []
                 fork._staged = [Given(message) for message in self._turn.replacement_history]
@@ -371,8 +378,7 @@ class ThreadState(Generic[RunnableToolT, ResponseFormatT]):
             return
         self._store_turn(Reply(message, sent_with=self._sent_with, turn_number=self._turn_number))
         if isinstance(self._thread, Created):
-            tools = self._thread.given_for_the_turn.get("tools")
-            self.update(self._thread.given_for_the_turn, tools=None if tools == self._fields.get("tools") else tools)
+            self._adopt_create_only_fields(self._thread.given_for_the_turn)
         if isinstance(self._thread, (Created, Continue)):
             self._thread = Continue(
                 previous_message_id=message.id,

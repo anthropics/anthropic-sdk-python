@@ -1467,6 +1467,23 @@ class TestMessageThread:
         assert sent_requests(respx_mock)[1].headers["X-Trace"] == "abc"
         assert request_betas(respx_mock)[1] == [THREADS_BETA]
 
+    def test_fork_during_create_keeps_only_the_create_fields(self, respx_mock: MockRouter) -> None:
+        queue_responses(respx_mock, stream_response("msg_a"), message_response("msg_b"))
+        thread = make_thread(system="Be brief.", tools=[NOOP_TOOL], max_tokens=128)
+
+        with thread.stream(user("Hello"), system="Be precise.", tools=[], max_tokens=32) as stream:
+            fork = thread.fork()
+            stream.until_done()
+        fork.send()
+
+        created, forked = request_bodies(respx_mock)
+        assert (forked["thread"], forked["messages"]) == (CREATE, [user("Hello")])
+        assert request_betas(respx_mock) == [[THREADS_BETA]] * 2
+        assert forked["system"] == created["system"] == "Be precise."
+        assert forked["tools"] == created["tools"] == []
+        assert (forked["max_tokens"], created["max_tokens"]) == (128, 32)
+        assert (thread.params.get("system"), thread.params.get("tools")) == ("Be precise.", [])
+
     def test_fork_keeps_the_unsupported_request_behavior(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, unsupported_response("inference_hooks"), message_response("msg_b"))
         thread = make_thread(unsupported_request_behavior="continue_unthreaded")

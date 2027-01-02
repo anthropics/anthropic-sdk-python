@@ -181,6 +181,29 @@ class TestAsyncMessageThread:
         assert replayed["messages"] == [user("Hello"), assistant(), user("Again")]
         assert thread.previous_message_id == second.id == "msg_c"
 
+    @pytest.mark.skipif(PYDANTIC_V1, reason="tool runner not supported with pydantic v1")
+    async def test_fork_during_create_keeps_the_runnable_tool_for_a_matching_definition(
+        self, respx_mock: MockRouter
+    ) -> None:
+        queue_responses(
+            respx_mock,
+            async_stream_response("msg_a"),
+            message_response("msg_b", tool_use_id="toolu_b"),
+            message_response("msg_c"),
+        )
+        weather = beta_async_tool(async_get_weather, name="get_weather")
+        thread = make_async_thread(tools=[weather])
+
+        async with thread.stream(WEATHER_QUESTION, tools=[weather.to_dict()], system="Be brief."):
+            fork = thread.fork()
+        await fork.tool_runner().until_done()
+
+        _, created, continued = request_bodies(respx_mock)
+        assert request_betas(respx_mock) == [[THREADS_BETA]] * 3
+        assert (created["system"], created["tools"]) == ("Be brief.", [weather.to_dict()])
+        assert continued["messages"] == [tool_result("toolu_b")]
+        assert "system" not in thread.params
+
     async def test_fork_and_original_continue_independently(self, respx_mock: MockRouter) -> None:
         queue_responses(respx_mock, message_response("msg_a"), message_response("msg_b"), message_response("msg_c"))
         thread = make_async_thread()
